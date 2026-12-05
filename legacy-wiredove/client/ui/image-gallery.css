@@ -55,7 +55,8 @@ wiredove-image-gallery.image-gallery-card[data-count="1"] { grid-template-column
 .image-gallery-card[data-count="1"] .image-gallery-tile img { object-fit: contain; }
 .image-gallery-card .image-gallery-cell .image-gallery-tile {
   position: absolute; inset: 0; display: block; width: 100%; height: 100%; padding: 0;
-  background: var(--wiredove-surface, #eee);
+  /* Letterbox area shows the card, not a hard-coded light surface. */
+  background: transparent;
 }
 .image-gallery-card .image-gallery-cell .image-gallery-status { position: absolute; padding: 8px; }
 .image-gallery-card .image-gallery-retry {
