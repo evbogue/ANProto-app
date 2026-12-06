@@ -47,6 +47,7 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
                 {replyContext.author ? 'Replying to ' + replyContext.author : 'Replying to a message'}
               </span>
               {replyContext.parentEdited && <span className="shrink-0">Parent edited</span>}
+              {replyContext.parentChanged && <span>Changed since this reply</span>}
             </span>
             {replyContext.excerpt && <span className="block truncate">{replyContext.excerpt}</span>}
           </a>

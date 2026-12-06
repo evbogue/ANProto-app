@@ -13,7 +13,16 @@ import { createProtocol } from '../../legacy-wiredove/client/protocol.js'
 import { an } from '../../legacy-wiredove/vendor/anproto/an.js'
 import { yaml } from '../../legacy-wiredove/vendor/apds/yaml.js'
 import nacl from '../../legacy-wiredove/vendor/anproto/lib/nacl-fast-es.js'
-import { replyExcerpt } from '../src/reply-preview.js'
+import { replyExcerpt, parentChangedSinceReply } from '../src/reply-preview.js'
+
+const originalRevision = { id: 'original' }
+const newerRevision = { id: 'newer' }
+const olderRevision = { id: 'older' }
+assert.equal(parentChangedSinceReply(undefined, originalRevision, [newerRevision]), false)
+assert.equal(parentChangedSinceReply('newer', originalRevision, [newerRevision]), false)
+assert.equal(parentChangedSinceReply('older', originalRevision, [newerRevision]), false)
+assert.equal(parentChangedSinceReply('older', originalRevision, [newerRevision, olderRevision]), true)
+assert.equal(parentChangedSinceReply('original', originalRevision, [newerRevision]), true)
 
 const record = parsed => ({ parsed })
 assert.equal(replyExcerpt(record({ body: '**Hello** [again](https://example.com)\n\n> next line' })), 'Hello again next line')
@@ -38,12 +47,21 @@ try {
   const protocol = createProtocol({ an, yaml })
   const author = await an.gen()
   const replier = await an.gen()
-  app = spawn(process.execPath, ['serve-app-node.js'], { env: {
+  // Forbid outbound HTTP from the test server; signed fixture posts may only
+  // be delivered to the disposable loopback relay.
+  const localOnly = `const original = globalThis.fetch;
+    globalThis.fetch = (input, options) => {
+      if (new URL(input instanceof Request ? input.url : input).hostname !== '127.0.0.1') {
+        throw Error('Non-local network access in reply preview fixture');
+      }
+      return original(input, { ...options, redirect: 'error' });
+    };`
+  app = spawn(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(localOnly), 'serve-app-node.js'], { env: {
     ...process.env, HOST: '127.0.0.1', PORT: String(port), DATA_DIR: join(dir, 'app'),
     // Use verified HTTP records; the preview test does not exercise WebSocket sync.
     APDS_ORIGIN: relay.origin, FEED_ROWS_UPSTREAM: relay.origin, ANPROTO_RECORD_SYNC: '0',
     SITE_FEED_AUTHOR: author.slice(0, 44), WIREDOVE_PUBLIC_SHARE_ORIGIN: origin,
-    APDS_RELAY_URL: relay.origin.replace('http:', 'ws:'),
+    APDS_RELAY_URL: relay.origin.replace('http:', 'ws:'), APDS_ALTERNATE_RELAY_URL: '',
   } })
   await new Promise((ready, fail) => {
     let logs = ''
@@ -56,22 +74,38 @@ try {
     app.once('error', error => { clearTimeout(timeout); fail(error) })
     app.once('exit', code => { clearTimeout(timeout); fail(Error('App exited: ' + code + '\n' + logs)) })
   })
-  async function publish(key, body, meta) {
-    const { id, signature, content } = await protocol.compose(key, body, meta)
+  async function deliver({ id, signature, content }) {
     const r = await fetch(origin + '/api/application', { method: 'POST', body: JSON.stringify({ id, signature, content }) })
     assert.ok(r.ok, await r.text())
     return id
   }
+  async function publish(key, body, meta) {
+    return deliver(await protocol.compose(key, body, meta))
+  }
   const parent = await publish(author, 'Original parent text', { name: 'Parent Author' })
   await publish(replier, 'Reply with a visible parent', { name: 'Replier', reply: parent, replyto: author.slice(0, 44) })
   await publish(replier, 'Reply with an unavailable parent', { name: 'Replier', reply: 'a'.repeat(43) + '=' })
+  const sameText = 'The **updated** parent [excerpt](https://example.com).'
+  const earlierEdit = await protocol.compose(author, sameText, { name: 'Parent Author', edit: parent })
+  await publish(replier, 'Reply to the delayed revision', { name: 'Replier', reply: parent, replyRevision: earlierEdit.id })
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
   for (const hidden of [false, true]) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' })
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
     await context.route('https://esm.sh/gh/evbogue/apds@4934fac/apds.js', route => route.fulfill({
       contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' },
-      body: 'export const apds = { start: async () => {}, pubkey: async () => null, getOpenedLog: async () => [], getHashLog: async () => [], get: async () => null, getLatest: async () => null }',
+      body: `
+        const values = new Map()
+        const key = ${JSON.stringify(replier)}
+        export const apds = {
+          start: async () => {}, pubkey: async () => key.slice(0, 44), keypair: async () => key,
+          getOpenedLog: async () => [], getHashLog: async () => [], getLatest: async () => null,
+          get: async id => values.get(id) ?? null, put: async (id, value) => values.set(id, value),
+          make: async () => {}, add: async () => {},
+          createYaml: async (metadata, body) => '---\\n' + Object.entries(metadata)
+            .map(([k, v]) => k + ': ' + JSON.stringify(v)).join('\\n') + '\\n---\\n' + body,
+        }
+      `,
     }))
     await context.routeWebSocket('**/*', route => route.close())
     if (hidden) {
@@ -83,20 +117,32 @@ try {
     await missingLink.waitFor()
     assert.equal((await missingLink.textContent()).trim(), 'Replying to a message')
     assert.equal(await missingLink.getByText('Parent edited', { exact: true }).count(), 0)
-    const parentLink = page.locator('a').filter({ hasText: hidden ? 'Replying to a message' : 'Replying to Parent Author' })
-      .and(page.locator('[href="#' + parent + '"]'))
+    const cardFor = text => page.getByText(text, { exact: true }).locator('xpath=ancestor::*[@data-slot="card"][1]')
+    const parentSelector = '[href="#' + parent + '"]'
+    const parentLink = cardFor('Reply with a visible parent').locator(parentSelector)
+    const delayedLink = cardFor('Reply to the delayed revision').locator(parentSelector)
+    const changedLabel = 'Changed since this reply'
     await parentLink.waitFor()
     if (hidden) {
       assert.equal((await parentLink.textContent()).trim(), 'Replying to a message')
       assert.equal(await page.getByText('The updated parent excerpt.', { exact: true }).count(), 0)
       assert.equal(await page.getByText('Parent edited', { exact: true }).count(), 0)
+      assert.equal(await page.getByText(changedLabel, { exact: true }).count(), 0)
     } else {
       await parentLink.getByText('Original parent text', { exact: true }).waitFor()
       assert.equal(await parentLink.getByText('Parent edited', { exact: true }).count(), 0)
-      await publish(author, 'The **updated** parent [excerpt](https://example.com).', { name: 'Parent Author', edit: parent })
+      const latestId = await publish(author, sameText, { name: 'Parent Author', edit: parent })
+      assert.notEqual(latestId, earlierEdit.id)
       await page.reload()
       await parentLink.getByText('The updated parent excerpt.', { exact: true }).waitFor()
       await parentLink.getByText('Parent edited', { exact: true }).waitFor()
+      await delayedLink.getByText('Parent edited', { exact: true }).waitFor()
+      assert.equal(await parentLink.getByText(changedLabel, { exact: true }).count(), 0)
+      assert.equal(await delayedLink.getByText(changedLabel, { exact: true }).count(), 0)
+      await deliver(earlierEdit)
+      await page.reload()
+      await delayedLink.getByText(changedLabel, { exact: true }).waitFor()
+      assert.equal(await parentLink.getByText(changedLabel, { exact: true }).count(), 0)
       assert.equal(await parentLink.getByText('Original parent text', { exact: true }).count(), 0)
       const replyCard = parentLink.locator('xpath=ancestor::*[@data-slot="card"][1]')
       assert.equal(await replyCard.getByText(/· Edited/).count(), 0)
@@ -104,10 +150,23 @@ try {
       await parentLink.click()
       await page.getByRole('list', { name: 'Thread' }).waitFor()
       assert.equal(new URL(page.url()).hash, '#' + parent)
+      const parentCard = page.locator('[data-slot="card"]').filter({
+        has: page.locator('a[href="#' + parent + '"] > time'),
+      })
+      await parentCard.getByRole('button', { name: 'Reply', exact: true }).click()
+      const field = page.getByRole('textbox', { name: 'Replying to Parent Author' })
+      await field.fill('Reply composed in the app')
+      await page.getByRole('button', { name: 'Preview', exact: true }).click()
+      const saved = page.waitForResponse(r => new URL(r.url()).pathname === '/api/application' && r.request().method() === 'POST' && r.ok())
+      await page.getByRole('button', { name: 'Publish', exact: true }).click()
+      const artifact = (await saved).request().postDataJSON()
+      const signed = await protocol.verify(artifact.signature, artifact.content)
+      assert.equal(signed.parsed.reply, parent)
+      assert.equal(signed.parsed.replyRevision, latestId)
     }
     await context.close()
   }
-  console.log('Reply previews passed: plain text, edit labels after reload, missing and hidden parents, and thread navigation.')
+  console.log('Reply previews passed: old replies, delayed revisions, distinct same-content edits, hidden parents, and signed browser replies.')
 } finally {
   await browser?.close()
   if (app && app.exitCode === null && app.signalCode === null) {
