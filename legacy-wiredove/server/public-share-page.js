@@ -86,7 +86,7 @@ function card(post, webID, imagePaths, appHref, playbackPaths, avatarPath, siteP
   </header><div class="body">${markdownHTML(parseMessageBody(body), webID, imagePaths)}${player}</div>${sitePage ? `<footer class="site-actions"><a href="/app?interact=reply#${escape(post.id)}">Reply</a></footer>` : ''}</article>`
 }
 
-export function renderSharePage({ canonicalOrigin, canonical, id, post, profile, parent, items, webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar }) {
+export function renderSharePage({ canonicalOrigin, canonical, id, post, profile, parent, replies = [], items, webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar }) {
   const name = nameOf(post || profile)
   const title = clip(name, 100) + (homepage ? '' : ' on Wiredove')
   const parsed = (post || profile).parsed
@@ -115,7 +115,7 @@ ${homepage ? `<meta name="apds-browser-database" content="${escape(browserDataba
 <header class="bar"><div><span class="bar-brand" role="img" aria-label="ANProto">${bird}</span>
 <a class="button" href="${escape(appHref(id))}" aria-label="App" title="App">${appIcon}</a></div></header>
 <main>
-${post ? `${parent ? '<section aria-label="Parent message">' + card(parent, webID, imagePaths, appHref, playbackPaths, avatarFor(parent)) + '</section>' : ''}${card(post, webID, imagePaths, appHref, playbackPaths, avatarFor(post), sitePage)}`
+${post ? `${parent ? '<section aria-label="Parent message">' + card(parent, webID, imagePaths, appHref, playbackPaths, avatarFor(parent)) + '</section>' : ''}${card(post, webID, imagePaths, appHref, playbackPaths, avatarFor(post), sitePage)}${replies.length ? '<section aria-label="Replies">' + replies.map(reply => card(reply, webID, imagePaths, appHref, playbackPaths, avatarFor(reply), sitePage)).join('') + '</section>' : ''}`
       : `<section class="card profile"><header class="profile-header"><a class="avatar profile-avatar" href="/${webID(profile.author)}" aria-label="${escape(name)}">${profileAvatarImage}</a><div class="profile-heading"><h1>${escape(name)}</h1><code class="key" title="${escape(id)}">${escape(shortKey)}</code></div><a class="profile-follow" href="${escape(followHref)}">Follow</a></header>
       ${typeof profile.parsed.bio === 'string' ? '<div class="body">' + markdownHTML(parseMessageBody(profile.parsed.bio), webID, imagePaths) + '</div>' : ''}
       ${(profile.parsed.links || []).length ? `<ul class="profile-links" aria-label="Profile links">${profile.parsed.links.map(({ url, label }) =>

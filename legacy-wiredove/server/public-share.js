@@ -204,7 +204,7 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
     // Reserving an alias for a post already in the archive must not wait
     // for a full feed refresh (re-verifying every record). Refresh only
     // when the item is not yet known.
-    const known = posts.has(id) || profiles.has(id)
+    const known = issue && (posts.has(id) || profiles.has(id))
     try {
       if (!known) await refresh()
     } catch {
@@ -225,6 +225,30 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
     const sitePage = homepage || Boolean(homepageAuthor && post && webID(post.author) === homepageAuthor)
     const ref = post && (post.parsed.replyHash || post.parsed.reply)
     const parent = typeof ref === 'string' ? posts.get(webID(ref)) : null
+    // Thread: every descendant reply in the archive, oldest first.
+    const replies = []
+    if (post) {
+      const threadIDs = new Set([id])
+      const byParent = new Map()
+      for (const candidate of posts.values()) {
+        const target = candidate.parsed.replyHash || candidate.parsed.reply
+        if (typeof target !== 'string') continue
+        const key = webID(target)
+        if (!byParent.has(key)) byParent.set(key, [])
+        byParent.get(key).push(candidate)
+      }
+      const queue = [id]
+      while (queue.length && replies.length < 100) {
+        for (const child of byParent.get(queue.shift()) || []) {
+          const childID = webID(child.id)
+          if (threadIDs.has(childID)) continue
+          threadIDs.add(childID)
+          replies.push(child)
+          queue.push(childID)
+        }
+      }
+      replies.sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))
+    }
     const items = !post && profile && [...(authors.get(id)?.values() || [])]
       .filter(({ parsed }) => !homepage || !(parsed.reply || parsed.replyHash || parsed.replyto || parsed.replyTo))
       .sort((a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id)).slice(0, 12)
@@ -233,7 +257,7 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
       return edit && edit.timestamp >= item.timestamp ? edit : null
     }
     if (bootstrap) {
-      const records = [post || profile, parent, editOf(post), ...(items || [])].filter(Boolean)
+      const records = [post || profile, parent, editOf(post), ...replies, ...replies.map(editOf), ...(items || [])].filter(Boolean)
       return Response.json({ records: records.map(({ id, signature, content }) => ({ id, signature, content })) },
         { headers: { 'Cache-Control': 'no-store' } })
     }
@@ -243,9 +267,10 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
     }
     const displayed = present(post)
     const displayedParent = present(parent)
+    const displayedReplies = replies.map(present)
     const displayedItems = items && items.map(present)
     const paths = new Map()
-    const cards = [displayed, displayedParent, ...(displayedItems || [])].filter(Boolean)
+    const cards = [displayed, displayedParent, ...displayedReplies, ...(displayedItems || [])].filter(Boolean)
     const bodies = cards.map(item => item.parsed.body)
     const playbackPaths = new Map(await Promise.all(cards.filter(item => isAndFSPlayableMedia(item.parsed)).map(async item => {
       const { andfs, mime } = item.parsed
@@ -260,7 +285,7 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
       [item.id, await resolveAvatarPath(item.parsed.image)])))
     const profileAvatar = profile ? await resolveAvatarPath(profile.parsed.image) : null
     const html = renderSharePage({ canonicalOrigin, canonical,
-      id: signedID(id), post: displayed, profile, parent: displayedParent, items: displayedItems,
+      id: signedID(id), post: displayed, profile, parent: displayedParent, replies: displayedReplies, items: displayedItems,
       webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar })
     return new Response(request.method === 'HEAD' ? null : html, {
       headers: {
