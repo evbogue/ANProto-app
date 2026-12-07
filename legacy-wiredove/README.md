@@ -149,7 +149,7 @@ Optional env overrides:
 docker run --rm -p 8000:8000 \
   -e VAPID_CONFIG_PATH=/app/config.json \
   -e VAPID_SUBJECT=mailto:ops@wiredove.net \
-  -e PUSH_ICON_URL=https://wiredove.net/dovepurple_sm.png \
+  -e PUSH_ICON_URL=https://wiredove.net/anproto-app-192.png?v=2 \
   -e FEED_ROWS_UPSTREAM=https://pub.wiredove.net \
   wiredove
 ```

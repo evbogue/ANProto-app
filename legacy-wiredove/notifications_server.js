@@ -14,7 +14,7 @@ const DEFAULTS = {
   stateFile: './data/state.json',
   configFile: './config.json',
   vapidSubject: 'mailto:ops@wiredove.net',
-  pushIconUrl: 'https://wiredove.net/dovepurple_sm.png',
+  pushIconUrl: 'https://wiredove.net/anproto-app-192.png?v=2',
   feedRowsUpstream: 'https://pub.wiredove.net',
   relayUrl: 'https://pub.wiredove.net',
   // Relay-fed push is on by default so assistant posts notify subscribers

@@ -7,10 +7,13 @@ import { safeLinkURL } from '../client/ui/image-source.js'
 
 const icon = paths => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
   stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths.map(d => `<path d="${d}"/>`).join('')}</svg>`
-const bird = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+const mark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
   stroke="currentColor" stroke-width="${anprotoMark.strokeWidth}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${anprotoMark.path}"/><circle cx="${anprotoMark.eye.cx}" cy="${anprotoMark.eye.cy}" r="${anprotoMark.eye.r}" fill="currentColor" stroke="none"/></svg>`
-// Lucide ArrowRight.
+// Lucide ArrowRight, MessageSquare, Link2, Ellipsis, SunMoon.
 const appIcon = icon(['M5 12h14', 'm12 5 7 7-7 7'])
+const replyIcon = icon(['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'])
+const shareIcon = icon(['M9 17H7A5 5 0 0 1 7 7h2', 'M15 7h2a5 5 0 1 1 0 10h-2', 'M8 12h8'])
+const themeIcon = icon(['M12 8a2.83 2.83 0 0 0 4 4 4 4 0 1 1-4-4', 'M12 2v2', 'M12 20v2', 'm4.9 4.9 1.4 1.4', 'm17.7 17.7 1.4 1.4', 'M2 12h2', 'M20 12h2', 'm6.3 17.7-1.4 1.4', 'm19.1 4.9-1.4 1.4'])
 // Lucide CircleHelp, matching the in-app HelpPopover.
 const helpIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>`
 
@@ -21,8 +24,23 @@ const altText = value => String(value ?? '').replace(/&(?:amp|quot|lt|gt|#(?:39|
   '&amp;': '&', '&quot;': '"', '&lt;': '<', '&gt;': '>', '&#39;': "'", '&#38;': '&',
   '&#91;': '[', '&#92;': '\\', '&#93;': ']',
 })[entity])
-const nameOf = post => (typeof post.parsed?.name === 'string' && post.parsed.name.trim()) || post.author.slice(0, 12)
-const clip = (value, max) => Array.from(value.trim().replace(/\s+/g, ' ')).slice(0, max).join('')
+const nameOf = (post, authorProfiles = {}) => authorProfiles[post.author]?.name
+  || (typeof post.parsed?.name === 'string' && post.parsed.name.trim())
+  || post.author.slice(0, 12)
+const clip = (value, max) => Array.from(String(value || '').trim().replace(/\s+/g, ' ')).slice(0, max).join('')
+const siteNameOf = canonicalOrigin => {
+  try {
+    const host = new URL(canonicalOrigin).hostname
+    if (host.endsWith('anproto.com')) return 'Anproto'
+    if (host.endsWith('wiredove.net')) return 'Wiredove'
+    return host
+  } catch { return 'ANProto' }
+}
+const headIcons = `<link rel="manifest" href="/manifest.webmanifest?v=2">
+<link rel="icon" type="image/svg+xml" sizes="any" href="/anproto-icon.svg?v=2">
+<link rel="icon" type="image/png" sizes="16x16" href="/anproto-icon-16.png?v=2">
+<link rel="apple-touch-icon" sizes="180x180" href="/anproto-apple-touch.png?v=2">
+<meta name="theme-color" content="#111111">`
 
 function textFrom(blocks) {
   return blocks.flatMap(block => [
@@ -33,38 +51,69 @@ function textFrom(blocks) {
   ]).join(' ')
 }
 
-function markdownHTML(blocks, webID, imagePaths) {
+function linkifyHashtags(value, appRoot) {
+  let html = ''
+  let cursor = 0
+  for (const match of value.matchAll(/(^|\s)(#[\p{L}\p{N}_-]+)/gu)) {
+    const start = match.index + match[1].length
+    html += escape(value.slice(cursor, start))
+    html += '<a href="' + escape(appRoot + '#?' + match[2]) + '">' + escape(match[2]) + '</a>'
+    cursor = start + match[2].length
+  }
+  return html + escape(value.slice(cursor))
+}
+
+function markdownHTML(blocks, ctx) {
+  const { webID, imagePaths, appRoot } = ctx
   return blocks.map(block => {
     if (block.images) return '<div data-share-gallery>' + block.images.map(image => {
       const path = imagePaths.get(image.src)
-      return path ? '<img src="' + escape(path) + '" alt="' + escape(altText(image.alt)) + '" loading="lazy">' : escape(altText(image.alt))
-    }).join(' ') + '</div>'
+      const alt = altText(image.alt)
+      if (!path) {
+        return '<figure class="image-missing"><span>Image hasn’t arrived</span>'
+          + (alt ? '<figcaption>' + escape(alt) + '</figcaption>' : '') + '</figure>'
+      }
+      const title = altText(image.title || '')
+      const link = safeLinkURL(altText(image.link || ''))
+      return '<img src="' + escape(path) + '" alt="' + escape(alt) + '" loading="lazy"'
+        + (title ? ' title="' + escape(title) + '" data-title="' + escape(title) + '"' : '')
+        + (link ? ' data-link="' + escape(link) + '"' : '') + '>'
+    }).join('') + '</div>'
     if (block.tag === 'hr') return '<hr>'
     if (block.code !== undefined) return '<pre><code>' + escape(block.code) + '</code></pre>'
     const inline = (block.units || []).map(unit => {
       if (unit.br) return '<br>'
       const value = unit.literal ? unit.text : altText(unit.text)
-      let text = unit.code ? '<code>' + escape(value) + '</code>' : escape(value)
+      const inLink = unit.parents?.some(wrap => wrap.tag === 'a')
+      let text = unit.code ? '<code>' + escape(value) + '</code>'
+        : unit.literal || inLink ? escape(value) : linkifyHashtags(value, appRoot)
       for (const wrap of [...(unit.parents || [])].reverse()) {
         if (wrap.tag === 'a') {
           const raw = altText(wrap.href)
           const ref = raw.replace(/^\/?#/, '')
           const url = isMessageHash(ref) ? '/' + webID(ref) : safeLinkURL(raw)
-          if (url && !url.startsWith('#')) text = '<a href="' + escape(url) + '" rel="noreferrer">' + text + '</a>'
+          if (url && !url.startsWith('#')) {
+            const external = /^https?:\/\//.test(url)
+            const title = altText(wrap.title || '')
+            text = '<a href="' + escape(url) + '" rel="noreferrer"'
+              + (external ? ' target="_blank"' : '')
+              + (title ? ' title="' + escape(title) + '"' : '') + '>' + text + '</a>'
+          }
         } else {
           text = '<' + wrap.tag + '>' + text + '</' + wrap.tag + '>'
         }
       }
       return text
     }).join('')
-    const children = block.children ? markdownHTML(block.children, webID, imagePaths) : ''
+    const children = block.children ? markdownHTML(block.children, ctx) : ''
     const start = block.tag === 'ol' && Number.isSafeInteger(block.start) ? ' start="' + block.start + '"' : ''
     return '<' + block.tag + start + '>' + inline + children + '</' + block.tag + '>'
   }).join('')
 }
 
-function card(post, webID, imagePaths, appHref, playbackPaths, avatarPath, sitePage) {
-  const author = nameOf(post)
+function card(post, ctx) {
+  const { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, avatarPaths, authorProfiles, sitePage } = ctx
+  const author = nameOf(post, authorProfiles)
   const initials = Array.from(author).slice(0, 2).join('').toUpperCase()
   const date = new Date(post.timestamp)
   const playable = isAndFSPlayableMedia(post.parsed)
@@ -76,50 +125,108 @@ function card(post, webID, imagePaths, appHref, playbackPaths, avatarPath, siteP
   const player = path ? `<div class="playback"><span>${label}</span><${tag} controls${inline} preload="metadata" src="${escape(path)}" aria-label="${label}"></${tag}></div>`
     : playable ? `<p>${label} (${kind} unavailable)</p>` : ''
   const body = playable ? attachmentDisplayBody(post.parsed) : post.parsed.body
+  const avatarPath = avatarPaths?.get(post.id)
   const avatar = avatarPath
     ? `<img src="${escape(avatarPath)}" alt="" loading="lazy">`
     : escape(initials)
-  return `<article class="card"><header class="card-header">
-    <a class="avatar" href="/${webID(post.author)}" aria-label="${escape(author)}">${avatar}</a>
-    <div><a class="author" href="/${webID(post.author)}">${escape(author)}</a>
-    <a class="date" href="${escape(sitePage ? '/' + webID(post.id) : appHref(post.id))}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a></div>
-  </header><div class="body">${markdownHTML(parseMessageBody(body), webID, imagePaths)}${player}</div>${sitePage ? `<footer class="site-actions"><a href="/app?interact=reply#${escape(post.id)}">Reply</a></footer>` : ''}</article>`
+  const staticHref = '/' + webID(post.id)
+  const shareURL = canonicalOrigin + staticHref
+  const replyHref = sitePage ? '/app?interact=reply#' + post.id : appHref(post.id)
+  const replyCount = post.replyCount || 0
+  const context = post.replyContext
+  const versions = post.versions || []
+  const history = versions.length ? `<details class="card-menu-item"><summary>Edit history</summary><ol class="edit-history">${[...versions, post].map(version => `<li><p class="muted"><time datetime="${new Date(version.timestamp).toISOString()}">${human(version.timestamp)}</time>${version === post ? ' · Original' : ''}</p><div class="body">${markdownHTML(parseMessageBody(version.parsed.body || ''), ctx)}</div></li>`).join('')}</ol></details>` : ''
+  const depth = Math.min(post.depth || 0, 6)
+  return `<article class="card${depth ? ' thread-child depth-' + depth : ''}"><header class="card-header">
+    <a class="avatar" href="/${webID(post.author)}" tabindex="-1" aria-hidden="true">${avatar}</a>
+    <div class="card-byline"><a class="author" href="/${webID(post.author)}">${escape(author)}</a>
+    <span class="card-meta"><a class="date" href="${escape(staticHref)}" aria-label="Posted ${escape(date.toUTCString())}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a>${post.edited ? ' · Edited' : ''}${post.recipient ? ` · <a class="recipient" href="/${webID(post.recipient.id)}">To ${escape(post.recipient.name)}</a>` : ''}</span></div>
+  </header>${context ? `<a class="reply-context" href="/${webID(context.id)}"><span class="reply-context-head"><strong>${context.author ? 'Replying to ' + escape(context.author) : 'Replying to a message'}</strong>${context.parentEdited ? '<span>Parent edited</span>' : ''}</span>${context.excerpt ? `<span class="reply-context-excerpt">${escape(context.excerpt)}</span>` : ''}</a>` : ''}<div class="body">${markdownHTML(parseMessageBody(body), ctx)}${player}</div><footer class="card-actions">
+    <a class="card-action" href="${escape(replyHref)}">${replyIcon} Reply</a>
+    <a class="card-action" href="${escape(staticHref)}">${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}</a>
+    <button class="card-action" type="button" data-copy="${escape(shareURL)}" data-copy-label="Share">${shareIcon} Share</button>
+    <details class="card-menu"><summary aria-label="More message actions">…</summary><div class="card-menu-body">${history}<details class="card-menu-item"><summary>Raw</summary><pre class="raw">${escape(post.rawSignature || post.signature)}\n\n${escape(post.rawContent || post.content)}</pre></details><a class="card-menu-link" href="${escape(appHref(post.id))}">Open in app</a></div></details>
+  </footer></article>`
 }
 
-export function renderSharePage({ canonicalOrigin, canonical, id, post, profile, parent, replies = [], items, webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar }) {
-  const name = nameOf(post || profile)
-  const title = clip(name, 100) + (homepage ? '' : ' on Wiredove')
+function bar(ctx, id) {
+  const { appHref, appRoot, homepage } = ctx
+  return `<header class="bar"><div>
+<a class="bar-brand" href="/" aria-label="Home">${mark}</a>
+<nav class="bar-nav" aria-label="Static navigation">
+<a href="${escape(appRoot)}">Feed</a>
+<form class="bar-search" data-search-form data-app-root="${escape(appRoot)}" role="search">
+<label class="sr-only" for="share-search">Search</label>
+<input id="share-search" type="search" name="q" placeholder="Search" autocomplete="off">
+</form>
+<button class="bar-icon" type="button" data-theme-toggle aria-label="Toggle theme" title="Toggle theme">${themeIcon}</button>
+<a class="button" href="${escape(homepage ? '/app' : appHref(id))}" aria-label="App" title="App">${appIcon}</a>
+</nav></div></header>`
+}
+
+export function renderShareNotFound({ canonicalOrigin, appHref, homepageAuthor }) {
+  const siteName = siteNameOf(canonicalOrigin)
+  const appRoot = homepageAuthor ? '/app' : '/'
+  const ctx = { appHref, appRoot, homepage: Boolean(homepageAuthor) }
+  return `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Not found on ${escape(siteName)}</title>
+${headIcons}
+<link rel="stylesheet" href="/public-share.css">
+<script type="module" src="/client/ui/share-actions.js"></script>
+</head><body>
+${bar(ctx, '')}
+<main><section class="card"><h1>Public item not found</h1>
+<p class="muted">This post or profile isn’t in this server’s public archive. It may exist on another node or in the app.</p>
+<p><a class="join-button" href="${escape(appRoot)}">Open ANProto App ${appIcon}</a></p></section></main>
+</body></html>`
+}
+
+export function renderSharePage({ canonicalOrigin, canonical, id, post, profile, ancestors = [], replies = [], repliesTotal = replies.length, missingParent = false, items, nextBefore = null, authorProfiles = {}, webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar }) {
+  const siteName = siteNameOf(canonicalOrigin)
+  const appRoot = homepage || sitePage ? '/app' : '/'
+  const ctx = { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, avatarPaths, authorProfiles, sitePage }
+  const name = nameOf(post || profile, authorProfiles)
   const parsed = (post || profile).parsed
   const body = homepage ? parsed.bio : isAndFSPlayableMedia(parsed) ? attachmentDisplayBody(parsed) : parsed.body
-  const description = clip(textFrom(parseMessageBody(body || '')), 200) || title
-  const image = canonicalOrigin + (previewImage?.path || '/wiredove-share-bird.png')
-  const imageAlt = altText(previewImage?.alt) || 'Wiredove'
-  const avatarFor = item => avatarPaths?.get(item.id)
+  const description = clip(textFrom(parseMessageBody(body || '')), 200)
+  const title = homepage ? clip(name, 100)
+    : post ? clip(name, 60) + (description ? ': ' + clip(description, 80) : '') + ' on ' + siteName
+    : clip(name, 100) + ' on ' + siteName
+  const image = previewImage?.path ? canonicalOrigin + previewImage.path
+    : profileAvatar ? canonicalOrigin + profileAvatar
+    : canonicalOrigin + '/anproto-app-512.png?v=2'
+  const imageAlt = altText(previewImage?.alt) || siteName
   const profileAvatarImage = profileAvatar
     ? `<img src="${escape(profileAvatar)}" alt="" loading="lazy">`
     : escape(Array.from(name).slice(0, 2).join('').toUpperCase())
   const followHref = homepage ? '/app?interact=follow#' + id : appHref(id)
-  const shortKey = id.slice(0, 8) + '…' + id.slice(-5)
+  const shortKey = webID(id).slice(0, 8) + '…' + webID(id).slice(-5)
+  const olderHref = nextBefore
+    ? (homepage ? '/?before=' : '/' + webID(id) + '?before=') + encodeURIComponent(nextBefore) : null
   return `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)}</title>
-<link rel="canonical" href="${escape(canonical)}"><link rel="stylesheet" href="/public-share.css">
-<meta property="og:type" content="website"><meta property="og:site_name" content="Wiredove">
-<meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}">
-<meta property="og:url" content="${escape(canonical)}"><meta property="og:image" content="${image}">
+<link rel="canonical" href="${escape(canonical)}">
+${headIcons}
+<link rel="stylesheet" href="/public-share.css">
+<meta property="og:type" content="website"><meta property="og:site_name" content="${escape(siteName)}">
+<meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description || title)}">
+<meta property="og:url" content="${escape(canonical)}"><meta property="og:image" content="${escape(image)}">
 <meta property="og:image:alt" content="${escape(imageAlt)}"><meta name="twitter:card" content="${previewImage ? 'summary_large_image' : 'summary'}">
 ${homepage ? `<meta name="apds-browser-database" content="${escape(browserDatabase || 'wiredove-shadcn-preview-archive')}"><script type="module" src="/client/ui/share-home.js"></script>` : ''}
 <link rel="stylesheet" href="/client/ui/image-gallery.css"><script type="module" src="/client/ui/share-gallery.js"></script>
+<script type="module" src="/client/ui/share-actions.js"></script>
 </head><body>
-<header class="bar"><div><span class="bar-brand" role="img" aria-label="ANProto">${bird}</span>
-<a class="button" href="${escape(appHref(id))}" aria-label="App" title="App">${appIcon}</a></div></header>
+${bar(ctx, id)}
 <main>
-${post ? `${parent ? '<section aria-label="Parent message">' + card(parent, webID, imagePaths, appHref, playbackPaths, avatarFor(parent)) + '</section>' : ''}${card(post, webID, imagePaths, appHref, playbackPaths, avatarFor(post), sitePage)}${replies.length ? '<section aria-label="Replies">' + replies.map(reply => card(reply, webID, imagePaths, appHref, playbackPaths, avatarFor(reply), sitePage)).join('') + '</section>' : ''}`
-      : `<section class="card profile"><header class="profile-header"><a class="avatar profile-avatar" href="/${webID(profile.author)}" aria-label="${escape(name)}">${profileAvatarImage}</a><div class="profile-heading"><h1>${escape(name)}</h1><code class="key" title="${escape(id)}">${escape(shortKey)}</code></div><a class="profile-follow" href="${escape(followHref)}">Follow</a></header>
-      ${typeof profile.parsed.bio === 'string' ? '<div class="body">' + markdownHTML(parseMessageBody(profile.parsed.bio), webID, imagePaths) + '</div>' : ''}
+${post ? `<h1 class="sr-only">Thread</h1>${ancestors.length ? '<section aria-label="Parent messages" class="thread-section">' + ancestors.map(ancestor => card(ancestor, ctx)).join('') + '</section>' : missingParent ? '<section class="card muted-card" aria-label="Missing parent message">Parent message isn’t in this server’s public archive.</section>' : ''}${card(post, ctx)}${replies.length ? `<section aria-label="Replies" class="thread-section"><h2 class="section-heading">Replies (${repliesTotal})</h2>` + replies.map(reply => card(reply, ctx)).join('') + (repliesTotal > replies.length ? `<p class="muted">Showing the first ${replies.length} of ${repliesTotal} replies. <a href="${escape(appHref(id))}">Open in app</a> for the full thread.</p>` : '') + '</section>' : ''}`
+      : `<section class="card profile"><header class="profile-header"><a class="avatar profile-avatar" href="/${webID(profile.author)}" tabindex="-1" aria-hidden="true">${profileAvatarImage}</a><div class="profile-heading"><h1>${escape(name)}</h1><code class="key" title="${escape(id)}">${escape(shortKey)}</code><div class="profile-actions"><button class="card-action" type="button" data-copy="${escape(id)}" data-copy-label="Copy public key">Copy public key</button><button class="card-action" type="button" data-copy="${escape(canonical)}" data-copy-label="Share">${shareIcon} Share</button></div></div><a class="profile-follow" href="${escape(followHref)}">Follow</a></header>
+      ${typeof profile.parsed.bio === 'string' ? '<div class="body">' + markdownHTML(parseMessageBody(profile.parsed.bio), ctx) + '</div>' : ''}
       ${(profile.parsed.links || []).length ? `<ul class="profile-links" aria-label="Profile links">${profile.parsed.links.map(({ url, label }) =>
         `<li><a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(label)} ↗</a></li>`).join('')}</ul>` : ''}
-      </section><section class="card join-card"><div><div class="join-heading"><h2>Join the conversation</h2><span class="anproto-help"><button type="button" aria-label="About ANProto" aria-describedby="anproto-explanation">${helpIcon}</button><span id="anproto-explanation" role="tooltip">ANProto uses public keys and signatures to verify who created a post. Your private key lets you sign your own posts.</span></span></div><p>Follow ${escape(name)}, reply to posts, and share your own in the ANProto App.</p></div><a class="join-button" href="${escape(followHref)}">Open ANProto App ${appIcon}</a></section>${items.map(item => card(item, webID, imagePaths, appHref, playbackPaths, avatarFor(item), sitePage)).join('')}`}
+      </section><section class="card join-card"><div><div class="join-heading"><h2>Join the conversation</h2><span class="anproto-help"><button type="button" aria-label="About ANProto" aria-describedby="anproto-explanation">${helpIcon}</button><span id="anproto-explanation" role="tooltip">ANProto uses public keys and signatures to verify who created a post. Your private key lets you sign your own posts.</span></span></div><p>Follow ${escape(name)}, reply to posts, and share your own in the ANProto App.</p></div><a class="join-button" href="${escape(followHref)}">Open ANProto App ${appIcon}</a></section>${items.map(item => card(item, ctx)).join('')}${olderHref ? `<p class="load-older"><a class="join-button" href="${escape(olderHref)}">Load older posts</a></p>` : ''}`}
 </main></body></html>`
 }

@@ -6,7 +6,7 @@ import { createProtocol } from '../client/protocol.js'
 import { an } from '../vendor/anproto/an.js'
 import { yaml } from '../vendor/apds/yaml.js'
 import { mergeAuthorProfile } from '../client/author-profiles.js'
-import { renderSharePage } from './public-share-page.js'
+import { renderShareNotFound, renderSharePage } from './public-share-page.js'
 
 const webID = value => value.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 const signedID = value => value.replace(/-/g, '+').replace(/_/g, '/') + '='
@@ -83,7 +83,9 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
           if ((typeof post.parsed?.body !== 'string' || !post.parsed.body.trim()) && !isAndFSPlayableMedia(post.parsed)) continue
           if (typeof post.parsed.edit === 'string') {
             const key = post.parsed.edit + ':' + post.author
-            if (!edits.has(key) || post.timestamp > edits.get(key).timestamp) edits.set(key, post)
+            const versions = edits.get(key) || []
+            if (!versions.some(version => version.id === post.id)) versions.push(post)
+            edits.set(key, versions)
             continue
           }
           const id = webID(post.id)
@@ -200,7 +202,13 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
       return new Response(null, { status: 405, headers: { Allow: issue ? 'POST' : 'GET, HEAD' } })
     }
     const id = homepage ? homepageAuthor : issue || bootstrap ? url.searchParams.get('id') : fullID.test(token) ? token : aliases.get(token)
-    if (!fullID.test(id || '')) return new Response('Public item not found', { status: 404 })
+    const notFound = () => issue || bootstrap
+      ? new Response('Public item not found', { status: 404 })
+      : new Response(renderShareNotFound({ canonicalOrigin, appHref, homepageAuthor }), {
+        status: 404,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      })
+    if (!fullID.test(id || '')) return notFound()
     // Reserving an alias for a post already in the archive must not wait
     // for a full feed refresh (re-verifying every record). Refresh only
     // when the item is not yet known.
@@ -216,7 +224,7 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
       parsed: Object.fromEntries(Object.entries(authorProfiles.get(signedID(id)) || {})
         .filter(([field]) => field !== 'photoState').map(([field, entry]) => [field, entry.value])),
     } : null
-    if (!post && !profile) return new Response('Public item not found', { status: 404 })
+    if (!post && !profile) return notFound()
     if (issue) {
       const alias = await reserve(id)
       return Response.json({ url: canonicalOrigin + '/' + alias }, { headers: { 'Cache-Control': 'no-store' } })
@@ -225,52 +233,118 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
     const sitePage = homepage || Boolean(homepageAuthor && post && webID(post.author) === homepageAuthor)
     const ref = post && (post.parsed.replyHash || post.parsed.reply)
     const parent = typeof ref === 'string' ? posts.get(webID(ref)) : null
-    // Thread: every descendant reply in the archive, oldest first.
-    const replies = []
+    const missingParent = Boolean(post && typeof ref === 'string' && !parent)
+    // Reply index for thread shape, reply counts, and reply context.
+    const byParent = new Map()
+    for (const candidate of posts.values()) {
+      const target = candidate.parsed.replyHash || candidate.parsed.reply
+      if (typeof target !== 'string') continue
+      const key = webID(target)
+      if (!byParent.has(key)) byParent.set(key, [])
+      byParent.get(key).push(candidate)
+    }
+    for (const children of byParent.values()) {
+      children.sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))
+    }
+    const replyCountOf = item => item ? (byParent.get(webID(item.id)) || []).length : 0
+    // Ancestors root-first, then descendants depth-first like the app thread.
+    const ancestors = []
     if (post) {
-      const threadIDs = new Set([id])
-      const byParent = new Map()
-      for (const candidate of posts.values()) {
-        const target = candidate.parsed.replyHash || candidate.parsed.reply
-        if (typeof target !== 'string') continue
-        const key = webID(target)
-        if (!byParent.has(key)) byParent.set(key, [])
-        byParent.get(key).push(candidate)
+      const seen = new Set([id])
+      let current = parent
+      while (current && !seen.has(webID(current.id))) {
+        seen.add(webID(current.id))
+        ancestors.unshift(current)
+        const target = current.parsed.replyHash || current.parsed.reply
+        current = typeof target === 'string' ? posts.get(webID(target)) : null
       }
-      const queue = [id]
-      while (queue.length && replies.length < 100) {
-        for (const child of byParent.get(queue.shift()) || []) {
+    }
+    const replies = []
+    let repliesTotal = 0
+    if (post) {
+      const seen = new Set([id])
+      const walk = (parentID, depth) => {
+        for (const child of byParent.get(parentID) || []) {
           const childID = webID(child.id)
-          if (threadIDs.has(childID)) continue
-          threadIDs.add(childID)
-          replies.push(child)
-          queue.push(childID)
+          if (seen.has(childID)) continue
+          seen.add(childID)
+          repliesTotal += 1
+          if (replies.length < 100) replies.push({ ...child, depth })
+          walk(childID, depth + 1)
         }
       }
-      replies.sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))
+      walk(id, 1)
     }
-    const items = !post && profile && [...(authors.get(id)?.values() || [])]
+    const before = url.searchParams.get('before')
+    const allItems = !post && profile ? [...(authors.get(id)?.values() || [])]
       .filter(({ parsed }) => !homepage || !(parsed.reply || parsed.replyHash || parsed.replyto || parsed.replyTo))
-      .sort((a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id)).slice(0, 12)
+      .sort((a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id)) : []
+    const cursorMatch = /^(\d+):([\w-]{43})$/.exec(before || '')
+    const pagedItems = cursorMatch
+      ? allItems.filter(item => item.timestamp < Number(cursorMatch[1])
+        || (item.timestamp === Number(cursorMatch[1]) && webID(item.id) > cursorMatch[2]))
+      : allItems
+    const items = !post && profile ? pagedItems.slice(0, 12) : false
+    const nextBefore = items && pagedItems.length > items.length
+      ? items.at(-1).timestamp + ':' + webID(items.at(-1).id) : null
+    function versionsOf(item) {
+      if (!item) return []
+      return (edits.get(item.id + ':' + item.author) || [])
+        .filter(version => version.timestamp >= item.timestamp)
+        .sort((a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id))
+    }
     function editOf(item) {
-      const edit = item && edits.get(item.id + ':' + item.author)
-      return edit && edit.timestamp >= item.timestamp ? edit : null
+      return versionsOf(item)[0] || null
     }
     if (bootstrap) {
-      const records = [post || profile, parent, editOf(post), ...replies, ...replies.map(editOf), ...(items || [])].filter(Boolean)
+      const records = [post || profile, ...ancestors, ...versionsOf(post), ...replies,
+        ...replies.flatMap(reply => versionsOf(reply)), ...(items || [])].filter(Boolean)
       return Response.json({ records: records.map(({ id, signature, content }) => ({ id, signature, content })) },
         { headers: { 'Cache-Control': 'no-store' } })
     }
-    function present(item) {
+    const profileOf = item => authorProfiles.get(item?.author) || {}
+    const displayName = item => profileOf(item).name?.value
+      || (typeof item?.parsed?.name === 'string' && item.parsed.name.trim())
+      || item?.author?.slice(0, 12) || ''
+    const excerptOf = item => {
       const edit = editOf(item)
-      return edit ? { ...item, parsed: { ...item.parsed, body: edit.parsed.body } } : item
+      const body = edit ? edit.parsed.body : item?.parsed?.body
+      return typeof body === 'string' ? body.replace(/\s+/g, ' ').trim().slice(0, 140) : ''
+    }
+    function present(item) {
+      if (!item) return item
+      const versions = versionsOf(item)
+      const edit = versions[0] || null
+      const target = item.parsed.replyHash || item.parsed.reply
+      const contextParent = typeof target === 'string' ? posts.get(webID(target)) : null
+      const recipientKey = typeof item.parsed.replyto === 'string' ? item.parsed.replyto
+        : typeof item.parsed.replyTo === 'string' ? item.parsed.replyTo : null
+      return {
+        ...item,
+        parsed: edit ? { ...item.parsed, body: edit.parsed.body } : item.parsed,
+        edited: Boolean(edit),
+        versions,
+        replyCount: replyCountOf(item),
+        rawSignature: edit ? edit.signature : item.signature,
+        rawContent: edit ? edit.content : item.content,
+        replyContext: contextParent ? {
+          id: contextParent.id,
+          author: displayName(contextParent),
+          excerpt: excerptOf(contextParent),
+          parentEdited: Boolean(editOf(contextParent)),
+        } : typeof target === 'string' ? { id: target, author: '', excerpt: '', parentEdited: false } : null,
+        recipient: recipientKey ? {
+          id: recipientKey,
+          name: authorProfiles.get(recipientKey)?.name?.value || recipientKey.slice(0, 12),
+        } : null,
+      }
     }
     const displayed = present(post)
-    const displayedParent = present(parent)
+    const displayedAncestors = ancestors.map(present)
     const displayedReplies = replies.map(present)
     const displayedItems = items && items.map(present)
     const paths = new Map()
-    const cards = [displayed, displayedParent, ...displayedReplies, ...(displayedItems || [])].filter(Boolean)
+    const cards = [displayed, ...displayedAncestors, ...displayedReplies, ...(displayedItems || [])].filter(Boolean)
     const bodies = cards.map(item => item.parsed.body)
     const playbackPaths = new Map(await Promise.all(cards.filter(item => isAndFSPlayableMedia(item.parsed)).map(async item => {
       const { andfs, mime } = item.parsed
@@ -282,16 +356,20 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
     const firstImage = displayed && imageReferences(parseMessageBody(displayed.parsed.body)).find(image => imagePaths.get(image.src))
     const previewImage = firstImage && { path: imagePaths.get(firstImage.src), alt: firstImage.alt }
     const avatarPaths = new Map(await Promise.all(cards.map(async item =>
-      [item.id, await resolveAvatarPath(item.parsed.image)])))
+      [item.id, await resolveAvatarPath(profileOf(item).image?.value) || await resolveAvatarPath(item.parsed.image)])))
     const profileAvatar = profile ? await resolveAvatarPath(profile.parsed.image) : null
+    const authorProfilesPlain = Object.fromEntries([...authorProfiles].map(([author, profile]) => [author, {
+      name: profile.name?.value, image: profile.image?.value,
+    }]))
     const html = renderSharePage({ canonicalOrigin, canonical,
-      id: signedID(id), post: displayed, profile, parent: displayedParent, replies: displayedReplies, items: displayedItems,
+      id: signedID(id), post: displayed, profile, ancestors: displayedAncestors, replies: displayedReplies,
+      repliesTotal, missingParent, items: displayedItems, nextBefore, authorProfiles: authorProfilesPlain,
       webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar })
     return new Response(request.method === 'HEAD' ? null : html, {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
-        'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
         'Referrer-Policy': 'no-referrer',
         'X-Content-Type-Options': 'nosniff',
       },
