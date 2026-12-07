@@ -73,14 +73,18 @@ async function avatarDataURL(blob, signal) {
 
 async function notificationIcon(paths) {
   if (!Array.isArray(paths) || !paths.length) return fallbackNotificationIcon
-  const signal = AbortSignal.timeout(2500)
+  const signal = AbortSignal.timeout(4000)
   const load = async () => {
     for (const path of paths.slice(0, 2)) {
       if (signal.aborted) break
       if (typeof path !== 'string' || !/^\/(?:media\/[A-Za-z0-9_-]{43}|blobs\/(?:[A-Za-z0-9]|%2B|%2F){43}%3D)$/.test(path)) continue
       try {
         const blob = await loadAvatarBlob(path, signal)
-        const icon = blob && await avatarDataURL(blob, signal)
+        if (!blob) continue
+        // A browser without worker-side decoding can still load the checked
+        // same-origin image as a native notification icon.
+        if (typeof createImageBitmap !== 'function') return path
+        const icon = await avatarDataURL(blob, signal)
         if (icon) return icon
       } catch {
         // A corrupt or unavailable avatar must not suppress the notification.
