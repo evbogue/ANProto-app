@@ -4,9 +4,14 @@ import * as fs from 'node:fs/promises'
 import { env } from 'node:process'
 import { serverProtocol as apds } from './server/protocol.js'
 import { andfsImageMetadata } from './client/andfs.js'
+import { mergeAuthorProfile } from './client/author-profiles.js'
 
 const notificationLifetimeMs = 300000
 const maxPendingRelaySignatures = 128
+const maxAvatarBytes = 2 * 1024 * 1024
+const senderLookupTimeoutMs = 1500
+const maxAuthorFeedBytes = 1024 * 1024
+const avatarMime = /^image\/(png|jpeg|webp|gif)$/i
 
 const DEFAULTS = {
   dataDir: './data',
@@ -125,6 +130,59 @@ function pushAvatarPaths(image) {
   if (/^[A-Za-z0-9_-]{43}$/.test(value)) return ['/media/' + value]
   const meta = andfsImageMetadata(value, 'https://wiredove.net')
   return meta ? ['/media/' + meta.andfs] : []
+}
+
+async function boundedBody(response, limit, signal) {
+  const declared = Number(response.headers.get('content-length'))
+  if (!response.body) return null
+  if (!response.ok || declared > limit || signal.aborted) {
+    void response.body.cancel().catch(() => {})
+    return null
+  }
+  const reader = response.body.getReader()
+  const cancel = () => { void reader.cancel().catch(() => {}) }
+  signal.addEventListener('abort', cancel, { once: true })
+  try {
+    let size = 0
+    const chunks = []
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > limit) return null
+      chunks.push(value)
+    }
+    if (!size || signal.aborted || (declared > 0 && size !== declared)) return null
+    const bytes = new Uint8Array(size)
+    let offset = 0
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    return bytes
+  } finally {
+    signal.removeEventListener('abort', cancel)
+    cancel()
+  }
+}
+
+// Even injected storage readers may not observe the timeout immediately.
+async function withSenderDeadline(operation, fallback) {
+  const signal = AbortSignal.timeout(senderLookupTimeoutMs)
+  let abort
+  try {
+    return await Promise.race([
+      operation(signal),
+      new Promise(resolve => {
+        abort = () => resolve(fallback)
+        signal.addEventListener('abort', abort, { once: true })
+      }),
+    ])
+  } catch {
+    return fallback
+  } finally {
+    if (abort) signal.removeEventListener('abort', abort)
+  }
 }
 
 function formatPushTitle(name, author) {
@@ -495,6 +553,56 @@ export async function createNotificationsService({ webpush = defaultWebpush, ...
     return result
   }
 
+  async function recentAuthorProfile(author, timestamp) {
+    if (!settings.authorProfileOrigin) return null
+    return withSenderDeadline(async signal => {
+      const response = await settings.fetchImpl(new URL('/' + encodeURIComponent(author), settings.authorProfileOrigin), {
+        redirect: 'error', cache: 'no-store', signal,
+      })
+      const bytes = await boundedBody(response, maxAuthorFeedBytes, signal)
+      if (!bytes) return null
+      const records = JSON.parse(new TextDecoder().decode(bytes))
+      if (!Array.isArray(records)) return null
+      const profiles = new Map()
+      // Author listings are only hints. Bind name/image to their own valid
+      // signatures by this exact sender, and ignore updates newer than the post.
+      const candidates = records.slice(-256).sort((a, b) => Number(b?.ts) - Number(a?.ts))
+      for (const row of candidates) {
+        if (signal.aborted) return null
+        const { sig, text } = row ?? {}
+        if (typeof sig !== 'string' || sig.length !== 208 || sig.slice(0, 44) !== author ||
+            typeof text !== 'string' || text.length > 65536) continue
+        const opened = await apds.open(sig)
+        if (!/^\d{13}[A-Za-z0-9+/]{43}=$/.test(opened || '') || opened.slice(13) !== await apds.hash(text)) continue
+        const ts = Number(opened.slice(0, 13))
+        if (ts > timestamp) continue
+        mergeAuthorProfile(profiles, { author, timestamp: ts, id: await apds.hash(sig), parsed: await apds.parseYaml(text) })
+      }
+      return profiles.get(author) || null
+    }, null)
+  }
+
+  async function preparedAvatarPaths(image) {
+    const paths = pushAvatarPaths(image)
+    if (!settings.readAvatar) return paths
+    return withSenderDeadline(async signal => {
+      for (const path of paths) {
+        if (signal.aborted) break
+        const response = await settings.readAvatar(path, signal)
+        if (!response) continue
+        const mime = response.headers.get('content-type')?.split(';')[0] || ''
+        if (!avatarMime.test(mime)) {
+          void response.body?.cancel().catch(() => {})
+          continue
+        }
+        // Read the full bounded response, not just metadata. AndFS can have
+        // the manifest but be missing a block when a post is first observed.
+        if (await boundedBody(response, maxAvatarBytes, signal)) return [path]
+      }
+      return []
+    }, [])
+  }
+
   async function confirmPost({ id, signature, content }) {
     const opened = await apds.open(signature)
     if (!/^\d{13}/.test(opened) || opened.slice(13) !== await apds.hash(content) || id !== await apds.hash(signature)) return
@@ -515,11 +623,18 @@ export async function createNotificationsService({ webpush = defaultWebpush, ...
       entries = Object.fromEntries(Object.entries(entries).filter(([, expiry]) => expiry > now))
       entries[id] = expiresAt
       await writeJsonFile(file, entries)
+      if (!(await loadSubscriptions()).some(sub => sub.preview)) return
+      const author = signature.slice(0, 44)
+      const signedName = summarizeText(post.name, 60)
+      const profile = !signedName || typeof post.image !== 'string' ? await recentAuthorProfile(author, timestamp) : null
+      const authorName = signedName || summarizeText(profile?.name?.value, 60)
+      const avatarPaths = await preparedAvatarPaths(typeof post.image === 'string' ? post.image : profile?.image?.value)
       const payload = JSON.stringify({
-        hash: id, author: signature.slice(0, 44), timestamp, expiresAt,
-        title: summarizeText(typeof post.name === 'string' ? post.name : '', 60) || signature.slice(0, 10),
+        hash: id, author, timestamp, expiresAt,
+        ...(authorName ? { authorName } : {}),
+        title: authorName || author.slice(0, 10),
         body: summarizeText(body, 120) || 'Shared media',
-        avatarPaths: pushAvatarPaths(post.image),
+        avatarPaths,
       })
       await sendPayloadToSubscriptions(payload, true, expiresAt)
     })

@@ -146,11 +146,17 @@ export async function createWiredoveHandler({ env = processEnv, root = cwd(), no
   const blobDir = resolve(root, env.BLOB_DIR || `${dataDir}/blobs`)
   const mediaDir = resolve(root, env.MEDIA_DATA_DIR || dataDir)
   const configFile = resolve(root, env.VAPID_CONFIG_PATH || './config.json')
+  const media = await createAndFsMediaService({ dataDir: mediaDir, apdsOrigin: env.APDS_ORIGIN,
+    maxMediaBytes: Number(env.MEDIA_MAX_BYTES || 32 * 1024 * 1024),
+    quotaBytes: Number(env.MEDIA_QUOTA_BYTES || 1024 * 1024 * 1024),
+    legacyUpstream: env.LEGACY_BLOB_UPSTREAM })
   const notifications = await createNotificationsService({
     dataDir, subsFile: `${dataDir}/subscriptions.json`, stateFile: `${dataDir}/state.json`, configFile,
     vapidSubject: env.VAPID_SUBJECT, pushIconUrl: env.PUSH_ICON_URL, feedRowsUpstream: env.FEED_ROWS_UPSTREAM,
     relayUrl: env.NOTIFICATIONS_RELAY_URL, relayPollIntervalMs: env.NOTIFICATIONS_RELAY_POLL_MS,
     relayPollOverlapMs: env.NOTIFICATIONS_RELAY_POLL_OVERLAP_MS,
+    authorProfileOrigin: env.APDS_ORIGIN,
+    readAvatar: (path, signal) => media.handleRequest(new Request('http://localhost' + path, { signal })),
     ...notificationsOptions,
   })
   notifications.startRelayPolling()
@@ -167,10 +173,6 @@ export async function createWiredoveHandler({ env = processEnv, root = cwd(), no
     const record = await raw.json()
     if (record.id === receipt.id) await notifications.confirmPost(record)
   }
-  const media = await createAndFsMediaService({ dataDir: mediaDir, apdsOrigin: env.APDS_ORIGIN,
-    maxMediaBytes: Number(env.MEDIA_MAX_BYTES || 32 * 1024 * 1024),
-    quotaBytes: Number(env.MEDIA_QUOTA_BYTES || 1024 * 1024 * 1024),
-    legacyUpstream: env.LEGACY_BLOB_UPSTREAM })
   const publicShare = await createPublicShare({ origin: env.WIREDOVE_PUBLIC_SHARE_ORIGIN,
     appOrigin: env.WIREDOVE_PUBLIC_SHARE_APP_ORIGIN, siteFeedAuthor, browserDatabase: env.APDS_BROWSER_DATABASE,
     dataDir: resolve(dataDir, 'public-share'),
