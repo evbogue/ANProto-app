@@ -5,20 +5,24 @@ try {
   if (theme === 'light' || theme === 'dark') document.documentElement.style.colorScheme = theme
 } catch { /* Keep the system preference when storage is unavailable. */ }
 
-for (const button of document.querySelectorAll('[data-copy]')) {
-  button.addEventListener('click', async () => {
-    const label = button.dataset.copyLabel || 'Copy'
-    const original = button.innerHTML
-    try {
-      await navigator.clipboard.writeText(button.dataset.copy)
-      button.textContent = 'Copied'
-    } catch {
-      window.prompt(label, button.dataset.copy)
-      return
-    }
-    setTimeout(() => { button.innerHTML = original }, 2000)
-  })
+export function enhanceShareCopyButtons(root) {
+  for (const button of root.querySelectorAll('[data-copy]')) {
+    button.addEventListener('click', async () => {
+      const label = button.dataset.copyLabel || 'Copy'
+      const original = button.innerHTML
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy)
+        button.textContent = 'Copied'
+      } catch {
+        window.prompt(label, button.dataset.copy)
+        return
+      }
+      setTimeout(() => { button.innerHTML = original }, 2000)
+    })
+  }
 }
+
+enhanceShareCopyButtons(document)
 
 for (const button of document.querySelectorAll('[data-theme-toggle]')) {
   button.addEventListener('click', () => {

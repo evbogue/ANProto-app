@@ -225,6 +225,7 @@ ${headIcons}
 ${homepage ? `<meta name="apds-browser-database" content="${escape(browserDatabase || 'wiredove-shadcn-preview-archive')}"><script type="module" src="/client/ui/share-home.js"></script>` : ''}
 <link rel="stylesheet" href="/client/ui/image-gallery.css"><script type="module" src="/client/ui/share-gallery.js"></script>
 <script type="module" src="/client/ui/share-actions.js"></script>
+${olderHref ? '<script type="module" src="/client/ui/share-pagination.js"></script>' : ''}
 </head><body>
 ${bar(ctx, id)}
 <main>
@@ -233,6 +234,6 @@ ${post ? `<h1 class="sr-only">Thread</h1><ol aria-label="Thread" class="thread-r
       ${typeof profile.parsed.bio === 'string' ? '<div class="body">' + markdownHTML(parseMessageBody(profile.parsed.bio), ctx) + '</div>' : ''}
       ${(profile.parsed.links || []).length ? `<ul class="profile-links" aria-label="Profile links">${profile.parsed.links.map(({ url, label }) =>
         `<li><a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(label)} ↗</a></li>`).join('')}</ul>` : ''}
-      </section><section class="card join-card"><div><div class="join-heading"><h2>Join the conversation</h2><span class="anproto-help"><button type="button" aria-label="About ANProto" aria-describedby="anproto-explanation">${helpIcon}</button><span id="anproto-explanation" role="tooltip">ANProto uses public keys and signatures to verify who created a post. Your private key lets you sign your own posts.</span></span></div><p>Follow ${escape(name)}, reply to posts, and share your own in the ANProto App.</p></div><a class="join-button" href="${escape(followHref)}">Open ANProto App ${appIcon}</a></section>${items.map(item => card(item, ctx)).join('')}${olderHref ? `<p class="load-older"><a class="join-button" href="${escape(olderHref)}">Load older posts</a></p>` : ''}`}
+      </section><section class="card join-card"><div><div class="join-heading"><h2>Join the conversation</h2><span class="anproto-help"><button type="button" aria-label="About ANProto" aria-describedby="anproto-explanation">${helpIcon}</button><span id="anproto-explanation" role="tooltip">ANProto uses public keys and signatures to verify who created a post. Your private key lets you sign your own posts.</span></span></div><p>Follow ${escape(name)}, reply to posts, and share your own in the ANProto App.</p></div><a class="join-button" href="${escape(followHref)}">Open ANProto App ${appIcon}</a></section><div class="profile-posts" data-profile-posts>${items.map(item => card(item, ctx)).join('')}</div>${olderHref ? `<p class="load-older" data-profile-pagination><a class="join-button" href="${escape(olderHref)}">Load older posts</a><span role="status"></span></p>` : ''}`}
 </main></body></html>`
 }

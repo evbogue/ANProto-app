@@ -129,5 +129,7 @@ main { gap: 1.25rem; }
 .body h2 { font-size: 1.125rem; }
 .body h3, .body h4, .body h5, .body h6 { font-size: 1rem; }
 .profile-actions { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.5rem; }
+.profile-posts { display: grid; gap: 1.25rem; }
+.profile-posts:empty { display: none; }
 .load-older { display: grid; place-items: center; margin: 0; }
 a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible { outline: 3px solid #796afd; outline-offset: 2px; }

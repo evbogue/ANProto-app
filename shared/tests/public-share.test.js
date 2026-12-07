@@ -183,3 +183,37 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   const prototypeProfile = await (await request(new URL(profile.url).pathname)).text()
   assert(prototypeProfile.includes('href="' + appOrigin + '/#' + reply.author + '" aria-label="App"'))
 })
+
+test('static profile cursors include every post with a shared timestamp', async t => {
+  const dataDir = await fs.mkdtemp(join(tmpdir(), 'wiredove-profile-pagination-'))
+  t.after(() => fs.rm(dataDir, { recursive: true, force: true }))
+  const key = await an.gen()
+  let records
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  try {
+    records = await Promise.all(Array.from({ length: 27 }, (_, index) =>
+      protocol.compose(key, 'Post ' + index, { name: 'Author' })))
+  } finally {
+    t.mock.timers.reset()
+  }
+
+  const share = await createPublicShare({
+    origin, dataDir,
+    readRecords: cursor => ({ records: cursor ? [] : records, cursor: records.length }),
+  })
+  let path = '/' + webID(records[0].author)
+  const seen = []
+  for (const size of [12, 12, 3]) {
+    assert.ok(path)
+    const response = await share(new Request(origin + path))
+    assert.equal(response.status, 200)
+    const html = await response.text()
+    const posts = [...html.matchAll(/class="date" href="\/([\w-]{43})"/g)].map(match => match[1])
+    assert.equal(posts.length, size)
+    seen.push(...posts)
+    path = html.match(/href="([^"]+\?before=[^"]+)">Load older posts/)?.[1]
+    assert.equal(html.includes('/client/ui/share-pagination.js'), Boolean(path))
+  }
+  assert.equal(path, undefined)
+  assert.deepEqual(seen, records.map(record => webID(record.id)).sort())
+})

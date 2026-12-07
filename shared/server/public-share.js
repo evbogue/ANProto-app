@@ -22,6 +22,13 @@ function publicOrigin(value) {
   return url.origin
 }
 
+// Match the cursor's lexical comparison for posts with the same timestamp.
+function compareWebIDs(a, b) {
+  const left = webID(a)
+  const right = webID(b)
+  return left === right ? 0 : left < right ? -1 : 1
+}
+
 export async function createPublicShare({ origin, appOrigin, upstream, dataDir, readRecords, readMedia, siteFeedAuthor, browserDatabase }) {
   const homepageAuthor = siteFeedAuthor && webID(siteFeedAuthor)
   if (siteFeedAuthor && (!origin || !fullID.test(homepageAuthor))) {
@@ -278,7 +285,7 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
     const before = url.searchParams.get('before')
     const allItems = !post && profile ? [...(authors.get(id)?.values() || [])]
       .filter(({ parsed }) => !homepage || !(parsed.reply || parsed.replyHash || parsed.replyto || parsed.replyTo))
-      .sort((a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id)) : []
+      .sort((a, b) => b.timestamp - a.timestamp || compareWebIDs(a.id, b.id)) : []
     const cursorMatch = /^(\d+):([\w-]{43})$/.exec(before || '')
     const pagedItems = cursorMatch
       ? allItems.filter(item => item.timestamp < Number(cursorMatch[1])
