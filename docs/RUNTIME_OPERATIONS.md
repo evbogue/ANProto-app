@@ -384,10 +384,10 @@ routes. Repository discovery and on-demand recovery are tracked in the
 
 Use the local signed Git writer on port 8793 and APDS on port 9000.
 Start APDS before the writer so ANBot can recover the selected Git bundle.
-Start the Wiredove writer from the ANBot checkout:
+Start the Wiredove writer from the APDS checkout:
 
 ```sh
-ANBOT_APDS_ORIGIN=http://127.0.0.1:9000 node anbot.mjs serve \
+ANBOT_APDS_ORIGIN=http://127.0.0.1:9000 node cli/apds.mjs serve \
   --data "$HOME/.anbot-wiredove-apds" --host 127.0.0.1 --port 8793 --enable-push \
   --trystero-room wiredove-KVK0yrjwSZEeGtWjBKXw-nqnbv0jP95DzDr2u24l9Uo
 ```
