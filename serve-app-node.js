@@ -46,7 +46,7 @@ const shareAssetPaths = new Set([
   '/client/ui/share-gallery.js', '/client/ui/image-gallery.js', '/client/ui/image-popover.js',
   '/client/ui/share-home.js', '/client/ui/share-actions.js',
   '/client/ui/image-source.js', '/client/ui/styles.js', '/client/ui/image-gallery.css',
-  '/client/andfs.js', '/vendor/andfs/andfs.js', '/vendor/andfs/stores.js',
+  '/client/andfs.js', '/vendor/andfs/andfs.js', '/vendor/andfs/core.js', '/vendor/andfs/stores.js',
   '/vendor/material-symbols/outlined-v382.ttf',
 ])
 const apiPaths = new Set(['/api/application', '/api/record-sync', '/api/record-sync/tips', '/api/media', '/api/share'])
