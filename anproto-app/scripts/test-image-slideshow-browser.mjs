@@ -142,6 +142,11 @@ try {
     await page.keyboard.press('Escape')
     await viewer.waitFor({ state: 'hidden' })
     await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label')?.startsWith('Open image 2 of 5'))
+    const corners = await page.locator('#post .image-gallery-cell, #draft .image-gallery-cell')
+      .evaluateAll(cells => cells.map(cell => getComputedStyle(cell).borderRadius))
+    assert.ok(corners.length > 1, 'Fixture must show both post and draft images')
+    assert.ok(corners.every(radius => radius === '0px'), 'Every image tile must have square corners')
+
     await page.locator('#draft .image-gallery-tile').scrollIntoViewIfNeeded()
     await page.locator('#draft').getByRole('button', { name: /^Open image 1 of 1/ }).click()
     await viewer.getByText('Draft caption', { exact: true }).waitFor()

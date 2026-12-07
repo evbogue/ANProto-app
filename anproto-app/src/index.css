@@ -5,6 +5,11 @@
 @import "../../legacy-wiredove/client/ui/share-palette.css";
 @import "../../legacy-wiredove/client/ui/image-gallery.css";
 
+.image-gallery-card .image-gallery-cell,
+.image-gallery-card .image-gallery-cell.image-pending {
+  border-radius: 0;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
