@@ -1,6 +1,14 @@
 import { attachmentDisplayBody } from '../../legacy-wiredove/client/andfs.js'
 import { parseMessageBody } from '../../legacy-wiredove/client/ui/body.js'
 
+// Revisions here come from the verified message index, which checks original
+// author and edit target. A signed reference by itself isn't proof of either.
+export function parentChangedSinceReply(seenId, parent, edits = []) {
+  const current = edits[0] || parent
+  return typeof seenId === 'string' && seenId !== current.id
+    && (seenId === parent.id || edits.some(edit => edit.id === seenId))
+}
+
 const excerpts = new WeakMap()
 const sourceLimit = 1600
 const excerptLimit = 100

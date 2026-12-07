@@ -22,7 +22,7 @@ import { HelpPopover } from './HelpPopover'
 import { MessageAuthorHeader } from './MessageAuthorHeader'
 import { PostBody } from './PostBody'
 import { PostCard } from './PostCard'
-import { replyExcerpt } from './reply-preview.js'
+import { replyExcerpt, parentChangedSinceReply } from './reply-preview.js'
 import { VirtualPosts } from './VirtualPosts'
 import { gitCardType, gitRepositoryId } from './git-records'
 import { ProfileEditorPopover } from './ProfileEditorPopover'
@@ -282,9 +282,11 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     const key = `composer-draft:${identity || 'anonymous'}:${kind}:${post?.id || recipient}`
     if (composition?.key !== key) {
       const token = Symbol()
+      // Pin what the reply action was opened on, not a later edit during typing.
+      const replyRevision = kind === 'reply' ? messages.edits.get(post.id)?.[0]?.id || post.id : undefined
       // Mount the field during the tap so mobile browsers can open the keyboard.
       flushSync(() => {
-        setComposition({ key, token, identity, kind, post, recipient, body: value, attachments: [], loading: true })
+        setComposition({ key, token, identity, kind, post, recipient, replyRevision, body: value, attachments: [], loading: true })
         setNotice(null)
       })
       readComposerDraft(key).then(saved => {
@@ -302,7 +304,9 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     const { body, attachments } = { ...context, ...changes }
     const revision = crypto.randomUUID()
     setComposition({ ...context, body, attachments, revision, draftError: null })
-    saveComposerDraft(context.key, { body, attachments, revision }).catch(() => {
+    saveComposerDraft(context.key, { body, attachments, revision,
+      ...(context.replyRevision && { replyRevision: context.replyRevision }),
+    }).catch(() => {
       setComposition(current => current?.revision === revision
         ? { ...current, draftError: 'Could not save this draft on this device.' } : current)
     })
@@ -354,12 +358,14 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     const parentHidden = parentPost && (blocked(parentPost.author) || moderation.muted?.includes(parentPost.author)
       || moderation.hidden?.includes(id))
     const visibleParent = parentPost && !parentHidden
-    const parentEdit = visibleParent ? messages.edits.get(id)?.[0] : undefined
+    const parentEdits = visibleParent ? messages.edits.get(id) : undefined
+    const parentEdit = parentEdits?.[0]
     const replyContext = id && {
       id,
       author: visibleParent ? profiles.get(parentPost.author)?.name?.value || authorName(parentPost) : null,
       excerpt: visibleParent ? replyExcerpt(parentPost, parentEdit || parentPost) : '',
       parentEdited: Boolean(parentEdit),
+      parentChanged: visibleParent && parentChangedSinceReply(post.parsed.replyRevision, parentPost, parentEdits),
     }
     const recipient = !replyParentId(post) && post.parsed.replyto
     const recipientContext = isMessageHash(recipient) && !blocked(recipient) && {
@@ -571,7 +577,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     try {
       const post = context?.post
       const editing = context?.kind === 'edit'
-      const metadata = editing ? { edit: post.id } : post ? { reply: post.id, replyto: post.author }
+      const metadata = editing ? { edit: post.id } : post ? { reply: post.id, replyto: post.author, replyRevision: context.replyRevision }
         : context?.recipient ? { replyto: context.recipient } : {}
       const result = retry
         ? await retryPost(hosted)
