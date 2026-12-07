@@ -111,7 +111,7 @@ function markdownHTML(blocks, ctx) {
   }).join('')
 }
 
-function card(post, ctx) {
+function card(post, ctx, depth = 0) {
   const { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, avatarPaths, authorProfiles, sitePage } = ctx
   const author = nameOf(post, authorProfiles)
   const initials = Array.from(author).slice(0, 2).join('').toUpperCase()
@@ -136,17 +136,21 @@ function card(post, ctx) {
   const context = post.replyContext
   const versions = post.versions || []
   const history = versions.length ? `<details class="card-menu-item"><summary>Edit history</summary><ol class="edit-history">${[...versions, post].map(version => `<li><p class="muted"><time datetime="${new Date(version.timestamp).toISOString()}">${human(version.timestamp)}</time>${version === post ? ' · Original' : ''}</p><div class="body">${markdownHTML(parseMessageBody(version.parsed.body || ''), ctx)}</div></li>`).join('')}</ol></details>` : ''
-  const depth = Math.min(post.depth || 0, 6)
-  return `<article class="card${depth ? ' thread-child depth-' + depth : ''}"><header class="card-header">
+  return `<article class="card"><header class="card-header">
     <a class="avatar" href="/${webID(post.author)}" tabindex="-1" aria-hidden="true">${avatar}</a>
     <div class="card-byline"><a class="author" href="/${webID(post.author)}">${escape(author)}</a>
     <span class="card-meta"><a class="date" href="${escape(staticHref)}" aria-label="Posted ${escape(date.toUTCString())}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a>${post.edited ? ' · Edited' : ''}${post.recipient ? ` · <a class="recipient" href="/${webID(post.recipient.id)}">To ${escape(post.recipient.name)}</a>` : ''}</span></div>
-  </header>${context ? `<a class="reply-context" href="/${webID(context.id)}"><span class="reply-context-head"><strong>${context.author ? 'Replying to ' + escape(context.author) : 'Replying to a message'}</strong>${context.parentEdited ? '<span>Parent edited</span>' : ''}</span>${context.excerpt ? `<span class="reply-context-excerpt">${escape(context.excerpt)}</span>` : ''}</a>` : ''}<div class="body">${markdownHTML(parseMessageBody(body), ctx)}${player}</div><footer class="card-actions">
+  </header>${context && depth > 1 ? `<a class="reply-context" href="/${webID(context.id)}"><span class="reply-context-head"><strong>${context.author ? 'Replying to ' + escape(context.author) : 'Replying to a message'}</strong>${context.parentEdited ? '<span>Parent edited</span>' : ''}</span>${context.excerpt ? `<span class="reply-context-excerpt">${escape(context.excerpt)}</span>` : ''}</a>` : ''}<div class="body">${markdownHTML(parseMessageBody(body), ctx)}${player}</div><footer class="card-actions">
     <a class="card-action" href="${escape(replyHref)}">${replyIcon} Reply</a>
     <a class="card-action" href="${escape(staticHref)}">${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}</a>
     <button class="card-action" type="button" data-copy="${escape(shareURL)}" data-copy-label="Share">${shareIcon} Share</button>
     <details class="card-menu"><summary aria-label="More message actions">…</summary><div class="card-menu-body">${history}<details class="card-menu-item"><summary>Raw</summary><pre class="raw">${escape(post.rawSignature || post.signature)}\n\n${escape(post.rawContent || post.content)}</pre></details><a class="card-menu-link" href="${escape(appHref(post.id))}">Open in app</a></div></details>
   </footer></article>`
+}
+
+function threadItem(post, depth, ctx) {
+  const capped = Math.min(depth, 3)
+  return `<li>${depth ? `<div class="thread-child depth-${capped}">` : ''}${card(post, ctx, depth)}${depth ? '</div>' : ''}</li>`
 }
 
 function bar(ctx, id) {
@@ -222,7 +226,7 @@ ${homepage ? `<meta name="apds-browser-database" content="${escape(browserDataba
 </head><body>
 ${bar(ctx, id)}
 <main>
-${post ? `<h1 class="sr-only">Thread</h1>${ancestors.length ? '<section aria-label="Parent messages" class="thread-section">' + ancestors.map(ancestor => card(ancestor, ctx)).join('') + '</section>' : missingParent ? '<section class="card muted-card" aria-label="Missing parent message">Parent message isn’t in this server’s public archive.</section>' : ''}${card(post, ctx)}${replies.length ? `<section aria-label="Replies" class="thread-section"><h2 class="section-heading">Replies (${repliesTotal})</h2>` + replies.map(reply => card(reply, ctx)).join('') + (repliesTotal > replies.length ? `<p class="muted">Showing the first ${replies.length} of ${repliesTotal} replies. <a href="${escape(appHref(id))}">Open in app</a> for the full thread.</p>` : '') + '</section>' : ''}`
+${post ? `<h1 class="sr-only">Thread</h1><ol aria-label="Thread" class="thread-replies">${missingParent ? '<li class="muted">Parent message isn’t in this server’s public archive.</li>' : ''}${ancestors.map((ancestor, index) => threadItem(ancestor, index, ctx)).join('')}${threadItem(post, ancestors.length, ctx)}${replies.map(reply => threadItem(reply, ancestors.length + (reply.depth || 1), ctx)).join('')}</ol>${repliesTotal > replies.length ? `<p class="muted">Showing the first ${replies.length} of ${repliesTotal} replies. <a href="${escape(appHref(id))}">Open in app</a> for the full thread.</p>` : ''}`
       : `<section class="card profile"><header class="profile-header"><a class="avatar profile-avatar" href="/${webID(profile.author)}" tabindex="-1" aria-hidden="true">${profileAvatarImage}</a><div class="profile-heading"><h1>${escape(name)}</h1><code class="key" title="${escape(id)}">${escape(shortKey)}</code><div class="profile-actions"><button class="card-action" type="button" data-copy="${escape(id)}" data-copy-label="Copy public key">Copy public key</button><button class="card-action" type="button" data-copy="${escape(canonical)}" data-copy-label="Share">${shareIcon} Share</button></div></div><a class="profile-follow" href="${escape(followHref)}">Follow</a></header>
       ${typeof profile.parsed.bio === 'string' ? '<div class="body">' + markdownHTML(parseMessageBody(profile.parsed.bio), ctx) + '</div>' : ''}
       ${(profile.parsed.links || []).length ? `<ul class="profile-links" aria-label="Profile links">${profile.parsed.links.map(({ url, label }) =>

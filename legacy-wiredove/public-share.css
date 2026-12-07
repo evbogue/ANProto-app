@@ -15,6 +15,7 @@
   --muted: light-dark(var(--wiredove-light-muted), var(--wiredove-dark-muted));
   --muted-foreground: light-dark(var(--wiredove-light-muted-foreground), var(--wiredove-dark-muted-foreground));
   --border: light-dark(var(--wiredove-light-border), var(--wiredove-dark-border));
+  --input: light-dark(#d4d0c8, #494843);
   --bar: light-dark(var(--wiredove-light-sidebar), var(--wiredove-dark-sidebar));
   --button: light-dark(var(--wiredove-light-primary), var(--wiredove-dark-primary));
   --button-text: light-dark(var(--wiredove-light-primary-foreground), var(--wiredove-dark-primary-foreground));
@@ -96,11 +97,11 @@ h1 { font-size: 1.125rem; }
 main { gap: 1.25rem; }
 @media (min-width: 40rem) { main { padding: 1.5rem; } }
 .card { border-radius: 0.75rem; }
-.thread-section { display: grid; gap: 1rem; }
-.thread-child { margin-inline-start: 1rem; }
-.depth-2 { margin-inline-start: 2rem; }
-.depth-3, .depth-4, .depth-5, .depth-6 { margin-inline-start: 3rem; }
-.section-heading { margin: 0; font-size: 1rem; }
+.thread-replies { --thread-gutter: 0.625rem; display: grid; gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+@media (min-width: 48rem) { .thread-replies { --thread-gutter: 1rem; } }
+.thread-child { border-inline-start: 1px solid var(--input); padding-inline-start: var(--thread-gutter); }
+.thread-child.depth-2 { margin-inline-start: var(--thread-gutter); }
+.thread-child.depth-3 { margin-inline-start: calc(2 * var(--thread-gutter)); }
 .muted, .muted-card { color: var(--muted-foreground); }
 .card-byline { min-width: 0; }
 .card-meta { display: block; color: var(--muted-foreground); }
