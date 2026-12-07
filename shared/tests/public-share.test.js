@@ -213,6 +213,7 @@ test('static profile cursors include every post with a shared timestamp', async 
     seen.push(...posts)
     path = html.match(/href="([^"]+\?before=[^"]+)">Load older posts/)?.[1]
     assert.equal(html.includes('/client/ui/share-pagination.js'), Boolean(path))
+    assert.equal(response.headers.get('content-security-policy').includes("connect-src 'self'"), Boolean(path))
   }
   assert.equal(path, undefined)
   assert.deepEqual(seen, records.map(record => webID(record.id)).sort())
