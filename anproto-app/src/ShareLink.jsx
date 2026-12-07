@@ -1,4 +1,4 @@
-import { publicPathID, reservePublicShare } from '../../legacy-wiredove/client/share-link.js'
+import { publicPathID, reservePublicShare } from '../../shared/client/share-link.js'
 import { useEffect, useId, useState } from 'react'
 import { Link2, QrCode } from 'lucide-react'
 import { Button } from '@/components/ui/button'

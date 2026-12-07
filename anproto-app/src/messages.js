@@ -1,4 +1,4 @@
-import { isMessageHash } from '../../legacy-wiredove/client/protocol.js'
+import { isMessageHash } from '../../shared/client/protocol.js'
 
 export const shortPublicKey = key => key.slice(0, 8) + '…' + key.slice(-5)
 export const socialHref = id => '#' + id

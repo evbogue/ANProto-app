@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '@/components/ui/carousel'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { resolveImageSource, safeLinkURL, slideshowCaption } from '../../legacy-wiredove/client/ui/image-source.js'
-import { imageRequestRetryVisible, imageRequestStatusText } from '../../legacy-wiredove/client/ui/image-gallery.js'
+import { resolveImageSource, safeLinkURL, slideshowCaption } from '../../shared/client/ui/image-source.js'
+import { imageRequestRetryVisible, imageRequestStatusText } from '../../shared/client/ui/image-gallery.js'
 
 // Leave room for the title, caption, original links, and navigation on short screens.
 const stageHeight = 'h-[clamp(5rem,calc(100dvh-16rem),min(58dvh,36rem))]'

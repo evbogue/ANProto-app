@@ -2,18 +2,18 @@
   "anproto": {
     "revision": "268a42788c5b7c083072800cb628d37e8270ad86",
     "files": {
-      "lib/record.js": "legacy-wiredove/vendor/anproto/lib/record.js",
-      "lib/base64.js": "legacy-wiredove/vendor/anproto/lib/base64.js",
-      "lib/nacl-fast-es.js": "legacy-wiredove/vendor/anproto/lib/nacl-fast-es.js"
+      "lib/record.js": "shared/vendor/anproto/lib/record.js",
+      "lib/base64.js": "shared/vendor/anproto/lib/base64.js",
+      "lib/nacl-fast-es.js": "shared/vendor/anproto/lib/nacl-fast-es.js"
     }
   },
   "andfs": {
     "revision": "669993fc7be360a00affc2bab1e1e9c9866f2d25",
     "files": {
-      "andfs.js": "legacy-wiredove/vendor/andfs/andfs.js",
-      "core.js": "legacy-wiredove/vendor/andfs/core.js",
-      "stores.js": "legacy-wiredove/vendor/andfs/stores.js",
-      "LICENSE": "legacy-wiredove/vendor/andfs/LICENSE"
+      "andfs.js": "shared/vendor/andfs/andfs.js",
+      "core.js": "shared/vendor/andfs/core.js",
+      "stores.js": "shared/vendor/andfs/stores.js",
+      "LICENSE": "shared/vendor/andfs/LICENSE"
     }
   }
 }

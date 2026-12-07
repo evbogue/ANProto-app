@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { KeyRound } from 'lucide-react'
-import { an } from '../../legacy-wiredove/vendor/anproto/an.js'
+import { an } from '../../shared/vendor/anproto/an.js'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'

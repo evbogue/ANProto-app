@@ -2,8 +2,8 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/source-sans-3";
-@import "../../legacy-wiredove/client/ui/share-palette.css";
-@import "../../legacy-wiredove/client/ui/image-gallery.css";
+@import "../../shared/client/ui/share-palette.css";
+@import "../../shared/client/ui/image-gallery.css";
 
 .image-gallery-card .image-gallery-cell,
 .image-gallery-card .image-gallery-cell.image-pending {

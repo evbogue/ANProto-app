@@ -1,4 +1,4 @@
-import { isMessageHash } from '../../../legacy-wiredove/client/protocol.js'
+import { isMessageHash } from '../../../shared/client/protocol.js'
 import { createTipDiscovery } from './gossip-tips.js'
 import { createPeerRecords, socialChainLink } from './peer-records.js'
 import { recordPageLimit, reconcilePage } from './reconcile-page.js'

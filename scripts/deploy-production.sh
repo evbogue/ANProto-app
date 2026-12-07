@@ -67,7 +67,7 @@ if [[ ! -d $release ]]; then
   git -C "$stage/source" fsck --full
   (
     cd "$stage/source"
-    nice -n 10 npm --prefix legacy-wiredove ci --omit=dev --no-audit --no-fund
+    nice -n 10 npm --prefix shared ci --omit=dev --no-audit --no-fund
     nice -n 10 npm --prefix anproto-app ci --no-audit --no-fund
     ANPROTO_GIT_REPO="$repo" WIREDOVE_PREVIEW_FEED_BACKEND= VITE_WIREDOVE_HOSTED=0 \
       nice -n 10 npm --prefix anproto-app run build

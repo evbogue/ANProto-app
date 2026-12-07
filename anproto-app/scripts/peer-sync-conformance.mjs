@@ -1,7 +1,7 @@
-import { createProtocol } from '../../legacy-wiredove/client/protocol.js'
-import { an } from '../../legacy-wiredove/vendor/anproto/an.js'
-import nacl from '../../legacy-wiredove/vendor/anproto/lib/nacl-fast-es.js'
-import { yaml } from '../../legacy-wiredove/vendor/apds/yaml.js'
+import { createProtocol } from '../../shared/client/protocol.js'
+import { an } from '../../shared/vendor/anproto/an.js'
+import nacl from '../../shared/vendor/anproto/lib/nacl-fast-es.js'
+import { yaml } from '../../shared/vendor/apds/yaml.js'
 import { createPeerRecords, socialChainLink } from '../src/sync/peer-records.js'
 import { followTip, reconcilePage } from '../src/sync/reconcile-page.js'
 

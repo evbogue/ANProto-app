@@ -22,7 +22,7 @@ Fix the dependency on a relay's append-order cursor and restore reverse hash cha
 
 These are source observations at `ceeb18f`, not a live production audit:
 
-- Node APDS maintains `public-record-inventory-v1` in local append order. `GET /records?after=N` pages complete verified records by numeric position. The application server's `legacy-wiredove/server/apds-record-store.js` proxies this as `GET /api/application`, while `POST` verifies and saves signed records. Preserve the write and exact-record lookup contracts independently of the listing change.
+- Node APDS maintains `public-record-inventory-v1` in local append order. `GET /records?after=N` pages complete verified records by numeric position. The application server's `shared/server/apds-record-store.js` proxies this as `GET /api/application`, while `POST` verifies and saves signed records. Preserve the write and exact-record lookup contracts independently of the listing change.
 - `anproto-app/src/social.js` reads the site inventory, verifies each signature and ID, merges profiles and posts, and saves a version-2 browser checkpoint with cursor, source, posts, authors and profiles. `Feed.jsx` refreshes it and saves a first page. A switch to a differently ordered inventory can skip records; the same source label does not identify the backing inventory. A failed full refresh does not commit a new snapshot.
 - Peer sync already calls `/gossip/heads`, fetches hashes, verifies records and follows `previous` with an initial depth of 32. It has cached first-page and historical replay paths and an explicit older-post request. Existing head discovery selects one record per author by timestamp and ID, not all actual chain tips; it can hide forks, disconnected records or a later-arriving older record. This path alone is not yet proof of complete history.
 - The visible site and peer feeds currently sort by signed timestamp and ID; chain order is not the current display order. Reverse links provide an author's partial order, not a total order across authors or forks. Define and test the desired merge and tie-breaking behavior explicitly rather than assuming one global chain.
@@ -166,8 +166,8 @@ the integration check from the Wiredove checkout:
 ```sh
 npm --prefix anproto-app ci
 npm --prefix anproto-app run build
-npm --prefix legacy-wiredove ci
-npm --prefix legacy-wiredove exec playwright install chromium
+npm --prefix shared ci
+npm --prefix shared exec playwright install chromium
 node anproto-app/scripts/test-record-sync-browser.mjs ../apds
 ```
 

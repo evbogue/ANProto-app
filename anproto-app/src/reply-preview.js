@@ -1,5 +1,5 @@
-import { attachmentDisplayBody } from '../../legacy-wiredove/client/andfs.js'
-import { parseMessageBody } from '../../legacy-wiredove/client/ui/body.js'
+import { attachmentDisplayBody } from '../../shared/client/andfs.js'
+import { parseMessageBody } from '../../shared/client/ui/body.js'
 
 // Revisions here come from the verified message index, which checks original
 // author and edit target. A signed reference by itself isn't proof of either.

@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { readWorkspaceGit, readWorkspaceSelection } from '../../legacy-wiredove/client/runtime/workspace-git.js'
+import { readWorkspaceGit, readWorkspaceSelection } from '../../shared/client/runtime/workspace-git.js'
 import { gitHref, parseGitRoute } from './git-route.js'
 
 export function Repository({ hash, onDiscuss }) {

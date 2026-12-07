@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { createProtocol } from '../../legacy-wiredove/client/protocol.js'
+import { createProtocol } from '../../shared/client/protocol.js'
 import { createArchiveSync } from '../src/sync/archive-sync.js'
-import { chromium } from '../../legacy-wiredove/node_modules/playwright/index.mjs'
+import { chromium } from '../../shared/node_modules/playwright/index.mjs'
 
 const apds = resolve(process.argv[2] ?? '../apds')
 const app = fileURLToPath(new URL('../../', import.meta.url))

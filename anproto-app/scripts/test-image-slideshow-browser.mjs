@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
-import { chromium } from '../../legacy-wiredove/node_modules/playwright/index.mjs'
+import { chromium } from '../../shared/node_modules/playwright/index.mjs'
 
-import { createAndFS } from '../../legacy-wiredove/vendor/andfs/andfs.js'
-import { memoryStore } from '../../legacy-wiredove/vendor/andfs/stores.js'
+import { createAndFS } from '../../shared/vendor/andfs/andfs.js'
+import { memoryStore } from '../../shared/vendor/andfs/stores.js'
 
 const portrait = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAAECAIAAAArjXluAAAAEElEQVR4nGP4z8AARAzYKAB3pAf53le34gAAAABJRU5ErkJggg==', 'base64')
 const landscape = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAIAAADwyuo0AAAAD0lEQVR4nGNg+M+AQMgcAGeyB/k29YCoAAAAAElFTkSuQmCC', 'base64')

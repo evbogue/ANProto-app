@@ -1,8 +1,8 @@
-import { completeHashRequest, queueSend, subscribeHashRequest } from '../../legacy-wiredove/network_queue.js'
-import { subscribeRenderer } from '../../legacy-wiredove/client/runtime/render-delivery.js'
-import { isMessageHash } from '../../legacy-wiredove/client/protocol.js'
-import { createBrowserStore } from '../../legacy-wiredove/client/runtime/browser-store.js'
-import { an } from '../../legacy-wiredove/vendor/anproto/an.js'
+import { completeHashRequest, queueSend, subscribeHashRequest } from '../../shared/network_queue.js'
+import { subscribeRenderer } from '../../shared/client/runtime/render-delivery.js'
+import { isMessageHash } from '../../shared/client/protocol.js'
+import { createBrowserStore } from '../../shared/client/runtime/browser-store.js'
+import { an } from '../../shared/vendor/anproto/an.js'
 import { hostedPreview, isFeedPost, openIdentity, protocol, readStoredFeed } from './social'
 import { fetchLegacyPeerImage, legacyImage, maxLegacyImageBytes } from './peer-media'
 

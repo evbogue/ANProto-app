@@ -1,14 +1,14 @@
 # ANProto App
 
-One React and shadcn/ui application for Social and Workspace. The public names will be **Anproto** on anproto.com and **Wiredove** on wiredove.net. The eventual personal-site rollout is evbogue.com. The [original Wiredove application](../legacy-wiredove/README.md) lives in `legacy-wiredove/`, where this app also gets its shared protocol, media, transport, and server modules.
+One React and shadcn/ui application for Social and Workspace. The public names will be **Anproto** on anproto.com and **Wiredove** on wiredove.net. The eventual personal-site rollout is evbogue.com. The [original Wiredove application](../shared/README.md) lives in `shared/`, where this app also gets its shared protocol, media, transport, and server modules.
 
 ## Run locally
 
 Start the local API backend from the repository root:
 
 ```sh
-npm --prefix legacy-wiredove ci
-HOST=127.0.0.1 npm --prefix legacy-wiredove start
+npm --prefix shared ci
+HOST=127.0.0.1 npm --prefix shared start
 ```
 
 Start ANProto App from a second terminal in the repository root:

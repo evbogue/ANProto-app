@@ -1,4 +1,4 @@
-import { isMessageHash } from '../../../legacy-wiredove/client/protocol.js'
+import { isMessageHash } from '../../../shared/client/protocol.js'
 
 export const recordPageLimit = 100
 

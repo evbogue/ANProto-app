@@ -6,7 +6,7 @@ Let someone open a repository advertised on ANProto in ANProto App and browse it
 
 ## Current state (1 December 2026)
 
-- The app already has repository-scoped workspace routes and views (`anproto-app/src/Workspace.jsx`, `legacy-wiredove/client/runtime/workspace-git.js`) and Git record cards in the feed. These views request `/api/git/<repo-id>/...`.
+- The app already has repository-scoped workspace routes and views (`anproto-app/src/Workspace.jsx`, `shared/client/runtime/workspace-git.js`) and Git record cards in the feed. These views request `/api/git/<repo-id>/...`.
 - `serve-app-node.js` selects a single `ANPROTO_GIT_REPO` and `ANPROTO_GIT_UPSTREAM` for the public Git gateway; `WORKSPACE_GIT_UPSTREAM` also points at a single upstream. An ANBot serving process selects one repository per data directory. A valid repository link therefore does not imply this app can serve that repository.
 - ANBot's WebSocket discovery verifies repository advertisements; its per-repository sync retrieves verified signed updates and AndFS blocks into APDS. See `anbot/README.md`, especially “Discover and clone”. Discovery alone does not fetch repository data.
 - Wiredove's current local and public setup is documented in `docs/RUNTIME_OPERATIONS.md` under “Local Anproto Git publishing” and “ANProto App production deployment”. Preserve its established ID, links, cloning, feed, and offline publishing.

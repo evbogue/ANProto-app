@@ -1,6 +1,6 @@
-import { createAndFS, hash, MAX_MANIFEST, validHash } from '../../legacy-wiredove/vendor/andfs/andfs.js'
-import { memoryStore } from '../../legacy-wiredove/vendor/andfs/stores.js'
-import { an } from '../../legacy-wiredove/vendor/anproto/an.js'
+import { createAndFS, hash, MAX_MANIFEST, validHash } from '../../shared/vendor/andfs/andfs.js'
+import { memoryStore } from '../../shared/vendor/andfs/stores.js'
+import { an } from '../../shared/vendor/anproto/an.js'
 import { previewMediaStore } from './social'
 
 const wiredoveMediaOrigin = 'https://wiredove.net'

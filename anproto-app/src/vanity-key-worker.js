@@ -1,5 +1,5 @@
-import { an } from '../../legacy-wiredove/vendor/anproto/an.js'
-import { encode } from '../../legacy-wiredove/vendor/anproto/lib/base64.js'
+import { an } from '../../shared/vendor/anproto/an.js'
+import { encode } from '../../shared/vendor/anproto/lib/base64.js'
 
 const limit = 32768
 const generate = () => crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify'])

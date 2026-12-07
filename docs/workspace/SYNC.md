@@ -69,4 +69,4 @@ Switch repeatedly between views and verify that subscriptions and timers
 stay bounded. Verify that social publishing, replies, and pending retries
 still work with one browser session.
 
-Git shell (ANBot `ui-shell.js`) · Hosted bootstrap (ANBot `wiredove-client/app.js`) · Hosted session (ANBot `wiredove-client/client/runtime/default-session.js`) · [Wiredove session](../../legacy-wiredove/client/runtime/default-session.js) · Node pull loop (ANBot `sync-loop.mjs`)
+Git shell (ANBot `ui-shell.js`) · Hosted bootstrap (ANBot `wiredove-client/app.js`) · Hosted session (ANBot `wiredove-client/client/runtime/default-session.js`) · [Wiredove session](../../shared/client/runtime/default-session.js) · Node pull loop (ANBot `sync-loop.mjs`)

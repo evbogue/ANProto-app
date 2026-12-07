@@ -1,6 +1,6 @@
-import { human } from '../../legacy-wiredove/client/ui/format.js'
+import { human } from '../../shared/client/ui/format.js'
 import { useEffect, useState } from 'react'
-import { readWorkspaceGit } from '../../legacy-wiredove/client/runtime/workspace-git.js'
+import { readWorkspaceGit } from '../../shared/client/runtime/workspace-git.js'
 import { gitHref } from './git-route.js'
 import { ChevronDown, ChevronRight, Ellipsis, FolderGit2, GitBranch, GitCommitHorizontal, MessageSquare, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'

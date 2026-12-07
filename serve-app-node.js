@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createWiredoveHandler, createWorkspaceGitGateway } from './legacy-wiredove/server/handler.js'
-import { createNodeServer } from './legacy-wiredove/server/node-http.js'
-import { createStaticHandler } from './legacy-wiredove/server/static.js'
+import { createWiredoveHandler, createWorkspaceGitGateway } from './shared/server/handler.js'
+import { createNodeServer } from './shared/server/node-http.js'
+import { createStaticHandler } from './shared/server/static.js'
 
 const project = fileURLToPath(new URL('.', import.meta.url))
 const root = resolve(project, 'anproto-app/dist')
@@ -57,7 +57,7 @@ const backend = await createWiredoveHandler({
   siteFeedAuthor: SITE_FEED_AUTHOR,
   env: { ...process.env, DATA_DIR: resolve(DATA_DIR), VAPID_CONFIG_PATH: VAPID_CONFIG_PATH ? resolve(VAPID_CONFIG_PATH) : resolve(DATA_DIR, 'vapid.json') },
 })
-const shareAssets = createStaticHandler({ root: resolve(project, 'legacy-wiredove') })
+const shareAssets = createStaticHandler({ root: resolve(project, 'shared') })
 const shareAssetPaths = new Set([
   '/public-share.css', '/wiredove-share-bird.png',
   '/client/ui/share-palette.css', '/vendor/source-sans-3/source-sans-3-latin-wght-normal.woff2',

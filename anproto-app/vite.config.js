@@ -115,7 +115,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     server: {
-      fs: { allow: ['.', '../legacy-wiredove/client', '../legacy-wiredove/vendor', ...transportFiles.map(file => '../legacy-wiredove/' + file)].map(path => fileURLToPath(new URL(path, import.meta.url))) },
+      fs: { allow: ['.', '../shared/client', '../shared/vendor', ...transportFiles.map(file => '../shared/' + file)].map(path => fileURLToPath(new URL(path, import.meta.url))) },
       proxy,
     },
     preview: { proxy },

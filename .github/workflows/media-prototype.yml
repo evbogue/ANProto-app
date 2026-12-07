@@ -1,4 +1,4 @@
-name: ANProto App and legacy Wiredove acceptance
+name: ANProto App and shared runtime acceptance
 
 on:
   push:
@@ -27,7 +27,7 @@ jobs:
   node-server:
     defaults:
       run:
-        working-directory: legacy-wiredove
+        working-directory: shared
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -38,7 +38,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-          cache-dependency-path: legacy-wiredove/package-lock.json
+          cache-dependency-path: shared/package-lock.json
       - uses: actions/checkout@v4
         with:
           repository: evbogue/apds
@@ -54,7 +54,7 @@ jobs:
   container:
     defaults:
       run:
-        working-directory: legacy-wiredove
+        working-directory: shared
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -85,7 +85,7 @@ jobs:
             -e HOST=127.0.0.1 -e APDS_ORIGIN=http://127.0.0.1:9000 \
             -v wiredove-test-data:/app/data wiredove:test
           for attempt in $(seq 1 30); do
-            if curl --fail http://127.0.0.1:8000/ >/dev/null; then break; fi
+            if curl --fail http://127.0.0.1:8000/vapid-public-key >/dev/null; then break; fi
             sleep 1
           done
           curl --fail http://127.0.0.1:8000/vapid-public-key > /tmp/vapid-before

@@ -1,4 +1,4 @@
-import { anprotoMark } from '../../legacy-wiredove/client/ui/anproto-mark.js'
+import { anprotoMark } from '../../shared/client/ui/anproto-mark.js'
 
 export function AnprotoMark() {
   return (
