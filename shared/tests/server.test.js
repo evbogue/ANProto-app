@@ -22,7 +22,7 @@ const fixture = async ({ withAPDS = true } = {}) => {
   const root = await fs.mkdtemp(join(tmpdir(), 'wiredove-server-'))
   const data = join(root, 'private-state')
   await fs.mkdir(data)
-  for (const name of ['index.html', 'client/test.js', 'dist/app-v1/app-embed.js', 'style.css']) {
+  for (const name of ['index.html', 'client/test.js', 'vendor/test.js']) {
     await fs.mkdir(resolve(root, name, '..'), { recursive: true })
     await fs.writeFile(join(root, name), name.endsWith('.html') ? '<!doctype html><title>Wiredove</title>' : '/* fixture */')
   }
@@ -128,9 +128,9 @@ test('Node HTTP routes, signatures, media, notifications and disk restart', asyn
       assert.equal((await get('/', { headers: { 'if-none-match': response.headers.get('etag') } })).status, 304)
       const partial = await get('/', { headers: { range: 'bytes=0-3' } }); assert.equal(partial.status, 206); assert.equal(await partial.text(), text.slice(0, 4))
       assert.equal((await get('/', { headers: { range: 'bytes=99999-' } })).status, 416)
-      for (const path of ['/client/test.js', '/dist/app-v1/app-embed.js', '/style.css']) assert.equal((await get(path)).headers.get('access-control-allow-origin'), '*')
+      for (const path of ['/client/test.js', '/vendor/test.js']) assert.equal((await get(path)).headers.get('access-control-allow-origin'), '*')
       await fs.symlink(f.env.VAPID_CONFIG_PATH, join(f.root, 'leaked.json'))
-      for (const path of ['/config.json', '/private-state/vapid.json', '/leaked.json', '/.git/config', '/%2egit/config', '/data%2Fsubscriptions.json', '/node_modules/web-push/package.json', '/missing']) assert.equal((await get(path)).status, 404, path)
+      for (const path of ['/config.json', '/private-state/vapid.json', '/leaked.json', '/.git/config', '/%2egit/config', '/data%2Fsubscriptions.json', '/node_modules/web-push/package.json', '/app-embed.js', '/embed.js', '/dist/app-v1/app-embed.js', '/missing']) assert.equal((await get(path)).status, 404, path)
       assert.equal((await get('/%ZZ')).status, 400)
       assert.equal((await get('/', { method: 'POST' })).status, 405)
     })

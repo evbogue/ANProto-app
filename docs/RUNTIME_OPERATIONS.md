@@ -1,20 +1,18 @@
 # Application runtime operations
 
 This runbook covers [ANProto App](#anproto-app-runtime) and its shared
-server and embed runtime.
+server runtime.
 
-## Shared runtime and embeds
+## Shared runtime
 
 Run `npm --prefix shared ci` from the repository root. The shared server
-can run independently for embeds, local fixtures, and API checks. From
+can run independently for local fixtures and API checks. From
 `shared/`, run `APDS_ORIGIN=http://127.0.0.1:9000 npm start` with a disposable
-relay and a dedicated `DATA_DIR`. The embed endpoints are `/embed.js`,
-`/app-embed.js`, and `/dist/app-v1/*`. The main web application starts from
+relay and a dedicated `DATA_DIR`. The main web application starts from
 the repository root with `node serve-app-node.js`.
 
 Run `npm run check`, `npm test`, `npm run test:media`, and `npm run test:server`
-from `shared/`. Run `WIREDOVE_TEST_RUNTIME=node npm run test:browser` for
-browser and embed checks. For Deno parity, run `npm run check:deno` and
+from `shared/`. Run `npm run test:browser` for browser recovery checks. For Deno parity, run `npm run check:deno` and
 `TEST_DENO_PARITY=1 npm run test:server`. The Docker image in `shared/` uses
 `/vapid-public-key` for health and retains VAPID state in its data volume.
 

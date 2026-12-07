@@ -1,5 +1,9 @@
 # Behavior acceptance matrix
 
+This historical matrix describes the retired Wiredove UI and embed checkout at
+`078daa42cc643af3fcf150b833e558fa234606cf`. Its test paths refer to that revision.
+
+
 This table records bounded coverage, not full shared-application parity.
 Evidence is Chromium automation at desktop/mobile widths, including separate-origin
 mounts. Physical Safari/iOS/Android acceptance remains open. Accessibility changes

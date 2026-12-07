@@ -1,20 +1,7 @@
 import { test as nodeTest } from "node:test";
 const test = globalThis.Deno?.test || nodeTest;
 import { createAndFSMediaClient } from "./andfs.js";
-import { displayName, human } from "./render.js";
 import { createWiredoveRelay } from "./relay.js";
-
-test("shared renderer uses Wiredove's name and human-time defaults", () => {
-  if (displayName({}, "abcdefghijkl") !== "abcdefghij") {
-    throw new Error("wrong public-key name fallback");
-  }
-  if (displayName({ name: "Ev" }, "abcdefghijkl") !== "Ev") {
-    throw new Error("profile name was ignored");
-  }
-  if (human(Date.now() - 60_000) !== "1m") {
-    throw new Error("wrong APDS human-time format");
-  }
-});
 
 test("AndFS client signs the exact Timeline upload contract", async () => {
   let signed, request;

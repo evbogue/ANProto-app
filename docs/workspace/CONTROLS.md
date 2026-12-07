@@ -1,10 +1,8 @@
 # Wiredove shared styles and buttons
 
-Use [Wiredove's existing theme](../../shared/style.css) as the color source
-for both views. The [application stylesheet](../../shared/client/application.css)
-already imports it into the application shadow root. Keep control variants
-and state styles in the shared theme. Limit view-specific CSS to layout and
-content needs such as diff overflow or feed width.
+Use the [ANProto App styles](../../anproto-app/src/index.css) for shared
+control variants. Limit view-specific CSS to layout and content needs such
+as diff overflow or feed width.
 
 | Role | Existing Wiredove source |
 |---|---|

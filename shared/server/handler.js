@@ -229,7 +229,7 @@ export async function createWiredoveHandler({ env = processEnv, root = cwd(), no
     const share = await publicShare?.(request)
     if (share) return share
     const response = await staticFiles(request)
-    if (pathname.startsWith('/dist/app-v1/') || pathname === '/app-embed.js' || pathname.startsWith('/client/') || pathname.startsWith('/vendor/') || ['/embed.js', '/style.css'].includes(pathname)) response.headers.set('access-control-allow-origin', '*')
+    if (pathname.startsWith('/client/') || pathname.startsWith('/vendor/')) response.headers.set('access-control-allow-origin', '*')
     return response
   }
 }

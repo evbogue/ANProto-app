@@ -5,7 +5,7 @@
 - Repository `evbogue/wiredove`, default branch `master`.
 - ANProto App is the source of truth for the shared application. Its frontend lives in [anproto-app/](anproto-app/) and its standalone server starts with `node serve-app-node.js`.
 - The rollout names are **Anproto** on anproto.com and **Wiredove** on wiredove.net. The intended later rollout is evbogue.com under its own identity. shadcn.anproto.com redirects to anproto.com.
-- [shared/](shared/) owns the common server, protocol, media and embed modules. Put ANProto App UI in `anproto-app/`. Verify the standalone app and the embed when editing shared modules.
+- [shared/](shared/) owns the common server, protocol, and media modules. Put ANProto App UI in `anproto-app/`. Verify the standalone app and public share routes when editing shared modules.
 - Keep signatures and signed historical content intact. Preserve historical APDS images and anblob playback alongside AndFS. Use isolated test identities and local fixtures. Test workflows that publish only against disposable backends.
 
 ## Development and releases
