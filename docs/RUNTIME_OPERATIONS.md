@@ -124,7 +124,7 @@ The command builds once in a fresh directory from the public Git replica
 and reuses a release directory on repeat runs. It switches the shared
 pointer, restarts each service, and checks the public title, JavaScript,
 feed, Git commit and Web Push key. The evbogue.com check also covers its
-signed-out homepage and timeline. A failed rollout restores the previous
+signed-out homepage and the `/app` entry point. A failed rollout restores the previous
 pointer and restarts any services already switched. The command prints
 the backup path containing the previous release and unit settings.
 

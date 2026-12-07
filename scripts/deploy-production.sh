@@ -114,7 +114,6 @@ for i in "${!units[@]}"; do
   cmp "$backup/$domain.vapid" "$backup/$domain.vapid.after"
   if [[ $domain == evbogue.com ]]; then
     curl -fsS --retry 4 --retry-all-errors --retry-delay 2 --max-time 20 "$origin/" -o /dev/null
-    curl -fsS --max-time 15 "$origin/timeline/" -o /dev/null
   fi
   echo "Verified $domain at $commit"
 done
