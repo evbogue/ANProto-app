@@ -33,7 +33,25 @@ const siteMetadata = [
   ['author-homepage', SITE_FEED_AUTHOR ? '1' : ''],
 ].filter(([, value]) => value).map(([name, value]) =>
   '<meta name="' + name + '" content="' + escapeHtml(value) + '">').join('\n')
-if (siteMetadata) shell = shell.replace('</head>', () => siteMetadata + '\n</head>')
+const siteTitle = SITE_TITLE?.trim() || 'ANProto App'
+const siteOrigin = (WIREDOVE_PUBLIC_SHARE_ORIGIN || WIREDOVE_PUBLIC_SHARE_APP_ORIGIN || '').replace(/\/$/, '')
+const siteDescription = 'ANProto is a decentralized social protocol: signed posts, on-proto Git, and social agents you can run yourself. Publish on your own domain with portable authorship.'
+const previewMetadata = [
+  '<meta name="description" content="' + escapeHtml(siteDescription) + '">',
+  '<meta property="og:type" content="website">',
+  '<meta property="og:site_name" content="' + escapeHtml(siteTitle) + '">',
+  '<meta property="og:title" content="' + escapeHtml(siteTitle) + '">',
+  '<meta property="og:description" content="' + escapeHtml(siteDescription) + '">',
+  ...(siteOrigin ? [
+    '<meta property="og:url" content="' + escapeHtml(siteOrigin + '/') + '">',
+    '<meta property="og:image" content="' + escapeHtml(siteOrigin + '/anproto-app-512.png?v=2') + '">',
+    '<meta name="twitter:image" content="' + escapeHtml(siteOrigin + '/anproto-app-512.png?v=2') + '">',
+  ] : []),
+  '<meta name="twitter:card" content="summary">',
+  '<meta name="twitter:title" content="' + escapeHtml(siteTitle) + '">',
+  '<meta name="twitter:description" content="' + escapeHtml(siteDescription) + '">',
+].join('\n')
+shell = shell.replace('</head>', () => previewMetadata + (siteMetadata ? '\n' + siteMetadata : '') + '\n</head>')
 const backend = await createWiredoveHandler({
   root,
   siteFeedAuthor: SITE_FEED_AUTHOR,

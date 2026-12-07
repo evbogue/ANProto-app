@@ -155,6 +155,8 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert(!profileHTML.includes('/wiredove-share-bird.png'))
   assert(profileHTML.includes('<link rel="icon" type="image/svg+xml"'))
   assert(profileHTML.includes('data-copy-label="Copy public key"'))
+  assert(profileHTML.includes('<meta property="og:description" content="I&#39;m here &amp; well">'))
+  assert(profileHTML.includes('<meta name="twitter:description" content="I&#39;m here &amp; well">'))
   const records = await (await request('/api/public-record?id=' + pathID)).json()
   assert.deepEqual(records.records.map(record => record.id), [reply.id, parent.id])
 

@@ -193,7 +193,7 @@ export function renderSharePage({ canonicalOrigin, canonical, id, post, profile,
   const ctx = { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, avatarPaths, authorProfiles, sitePage }
   const name = nameOf(post || profile, authorProfiles)
   const parsed = (post || profile).parsed
-  const body = homepage ? parsed.bio : isAndFSPlayableMedia(parsed) ? attachmentDisplayBody(parsed) : parsed.body
+  const body = !post ? parsed.bio : isAndFSPlayableMedia(parsed) ? attachmentDisplayBody(parsed) : parsed.body
   const description = clip(textFrom(parseMessageBody(body || '')), 200)
   const title = homepage ? clip(name, 100)
     : post ? clip(name, 60) + (description ? ': ' + clip(description, 80) : '') + ' on ' + siteName
@@ -201,7 +201,7 @@ export function renderSharePage({ canonicalOrigin, canonical, id, post, profile,
   const image = previewImage?.path ? canonicalOrigin + previewImage.path
     : profileAvatar ? canonicalOrigin + profileAvatar
     : canonicalOrigin + '/anproto-app-512.png?v=2'
-  const imageAlt = altText(previewImage?.alt) || siteName
+  const imageAlt = altText(previewImage?.alt) || (!post ? name : siteName)
   const profileAvatarImage = profileAvatar
     ? `<img src="${escape(profileAvatar)}" alt="" loading="lazy">`
     : escape(Array.from(name).slice(0, 2).join('').toUpperCase())
@@ -217,9 +217,11 @@ export function renderSharePage({ canonicalOrigin, canonical, id, post, profile,
 ${headIcons}
 <link rel="stylesheet" href="/public-share.css">
 <meta property="og:type" content="website"><meta property="og:site_name" content="${escape(siteName)}">
+<meta name="description" content="${escape(description || title)}">
 <meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description || title)}">
 <meta property="og:url" content="${escape(canonical)}"><meta property="og:image" content="${escape(image)}">
 <meta property="og:image:alt" content="${escape(imageAlt)}"><meta name="twitter:card" content="${previewImage ? 'summary_large_image' : 'summary'}">
+<meta name="twitter:title" content="${escape(title)}"><meta name="twitter:description" content="${escape(description || title)}"><meta name="twitter:image" content="${escape(image)}">
 ${homepage ? `<meta name="apds-browser-database" content="${escape(browserDatabase || 'wiredove-shadcn-preview-archive')}"><script type="module" src="/client/ui/share-home.js"></script>` : ''}
 <link rel="stylesheet" href="/client/ui/image-gallery.css"><script type="module" src="/client/ui/share-gallery.js"></script>
 <script type="module" src="/client/ui/share-actions.js"></script>
