@@ -417,23 +417,34 @@ test('app notification worker shows author avatar and background-syncs verified 
   const imagePath = '/media/' + 'b'.repeat(43)
   const badTypePath = '/media/' + 'c'.repeat(43)
   const legacyPath = '/blobs/' + 'd'.repeat(41) + '%2B%2F%3D'
+  const goodPNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z1sAAAAASUVORK5CYII=', 'base64')
+  const expectedIcon = 'data:image/png;base64,' + goodPNG.toString('base64')
+  const corruptImagePath = '/media/' + 'f'.repeat(43)
+  let decoded = 0
   const workerSelf = {
     addEventListener: (name, listener) => listeners.set(name, listener),
     registration: { showNotification: (title, options) => sent.push({ title, icon: options.icon }) },
   }
   let recordFetchFails = false
   runInNewContext(await fs.readFile(new URL('../../anproto-app/public/post-notifications.js', import.meta.url), 'utf8'), {
-    AbortSignal, URLSearchParams, TextEncoder, TextDecoder, atob, btoa, crypto, indexedDB,
+    AbortSignal, Blob, URLSearchParams, TextEncoder, TextDecoder, atob, btoa, crypto, indexedDB,
+    async createImageBitmap(blob) {
+      assert.equal(blob.type, 'image/png')
+      if (!Buffer.from(await blob.arrayBuffer()).equals(goodPNG)) throw new Error('Image failed to decode')
+      decoded++
+      return { width: 1, height: 1, close() {} }
+    },
     async fetch(path, options = {}) {
       requested.push(path)
       if (path.startsWith('/api/record-sync?recent=1')) return Response.json({ ids: [hash] })
       if (path.startsWith('/api/record-sync?')) {
         return recordFetchFails ? new Response(null, { status: 503 }) : Response.json({ records: [record] })
       }
-      assert.equal(options.method, 'HEAD')
+      assert.equal(options.method, 'GET')
       assert.equal(options.redirect, 'error')
-      return new Response(null, {
-        status: path === imagePath || path === legacyPath || path === badTypePath ? 200 : 404,
+      const ok = [imagePath, legacyPath, badTypePath, corruptImagePath].includes(path)
+      return new Response(ok ? path === corruptImagePath ? 'not an image' : goodPNG : null, {
+        status: ok ? 200 : 404,
         headers: { 'content-type': path === badTypePath ? 'text/html' : 'image/png' },
       })
     },
@@ -441,7 +452,7 @@ test('app notification worker shows author avatar and background-syncs verified 
   })
   async function deliver(avatarPaths, expiresAt = Date.now() + 10000) {
     let work
-    listeners.get('push')({ data: { json: () => ({ hash, title: 'Named author', expiresAt, avatarPaths }) }, waitUntil: promise => { work = promise } })
+    listeners.get('push')({ data: { json: () => ({ hash, title: 'Old fallback', authorName: 'Named author', expiresAt, avatarPaths }) }, waitUntil: promise => { work = promise } })
     await work
   }
   await deliver([imagePath])
@@ -452,10 +463,12 @@ test('app notification worker shows author avatar and background-syncs verified 
   await deliver([badTypePath, legacyPath])
   await deliver(['https://example.invalid/tracker.png', '//example.invalid/media/' + 'b'.repeat(43)])
   await deliver(['/media/' + 'e'.repeat(43)])
+  await deliver([corruptImagePath])
   await deliver([imagePath], Date.now() - 1)
+  assert.equal(decoded, 2)
   assert.deepEqual(requested.filter(path => !path.startsWith('/api/record-sync')),
-    [imagePath, badTypePath, legacyPath, '/media/' + 'e'.repeat(43)])
-  assert.deepEqual(sent, [imagePath, legacyPath, '/anproto-app-192.png?v=2', '/anproto-app-192.png?v=2']
+    [imagePath, badTypePath, legacyPath, '/media/' + 'e'.repeat(43), corruptImagePath])
+  assert.deepEqual(sent, [expectedIcon, expectedIcon, ...Array(3).fill('/anproto-app-192.png?v=2')]
     .map(icon => ({ title: 'Named author', icon })))
   let periodicWork
   listeners.get('periodicsync')({ tag: 'anproto-posts', waitUntil: promise => { periodicWork = promise } })
@@ -521,4 +534,52 @@ test('archive and hosted gateway receipts trigger preview delivery for the exact
     }
     assert.equal(messages.length, 2)
   } finally { await new Promise(resolve => upstream.close(resolve)); await f.close() }
+})
+
+
+test('application push preloads verified profile attachment before notifying subscribers', async () => {
+  const { createWiredoveHandler } = await import('../server/handler.js')
+  const f = await fixture()
+  try {
+    const key = await an.gen()
+    const sent = []
+    const handler = await createWiredoveHandler({
+      root: f.root, env: { ...f.env, NOTIFICATIONS_RELAY_POLL_MS: '0' },
+      notificationsOptions: {
+        webpush: {
+          generateVAPIDKeys: () => ({ publicKey: 'fixture', privateKey: 'fixture' }), setVapidDetails() {},
+          async sendNotification(sub, bytes) { sent.push(JSON.parse(bytes)) },
+        },
+      },
+    })
+    const dispatch = (path, init) => handler(new Request(new URL(path, 'http://fixture'), init))
+    const post = (path, value) => dispatch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) })
+    const signed = async (metadata, body) => {
+      const content = await yaml.create(metadata, body)
+      const signature = await an.sign(await an.hash(content), key)
+      return { id: await an.hash(signature), signature, content }
+    }
+    const avatar = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z1sAAAAASUVORK5CYII=', 'base64')
+    const mediaClient = createAndFSMediaClient({
+      files: createAndFS({ store: memoryStore() }), origin: () => 'http://fixture', fetchImpl: dispatch,
+      signPayload: async value => an.sign(await an.hash(value), key),
+    })
+    const media = await mediaClient.upload(new File([avatar], 'avatar.png', { type: 'image/png' }))
+    const profile = await signed({ name: 'Ev Fixture', image: '/#' + media.andfs }, '')
+    assert.ok((await post('/api/application', profile)).ok)
+    assert.ok((await post('/api/notifications/subscribe', { endpoint: 'https://example.invalid/device', keys: { auth: 'fixture', p256dh: 'fixture' } })).ok)
+    const withoutSnapshot = await signed({}, 'Notification with inherited sender')
+    const withBrokenImage = await signed({ name: 'Direct snapshot', image: '/#' + 'x'.repeat(43) }, 'Notification with missing image')
+    for (const record of [withoutSnapshot, withBrokenImage]) assert.ok((await post('/api/application', record)).ok)
+    for (let attempt = 0; attempt < 100 && sent.length < 2; attempt++) await new Promise(resolve => setTimeout(resolve, 20))
+    const inherited = sent.find(payload => payload.hash === withoutSnapshot.id)
+    assert.equal(inherited?.title, 'Ev Fixture')
+    assert.equal(inherited.authorName, 'Ev Fixture')
+    assert.deepEqual(inherited.avatarPaths, ['/media/' + media.andfs])
+    const response = await dispatch(inherited.avatarPaths[0])
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), avatar)
+    const fallback = sent.find(payload => payload.hash === withBrokenImage.id)
+    assert.equal(fallback?.title, 'Direct snapshot')
+    assert.deepEqual(fallback.avatarPaths, [])
+  } finally { await f.close() }
 })

@@ -9,19 +9,97 @@ const recordBatchSize = 8
 const maxPendingIds = 256
 const hashPattern = /^[A-Za-z0-9+/]{43}=$/
 
-async function notificationIcon(paths) {
-  if (Array.isArray(paths)) {
-    for (const path of paths.slice(0, 2)) {
-      if (typeof path !== 'string' || !/^\/(?:media\/[A-Za-z0-9_-]{43}|blobs\/(?:[A-Za-z0-9]|%2B|%2F){43}%3D)$/.test(path)) continue
-      try {
-        const response = await fetch(path, { method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(2000) })
-        if (response.ok && /^image\/(?:png|jpeg|webp|gif)(?:;|$)/i.test(response.headers.get('content-type') || '')) return path
-      } catch {
-        // An unavailable avatar must not suppress the notification.
+const maxAvatarBytes = 2 * 1024 * 1024
+const avatarIconSize = 192
+
+async function loadAvatarBlob(path, signal) {
+  const response = await fetch(path, {
+    method: 'GET', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal,
+  })
+  const mime = response.headers.get('content-type')?.split(';')[0] || ''
+  const declared = Number(response.headers.get('content-length'))
+  if (!response.body) return null
+  if (!response.ok || !/^image\/(?:png|jpeg|webp|gif)$/i.test(mime) || declared > maxAvatarBytes) {
+    void response.body.cancel().catch(() => {})
+    return null
+  }
+  const reader = response.body.getReader()
+  const cancel = () => { void reader.cancel().catch(() => {}) }
+  signal.addEventListener('abort', cancel, { once: true })
+  try {
+    let size = 0
+    const chunks = []
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > maxAvatarBytes) return null
+      chunks.push(value)
+    }
+    if (signal.aborted || !size || (declared > 0 && size !== declared)) return null
+    return new Blob(chunks, { type: mime })
+  } finally {
+    signal.removeEventListener('abort', cancel)
+    cancel()
+  }
+}
+
+async function avatarDataURL(blob, signal) {
+  // Installed Chromium supports both: decode before display, then hand the
+  // notification a compact, self-contained image instead of a second URL load.
+  if (typeof createImageBitmap !== 'function') return null
+  const bitmap = await createImageBitmap(blob)
+  try {
+    if (signal.aborted || !bitmap.width || !bitmap.height || bitmap.width > 4096 || bitmap.height > 4096) {
+      return null
+    }
+    if (typeof OffscreenCanvas === 'function') {
+      const canvas = new OffscreenCanvas(avatarIconSize, avatarIconSize)
+      const ctx = canvas.getContext('2d')
+      if (ctx) {
+        const side = Math.min(bitmap.width, bitmap.height)
+        ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2,
+          side, side, 0, 0, avatarIconSize, avatarIconSize)
+        blob = await canvas.convertToBlob({ type: 'image/png' })
       }
     }
+    if (signal.aborted) return null
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    return 'data:' + blob.type + ';base64,' + bytesBase64(bytes)
+  } finally {
+    bitmap.close()
   }
-  return fallbackNotificationIcon
+}
+
+async function notificationIcon(paths) {
+  if (!Array.isArray(paths) || !paths.length) return fallbackNotificationIcon
+  const signal = AbortSignal.timeout(2500)
+  const load = async () => {
+    for (const path of paths.slice(0, 2)) {
+      if (signal.aborted) break
+      if (typeof path !== 'string' || !/^\/(?:media\/[A-Za-z0-9_-]{43}|blobs\/(?:[A-Za-z0-9]|%2B|%2F){43}%3D)$/.test(path)) continue
+      try {
+        const blob = await loadAvatarBlob(path, signal)
+        const icon = blob && await avatarDataURL(blob, signal)
+        if (icon) return icon
+      } catch {
+        // A corrupt or unavailable avatar must not suppress the notification.
+      }
+    }
+    return fallbackNotificationIcon
+  }
+  let abort
+  try {
+    return await Promise.race([
+      load(),
+      new Promise(resolve => {
+        abort = () => resolve(fallbackNotificationIcon)
+        signal.addEventListener('abort', abort, { once: true })
+      }),
+    ])
+  } finally {
+    if (abort) signal.removeEventListener('abort', abort)
+  }
 }
 
 function openStore(name) {
@@ -194,9 +272,16 @@ self.addEventListener('push', event => {
   event.waitUntil((async () => {
     const icon = await notificationIcon(post.avatarPaths)
     if (post.expiresAt <= Date.now()) return
-    await self.registration.showNotification(post.title, {
+    const title = post.authorName || post.title || (hashPattern.test(post.author) ? post.author.slice(0, 10) : 'ANProto')
+    const options = {
       vibrate: [200], icon, body: post.body, tag: post.hash, data: { hash: post.hash },
-    })
+    }
+    try {
+      await self.registration.showNotification(title, options)
+    } catch (error) {
+      if (icon === fallbackNotificationIcon) throw error
+      await self.registration.showNotification(title, { ...options, icon: fallbackNotificationIcon })
+    }
     await backgroundSync(pushSyncLimit, post.hash)
   })())
 })
