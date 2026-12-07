@@ -112,6 +112,8 @@ for i in "${!units[@]}"; do
     node -e 'const d=JSON.parse(require("node:fs").readFileSync(0,"utf8")); if(d.details?.hash!==process.argv[1]) process.exit(1)' "$commit"
   curl -fsS --max-time 10 "$origin/vapid-public-key" -o "$backup/$domain.vapid.after"
   cmp "$backup/$domain.vapid" "$backup/$domain.vapid.after"
+  curl -fsS --max-time 10 "$origin/client/ui/share-pagination.js" -o "$backup/$domain.pagination.js"
+  cmp "$release/shared/client/ui/share-pagination.js" "$backup/$domain.pagination.js"
   if [[ $domain == evbogue.com ]]; then
     curl -fsS --retry 4 --retry-all-errors --retry-delay 2 --max-time 20 "$origin/" -o /dev/null
   fi

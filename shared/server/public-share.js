@@ -284,7 +284,6 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
     }
     const before = url.searchParams.get('before')
     const allItems = !post && profile ? [...(authors.get(id)?.values() || [])]
-      .filter(({ parsed }) => !homepage || !(parsed.reply || parsed.replyHash || parsed.replyto || parsed.replyTo))
       .sort((a, b) => b.timestamp - a.timestamp || compareWebIDs(a.id, b.id)) : []
     const cursorMatch = /^(\d+):([\w-]{43})$/.exec(before || '')
     const pagedItems = cursorMatch
