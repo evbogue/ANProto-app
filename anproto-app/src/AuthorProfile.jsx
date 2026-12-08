@@ -8,7 +8,7 @@ import { PostBody } from './PostBody'
 import { shortPublicKey } from './messages'
 import { ShareLink } from './ShareLink'
 
-export function AuthorProfile({ id, name, profile, blocked, onUnblock, onMessage, followControl, profileEditControl, messageDisabled, saveStatus }) {
+export function AuthorProfile({ id, name, profile, blocked, onUnblock, onMessage, followControl, profileEditControl, messageDisabled, saveStatus, headingRef }) {
   const links = profile?.links?.value || []
   async function copyKey() {
     try {
@@ -25,7 +25,7 @@ export function AuthorProfile({ id, name, profile, blocked, onUnblock, onMessage
           <AuthorAvatar name={name} image={blocked ? undefined : profile?.image?.value}
             className="size-16 sm:size-20" fallbackClassName="text-xl" />
           <div className="min-w-0 flex-[1_1_10rem] space-y-1">
-            <h1 className="break-words text-2xl font-semibold leading-tight">{name}</h1>
+            <h1 ref={headingRef} tabIndex={-1} className="scroll-mt-16 break-words text-2xl font-semibold leading-tight">{name}</h1>
             <div className="flex items-center gap-1 text-xs text-muted-foreground">
               <code title={id}>{shortPublicKey(id)}</code>
               <Button variant="ghost" size="icon-xs" aria-label="Copy public key" title="Copy public key" onClick={copyKey}><Copy /></Button>

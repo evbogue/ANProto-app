@@ -116,6 +116,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const [draftAttachments, setDraftAttachments] = useState([])
   const draftMediaInput = useRef(null)
   const actionMediaInput = useRef(null)
+  const profileHeading = useRef(null)
   const [feed, setFeed] = useState(() => ({ posts: [], authors: new Set() }))
   const [gitPosts, setGitPosts] = useState([])
   const [busy, setBusy] = useState(null)
@@ -660,9 +661,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     const composerProfile = reviewing ? review.profile : null
     const promptForProfile = reviewing && review.profileInitial && review.profile === undefined
     const publicationDisabled = !identity || (!body.trim() && !attachments.length) || attachmentsDisabled || pending !== false
-    const label = editing ? 'Edit message' : context?.recipient ? 'Public message to ' + profileName
+    const recipient = context?.recipient
+    const label = editing ? 'Edit message' : recipient ? 'Public message to ' + profileName
       : context ? 'Replying to ' + authorName(context.post) : 'Message'
-    const placeholder = editing ? 'Edit your message…' : context?.recipient ? label + '…'
+    const placeholder = editing ? 'Edit your message…' : recipient ? 'Write a public message…'
       : context ? 'Reply to ' + authorName(context.post) + '…' : 'Write a post…'
     return (
       <div className="space-y-3">
@@ -671,6 +673,21 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           href={identity && !popup ? socialHref(identity) : undefined} className="px-0">
           <span>Now</span>
         </MessageAuthorHeader>
+        {recipient && (
+          <p className="break-words text-sm text-muted-foreground">
+            Public message to{' '}
+            <a href={'#author/' + encodeURIComponent(recipient)}
+              className="text-foreground underline underline-offset-4"
+              onClick={event => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+                    || route?.kind !== 'author' || route.id !== recipient || !profileHeading.current) return
+                // The profile is already open. Jump to it without resetting the draft or preview.
+                event.preventDefault()
+                profileHeading.current.focus({ preventScroll: true })
+                profileHeading.current.scrollIntoView({ block: 'start' })
+              }}>{profileName}</a>
+          </p>
+        )}
         {promptForProfile ? (
           <section aria-labelledby="first-post-profile-heading" className="space-y-2 rounded-lg border pt-3">
             <h2 id="first-post-profile-heading" className="px-4 font-semibold">Add a name and profile photo</h2>
@@ -803,7 +820,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
         </Dialog>
       )}
       {route?.kind === 'author'
-        ? <AuthorProfile id={route.id} profile={profile} blocked={blocked(route.id)} name={profileName}
+        ? <AuthorProfile id={route.id} profile={profile} blocked={blocked(route.id)} name={profileName} headingRef={profileHeading}
             followControl={route.id !== identity && authors.has(route.id) &&
               <FollowButton name={profileName} selected={follows.has(route.id)} onClick={() => choose(route.id, !follows.has(route.id))} />}
             onMessage={!readOnly && route.id !== identity

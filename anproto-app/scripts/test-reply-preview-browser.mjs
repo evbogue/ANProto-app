@@ -170,6 +170,36 @@ try {
       const signed = await protocol.verify(artifact.signature, artifact.content)
       assert.equal(signed.parsed.reply, parent)
       assert.equal(signed.parsed.replyRevision, latestId)
+
+      const recipientKey = author.slice(0, 44)
+      const recipientHref = '#author/' + encodeURIComponent(recipientKey)
+      // Open the recipient via a bare profile link to catch accidental route
+      // changes that would send the preview back to Write.
+      await page.goto(origin + '/app#' + recipientKey)
+      const profileHeading = page.getByRole('heading', { name: 'Parent Author', exact: true })
+      await profileHeading.waitFor()
+      await page.getByRole('button', { name: 'Write public message' }).click()
+      const publicBody = 'Public message composed in the app'
+      const publicField = page.getByRole('textbox', { name: 'Public message to Parent Author' })
+      const recipientLink = page.locator('p').filter({ hasText: /^Public message to Parent Author$/ })
+        .getByRole('link', { name: 'Parent Author', exact: true })
+      await publicField.fill(publicBody)
+      assert.equal(await recipientLink.getAttribute('href'), recipientHref)
+      await recipientLink.click()
+      assert.equal(await profileHeading.evaluate(heading => document.activeElement === heading), true)
+      assert.equal(await publicField.inputValue(), publicBody)
+      await page.getByRole('button', { name: 'Preview', exact: true }).click()
+      await recipientLink.click()
+      await page.getByRole('region', { name: 'Preview · Public message to Parent Author' })
+        .getByText(publicBody, { exact: true }).waitFor()
+      const publicSaved = page.waitForResponse(r => new URL(r.url()).pathname === '/api/application' && r.request().method() === 'POST' && r.ok())
+      await page.getByRole('button', { name: 'Publish', exact: true }).click()
+      const publicArtifact = (await publicSaved).request().postDataJSON()
+      const publicSigned = await protocol.verify(publicArtifact.signature, publicArtifact.content)
+      assert.equal(publicSigned.parsed.replyto, recipientKey)
+      assert.equal(publicSigned.parsed.reply, undefined)
+      assert.equal(publicSigned.parsed.body, publicBody)
+
       const assertThreadTarget = async (id, label) => {
         const thread = page.getByRole('list', { name: 'Thread' })
         const selected = thread.locator('[aria-current="location"]')
@@ -225,7 +255,7 @@ try {
     }
     await context.close()
   }
-  console.log('Reply previews passed: old replies, delayed revisions, distinct same-content edits, hidden parents, signed browser replies, and mobile thread hashlinks with late ancestors.')
+  console.log('Reply and public-message previews passed, including recipient navigation, signed message content, and mobile thread hashlinks with late ancestors.')
 } finally {
   await browser?.close()
   if (app && app.exitCode === null && app.signalCode === null) {
