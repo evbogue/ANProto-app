@@ -99,31 +99,6 @@ export function createSiteFeedSync() {
   }
 }
 
-export async function fetchSiteRecords(id, signal) {
-  const base = new URL('/api/record-sync', endpoint)
-  async function recordsFor(ids) {
-    const params = new URLSearchParams()
-    for (const value of ids) params.append('id', value)
-    const url = new URL(base); url.search = params
-    const { records } = await readJSON(url, signal)
-    const posts = []
-    for (const record of Array.isArray(records) ? records : []) {
-      const post = await protocol.verify(record?.signature, record?.content,
-        { maxBytes: 2 * 1024 * 1024 }).catch(() => null)
-      if (post && ids.includes(post.id)) posts.push(post)
-    }
-    return posts
-  }
-  const direct = await recordsFor([id])
-  if (direct.length) return direct
-  const tipsURL = new URL(base.pathname + '/tips', base)
-  tipsURL.search = new URLSearchParams({ author: id })
-  const page = await readJSON(tipsURL, signal)
-  const heads = page?.authors?.find(row => row?.author === id)?.heads || []
-  const ids = heads.map(head => head?.id).filter(value => typeof value === 'string').slice(0, 8)
-  return ids.length ? recordsFor(ids) : []
-}
-
 export async function readFeed(hosted, signal, previous, browsing) {
   const feedCache = browsing ? browseFeedCache : writableFeedCache
   if (previous?.version !== 2) previous = undefined
