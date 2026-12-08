@@ -284,7 +284,6 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
     }
     const before = url.searchParams.get('before')
     const allItems = !post && profile ? [...(authors.get(id)?.values() || [])]
-      .filter(({ parsed }) => !homepage || !(parsed.reply || parsed.replyHash || parsed.replyto || parsed.replyTo))
       .sort((a, b) => b.timestamp - a.timestamp || compareWebIDs(a.id, b.id)) : []
     const cursorMatch = /^(\d+):([\w-]{43})$/.exec(before || '')
     const pagedItems = cursorMatch
@@ -376,7 +375,7 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
-        'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+        'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" + (nextBefore ? "; connect-src 'self'" : ''),
         'Referrer-Policy': 'no-referrer',
         'X-Content-Type-Options': 'nosniff',
       },

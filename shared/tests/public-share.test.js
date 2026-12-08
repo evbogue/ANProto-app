@@ -69,7 +69,7 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert.ok(homeHTML.includes('I&#39;m here &amp; safe &lt;script&gt;'))
   assert.ok(!homeHTML.includes('&amp;#39;'))
   assert.ok(!homeHTML.includes('<script>'))
-  assert.ok(!homeHTML.includes('Unavailable photo'))
+  assert.ok(homeHTML.includes('Unavailable photo'))
   assert.ok(homeHTML.includes('/app?interact=reply#' + parent.id))
   assert.ok(homeHTML.includes('/app?interact=follow#' + parent.author))
   assert.ok(homeHTML.includes('Join the conversation'))
@@ -213,7 +213,35 @@ test('static profile cursors include every post with a shared timestamp', async 
     seen.push(...posts)
     path = html.match(/href="([^"]+\?before=[^"]+)">Load older posts/)?.[1]
     assert.equal(html.includes('/client/ui/share-pagination.js'), Boolean(path))
+    assert.equal(response.headers.get('content-security-policy').includes("connect-src 'self'"), Boolean(path))
   }
   assert.equal(path, undefined)
   assert.deepEqual(seen, records.map(record => webID(record.id)).sort())
+})
+
+test('signed-out author homepage includes recent replies, but only by the site author', async t => {
+  const dataDir = await fs.mkdtemp(join(tmpdir(), 'anproto-author-replies-'))
+  t.after(() => fs.rm(dataDir, { recursive: true, force: true }))
+  const ownKey = await an.gen()
+  const otherKey = await an.gen()
+  const parent = await protocol.compose(otherKey, 'Someone else’s post', { name: 'Other' })
+  const ownPost = await protocol.compose(ownKey, 'My existing post', { name: 'Owner' })
+  const ownReply = await protocol.compose(ownKey, 'My latest public reply', {
+    name: 'Owner', reply: parent.id, replyto: parent.author,
+  })
+  const otherReply = await protocol.compose(otherKey, 'Another author’s reply', {
+    name: 'Other', reply: ownPost.id, replyto: ownPost.author,
+  })
+  const records = [parent, ownPost]
+  const share = await createPublicShare({
+    origin, dataDir, siteFeedAuthor: ownPost.author,
+    readRecords: cursor => ({ records: records.slice(cursor), cursor: records.length, more: false }),
+  })
+  assert.doesNotMatch(await (await share(new Request(origin + '/'))).text(), /My latest public reply/)
+  records.push(ownReply, otherReply)
+  const html = await (await share(new Request(origin + '/'))).text()
+  const links = [...html.matchAll(/class="date" href="\/([\w-]{43})"/g)].map(match => match[1])
+  assert.deepEqual(new Set(links), new Set([webID(ownReply.id), webID(ownPost.id)]))
+  assert.match(html, /My latest public reply/)
+  assert.doesNotMatch(html, /Another author’s reply/)
 })
