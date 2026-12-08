@@ -88,7 +88,7 @@ export const makeRoom = async (pubkey, { acceptBlob } = {}) => {
       if (!canSync(room, id)) return
       await deliverToRenderers('shouldWe', blob)
       await apds.add(blob)
-      await deliverToRenderers('blob', blob)
+      await deliverToRenderers('blob', blob, 'gossip')
     })
 
     room.onPeerJoin(async (id) => {

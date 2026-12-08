@@ -85,7 +85,7 @@ export function ShareLink({ id, kind = 'post', className, variant = 'ghost' }) {
             <DialogTitle>{title}</DialogTitle>
           </DialogHeader>
           <Field className="min-w-0">
-            <FieldLabel htmlFor={fieldID}>{selected.app ? 'App link' : 'Share link'}</FieldLabel>
+            <FieldLabel htmlFor={fieldID} className={selected.app ? 'sr-only' : undefined}>{selected.app ? 'App link' : 'Share link'}</FieldLabel>
             <Input id={fieldID} readOnly value={link} onFocus={event => event.target.select()} />
             <Button className="self-start" onClick={copy}>Copy link</Button>
             {linkStatus}

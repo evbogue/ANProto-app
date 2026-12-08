@@ -5,7 +5,7 @@ import { recordPageLimit, reconcilePage } from './reconcile-page.js'
 
 const batchSize = 8
 
-export function createArchiveSync({ endpoint, verify, store, onRecord, fetchImpl = fetch }) {
+export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecord, fetchImpl = fetch }) {
   let hydrating = false
   let initialized = false
   let cursor
@@ -56,7 +56,9 @@ export function createArchiveSync({ endpoint, verify, store, onRecord, fetchImpl
       const wanted = missing.slice(offset, offset + batchSize)
       const batch = new URLSearchParams()
       for (const id of wanted) batch.append('id', id)
-      const { records } = await request(batch, signal)
+      const records = loadRecord
+        ? (await Promise.all(wanted.map(id => loadRecord(id, signal)))).filter(Boolean)
+        : (await request(batch, signal)).records
       if (!Array.isArray(records) || records.length > wanted.length) throw Error('Invalid record sync batch')
       const byId = new Map(records.map(record => [record?.id, record]))
       const unresolved = await reconcilePage(peer, wanted, id => byId.get(id), { signal })
@@ -116,6 +118,7 @@ export function createArchiveSync({ endpoint, verify, store, onRecord, fetchImpl
       if (after) params.set('after', after)
       return request(params, requestSignal, tipsURL)
     }, async (id, requestSignal) => {
+      if (loadRecord) return loadRecord(id, requestSignal)
       const { records } = await request(new URLSearchParams({ id }), requestSignal, recordsURL)
       return records?.find(record => record?.id === id)
     }, signal)

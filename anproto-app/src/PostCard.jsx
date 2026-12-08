@@ -1,5 +1,5 @@
 import { human } from '../../shared/client/ui/format.js'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { readWorkspaceGit } from '../../shared/client/runtime/workspace-git.js'
 import { gitHref } from './git-route.js'
 import { ChevronDown, ChevronRight, Ellipsis, FolderGit2, GitBranch, GitCommitHorizontal, MessageSquare, ShieldCheck } from 'lucide-react'
@@ -18,8 +18,11 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', tim
 
 export function PostCard({ post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly }) {
   const [dialog, setDialog] = useState(null)
+  const historyTrigger = useRef(null)
   const author = profile?.name?.value || authorName(post)
   const latest = versions[0] || post
+  const originalDate = new Date(post.timestamp)
+  const editedDate = versions.length > 0 ? new Date(latest.timestamp) : null
   const git = gitCardType(post.parsed)
   const gitLinks = gitCardLinks(git ? post : latest)
   const concealed = blocked || muted || hidden
@@ -27,11 +30,27 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
     <Card size="sm" className={selected ? "min-w-0 gap-2 ring-muted-foreground/40" : "min-w-0 gap-2"}>
       <MessageAuthorHeader name={author} href={socialHref(post.author)}
         image={concealed ? undefined : profile?.image?.value ?? post.parsed.image}>
-        <span className="shrink-0 whitespace-nowrap">
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
           <a href={socialHref(post.id)} className="hover:underline focus-visible:underline">
-            <time dateTime={new Date(post.timestamp).toISOString()} title={dateFormat.format(post.timestamp)}>{human(post.timestamp)}</time>
+            <time dateTime={originalDate.toISOString()} title={dateFormat.format(originalDate)}>
+              {human(post.timestamp)}
+            </time>
           </a>
-          {versions.length > 0 && ' · Edited'}
+          {editedDate && (
+            <>
+              <span aria-hidden="true">·</span>
+              {concealed ? <span>edit</span> : (
+                <button type="button" aria-haspopup="dialog"
+                  className="cursor-pointer text-left underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:decoration-solid"
+                  onClick={event => {
+                    historyTrigger.current = event.currentTarget
+                    setDialog('history')
+                  }}>
+                  edit <time dateTime={editedDate.toISOString()} title={dateFormat.format(editedDate)}>{human(latest.timestamp)}</time>
+                </button>
+              )}
+            </>
+          )}
         </span>
         {!concealed && recipientContext && (
           <a className="min-w-0 truncate underline-offset-2 hover:underline focus-visible:underline"
@@ -78,7 +97,6 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
           <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className={actionClass + ' ml-auto'} aria-label="More message actions"><Ellipsis /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {own && !git && !concealed && !readOnly && <DropdownMenuItem disabled={composeDisabled} onSelect={() => onCompose('edit', post, latest.parsed.body)}>Edit</DropdownMenuItem>}
-            {!concealed && versions.length > 0 && <DropdownMenuItem onSelect={() => setDialog('history')}>Edit history</DropdownMenuItem>}
             {!concealed && (
               <DropdownMenuItem onSelect={() => setDialog('raw')}>
                 <ShieldCheck aria-hidden="true" />
@@ -93,7 +111,14 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
         </DropdownMenu>
       </CardFooter>
       <Dialog open={dialog !== null} onOpenChange={open => { if (!open) setDialog(null) }}>
-        <DialogContent className="min-w-0" {...(dialog === 'raw' && { 'aria-describedby': undefined })}>
+        <DialogContent className="min-w-0" onCloseAutoFocus={event => {
+          const trigger = historyTrigger.current
+          historyTrigger.current = null
+          if (trigger?.isConnected) {
+            event.preventDefault()
+            trigger.focus()
+          }
+        }} {...(dialog === 'raw' && { 'aria-describedby': undefined })}>
           <DialogHeader>
             <DialogTitle>{dialog === 'raw' ? 'Raw' : 'Edit history'}</DialogTitle>
             {dialog === 'history' && <DialogDescription>Signed versions from the original author.</DialogDescription>}

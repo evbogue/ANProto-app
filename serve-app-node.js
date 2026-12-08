@@ -25,7 +25,12 @@ for (const [name, address] of Object.entries({ APDS_RELAY_URL, APDS_ALTERNATE_RE
     throw Error(name + ' must be a WebSocket URL')
   }
 }
+const bootstrapAuthor = process.env.ANPROTO_BOOTSTRAP_AUTHOR
+if (bootstrapAuthor && !/^[A-Za-z0-9+/]{43}=$/.test(bootstrapAuthor)) {
+  throw Error('Set ANPROTO_BOOTSTRAP_AUTHOR to an ANProto public key')
+}
 const siteMetadata = [
+  ['anproto-bootstrap-author', bootstrapAuthor],
   ['anproto-record-sync', process.env.ANPROTO_RECORD_SYNC === '1' ? '1' : ''],
   ['apds-relay', APDS_RELAY_URL], ['apds-alternate-relay', APDS_ALTERNATE_RELAY_URL],
   ['apds-browser-database', APDS_BROWSER_DATABASE],

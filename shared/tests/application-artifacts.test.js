@@ -204,3 +204,44 @@ test('ANBot Social verifies fetched signature pairs and retries exact signed byt
   assert((await session.pending()).length === 0)
   assert((await session.publish('', { name: 'Updated profile' })).relayed && writes[2].path === '/profiles')
 })
+
+test('composer repeats signed author attribution on posts, replies and edits', async () => {
+  const { yaml } = await import('../vendor/apds/yaml.js')
+  const keypair = await an.gen()
+  const author = keypair.slice(0, 44)
+  const image = '/#' + 'a'.repeat(43)
+  const state = new Map()
+  const blobs = new Map()
+  const history = []
+  const protocol = {
+    keypair: () => keypair, query: () => history, get: key => blobs.get(key),
+    put: (key, value) => blobs.set(key, value), make: async content => blobs.set(await an.hash(content), content),
+    add: async signature => {
+      const hash = await an.hash(signature)
+      const opened = await an.open(signature)
+      blobs.set(hash, signature)
+      history.unshift({ author, hash, ts: history.length + 2, text: blobs.get(opened.slice(13)) })
+    },
+    getHashLog: () => [], getOpenedLog: () => history, createYaml: yaml.create, parseYaml: yaml.parse,
+  }
+  const session = createArtifactSession({
+    protocol, store: { get: key => state.get(key), set: (key, value) => state.set(key, value) },
+    endpoint: 'http://local/api/application', fetchImpl: async (_url, options) =>
+      Response.json({ saved: true, id: JSON.parse(options.body).id }),
+  })
+  const profile = await session.publish('', { name: 'Current name', image, bio: 'Current bio' })
+  history[0].ts = 1
+  history.unshift({ author, hash: 'git', ts: Date.now() + 1000, text: await yaml.create({ type: 'git-repo', name: 'Repository name' }, '') })
+  const original = await session.publish('Original post', {}, undefined, { name: 'Stale name' })
+  const reply = await session.publish('Reply', { reply: original.id, replyto: author })
+  const edit = await session.publish('Edited post', { edit: original.id })
+  for (const record of [original, reply, edit]) {
+    const parsed = await yaml.parse(record.content)
+    assert(parsed.name === 'Current name' && parsed.image === image && parsed.bio === 'Current bio')
+  }
+  assert((await yaml.parse(original.content)).previous === profile.id)
+  const cleared = await session.publish('', { name: 'Current name', image: '' })
+  const afterClear = await session.publish('Post after clearing avatar')
+  assert((await yaml.parse(cleared.content)).image === '')
+  assert((await yaml.parse(afterClear.content)).image === '')
+})

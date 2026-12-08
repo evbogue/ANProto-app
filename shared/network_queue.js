@@ -20,6 +20,8 @@ const hashCooldown = new Map()
 let drainTimer = null
 let draining = false
 let paused = false
+const hashTargets = ['http', 'ws', 'gossip']
+const transportQuality = new Map()
 let nextHashTarget = 'ws'
 
 const senders = {
@@ -46,7 +48,20 @@ export const subscribeHashRequest = (hash, listener) => {
     if (!listeners?.size) hashListeners.delete(hash)
   }
 }
-export const completeHashRequest = hash => {
+function recordOutcome(target, score) {
+  const previous = transportQuality.get(target) ?? 0.5
+  transportQuality.set(target, previous * 0.8 + score * 0.2)
+}
+export const completeHashRequest = (hash, source) => {
+  const item = pending.get(hash)
+  if (source && source !== 'local' && item?.sentAt[source]) {
+    recordOutcome(source, 0.65 + 0.35 / (1 + (Date.now() - item.sentAt[source]) / HASH_RETRY_MS))
+    for (const target of hashTargets) {
+      if (target !== source && item.sentAt[target] && Date.now() - item.sentAt[target] >= HASH_RETRY_MS) {
+        recordOutcome(target, 0)
+      }
+    }
+  }
   clearTimeout(hashRequests.get(hash)?.timer)
   hashRequests.delete(hash)
   noteReceived(hash)
@@ -65,7 +80,10 @@ const trackHashRequest = (hash, state) => {
   if (state === 'requested') request.timer = setTimeout(() => {
     hashRequests.delete(hash)
     const item = pending.get(hash)
-    if (item) { pending.delete(hash); removeFromQueue(queues[item.priority], item) }
+    if (item) {
+      for (const target of hashTargets) if (item.sentAt[target]) recordOutcome(target, 0)
+      noteReceived(hash)
+    }
     publishHashState(hash, 'idle')
     notifyQueueListeners()
   }, 15000)
@@ -115,23 +133,24 @@ const trimOverflow = () => {
   while (totalQueueSize() > MAX_QUEUE_ITEMS) {
     const low = queues.low.shift()
     if (low) {
-      if (low.key) { pending.delete(low.key); abandonHashRequest(low.key) }
+      if (low.key) { low.abortHttp?.abort(); pending.delete(low.key); abandonHashRequest(low.key) }
       continue
     }
     const normal = queues.normal.shift()
     if (normal) {
-      if (normal.key) { pending.delete(normal.key); abandonHashRequest(normal.key) }
+      if (normal.key) { normal.abortHttp?.abort(); pending.delete(normal.key); abandonHashRequest(normal.key) }
       continue
     }
     // Never drop high-priority traffic automatically unless the queue is only high.
     const high = queues.high.shift()
     if (!high) { break }
-    if (high.key) { pending.delete(high.key); abandonHashRequest(high.key) }
+    if (high.key) { high.abortHttp?.abort(); pending.delete(high.key); abandonHashRequest(high.key) }
   }
 }
 
 export const registerNetworkSenders = (config = {}) => {
   if (config.sendWs) { senders.ws = config.sendWs }
+  if (config.sendWsHash) { senders.wsHash = config.sendWsHash }
   if (config.hasWs) { senders.hasWs = config.hasWs }
   if (config.sendGossip) { senders.gossip = config.sendGossip }
   if (config.hasGossip) { senders.hasGossip = config.hasGossip }
@@ -177,43 +196,49 @@ const removeItem = (item, lane, index) => {
   notifyQueueListeners()
 }
 
-const pickHashTarget = (item) => {
-  const wsReady = isTargetReady('ws')
-  const gossipReady = isTargetReady('gossip')
-  if (!item.sent.ws && !item.sent.gossip) {
-    const preferred = nextHashTarget
-    const preferredReady = preferred === 'ws' ? wsReady : gossipReady
-    if (preferredReady) { return preferred }
-    const fallback = flipTarget(preferred)
-    const fallbackReady = fallback === 'ws' ? wsReady : gossipReady
-    if (fallbackReady) { return fallback }
-    return null
+const pickHashTarget = item => {
+  if (item.requestLocal && !item.sent.local) return 'local'
+  if (item.localPending) return null
+  if (item.lastAttempt && Date.now() - item.lastAttempt < HASH_RETRY_MS) return null
+  const order = item.requestHttp
+    ? ['http', nextHashTarget, flipTarget(nextHashTarget)]
+    : [nextHashTarget, flipTarget(nextHashTarget)]
+  const ready = order.filter(target => target === 'http' ? !item.sent.http : isTargetReady(target))
+  const untried = ready.filter(target => !item.sent[target])
+  if (untried.length) {
+    return untried.reduce((best, target) =>
+      (transportQuality.get(target) ?? 0.5) > (transportQuality.get(best) ?? 0.5) ? target : best)
   }
-  if (item.sent.ws && item.sent.gossip) { return null }
-  const firstTarget = item.firstTarget
-  if (!firstTarget) { return null }
-  const otherTarget = flipTarget(firstTarget)
-  const otherReady = otherTarget === 'ws' ? wsReady : gossipReady
-  if (!item.sent[otherTarget] && otherReady && Date.now() - item.sentAt[firstTarget] >= HASH_RETRY_MS) {
-    return otherTarget
-  }
-  return null
+  return ready.find(target => target !== 'http' && item.sent[target] < 3) ?? null
 }
 
 const trySendItem = (item, lane, index) => {
   if (item.kind === 'hash') {
     const target = pickHashTarget(item)
-    if (!target) { return false }
-    sendToTarget(target, item.msg)
-    trackHashRequest(item.msg, 'requested')
-    item.sent[target] = true
-    item.sentAt[target] = Date.now()
-    if (!item.firstTarget) {
-      item.firstTarget = target
-      nextHashTarget = flipTarget(target)
-    }
-    if (item.sent.ws && item.sent.gossip) {
-      removeItem(item, lane, index)
+    if (!target) return false
+    const first = !Object.keys(item.sentAt).length
+    item.lastAttempt = Date.now()
+    item.sent[target] = (item.sent[target] || 0) + 1
+    item.sentAt[target] = item.lastAttempt
+    if (first) trackHashRequest(item.msg, 'requested')
+    if (first && (target === 'ws' || target === 'gossip')) nextHashTarget = flipTarget(target)
+    if (target === 'http' || target === 'local') {
+      const controller = new AbortController()
+      item.abortHttp = controller
+      const local = target === 'local'
+      item.localPending = local
+      const request = local ? item.requestLocal : item.requestHttp
+      Promise.resolve().then(() => request(item.msg, controller.signal)).catch(() => false).then(found => {
+        if (controller.signal.aborted || pending.get(item.key) !== item) return
+        if (local) {
+          item.localPending = false
+          item.lastAttempt = null
+        } else if (!found) recordOutcome('http', 0)
+      })
+    } else {
+      const sendHash = target === 'ws' && senders.wsHash
+      if (sendHash) void sendHash(item.msg).catch(() => {})
+      else sendToTarget(target, item.msg)
     }
     return true
   }
@@ -270,6 +295,8 @@ export const queueSend = (msg, options = {}) => {
   if (key && pending.has(key)) {
     const existing = pending.get(key)
     promoteItem(existing, priority)
+    if (options.requestLocal) existing.requestLocal ||= options.requestLocal
+    if (options.requestHttp) existing.requestHttp ||= options.requestHttp
     if (!paused && !drainTimer) { drainTimer = setTimeout(drainQueue, 0) }
     notifyQueueListeners()
     return false
@@ -287,8 +314,10 @@ export const queueSend = (msg, options = {}) => {
     priority,
     kind: isHash(msg) ? 'hash' : 'blob',
     sent: { ws: false, gossip: false },
-    sentAt: { ws: 0, gossip: 0 },
-    firstTarget: null
+    sentAt: {},
+    requestHttp: options.requestHttp,
+    requestLocal: options.requestLocal,
+    lastAttempt: null
   }
   if (item.kind === 'hash') trackHashRequest(msg, 'queued')
   queues[priority].push(item)
@@ -305,6 +334,7 @@ export const noteReceived = (msg) => {
   const item = pending.get(key)
   if (!item) { return }
   pending.delete(key)
+  item.abortHttp?.abort()
   removeFromQueue(queues[item.priority], item)
   notifyQueueListeners()
 }
@@ -325,8 +355,11 @@ export const clearQueue = () => {
   queues.low.length = 0
   for (const [hash, request] of hashRequests) { clearTimeout(request.timer); publishHashState(hash, 'idle') }
   hashRequests.clear()
+  for (const item of pending.values()) item.abortHttp?.abort()
   pending.clear()
   hashCooldown.clear()
+  transportQuality.clear()
+  nextHashTarget = 'ws'
   if (drainTimer) {
     clearTimeout(drainTimer)
     drainTimer = null
@@ -342,6 +375,7 @@ export const pauseQueue = () => {
   paused = true
   clearTimeout(drainTimer)
   drainTimer = null
+  for (const item of pending.values()) item.abortHttp?.abort()
   for (const [hash, request] of hashRequests) {
     clearTimeout(request.timer)
     request.timer = null
@@ -351,11 +385,18 @@ export const pauseQueue = () => {
   }
 }
 export const resumeQueue = () => {
+  if (!paused) {
+    if (!drainTimer && totalQueueSize()) drainTimer = setTimeout(drainQueue, 0)
+    notifyQueueListeners()
+    return
+  }
   paused = false
   for (const item of pending.values()) {
     item.sent = { ws: false, gossip: false }
-    item.sentAt = { ws: 0, gossip: 0 }
-    item.firstTarget = null
+    item.sentAt = {}
+    item.lastAttempt = null
+    item.localPending = false
+    item.abortHttp?.abort()
   }
   for (const hash of hashRequests.keys()) {
     const request = hashRequests.get(hash)

@@ -101,19 +101,24 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
     pending, flush, ingest,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
     get error() { return lastError },
-    async publish(body, metadata = {}, onStaged) {
+    async publish(body, metadata = {}, onStaged, profileFallback = {}) {
       if ((await pending()).length) throw Error('Retry the pending publication before signing another post.')
       const keypair = await protocol.keypair()
       if (!keypair) throw Error('Create or import an identity first.')
       const author = keypair.substring(0,44)
-      const history = (await protocol.query?.(author) || []).slice().sort((a,b) => Number(b.ts) - Number(a.ts))
+      const history = (await protocol.query?.(author) || []).filter(row => row.author === author)
+        .sort((a, b) => Number(b.ts) - Number(a.ts) || String(a.hash).localeCompare(String(b.hash)))
       const inherited = {}
       const candidates = []
       for (const row of history) {
         const parsed = await protocol.parseYaml(row.text || '')
-        if (anbotSocial && row.author === author && typeof parsed?.body === 'string'
-            && !(typeof parsed.type === 'string' && parsed.type.startsWith('git-'))) candidates.push({ row, previous: parsed.previous })
-        for (const field of ['bio', 'links', 'image_original', 'image_crop']) if (!(field in inherited) && Object.hasOwn(parsed || {}, field)) inherited[field] = parsed[field]
+        if (!parsed || typeof parsed.type === 'string' && parsed.type.startsWith('git-')) continue
+        if (anbotSocial && typeof parsed.body === 'string') candidates.push({ row, previous: parsed.previous })
+        for (const field of ['name', 'image', 'bio', 'links', 'image_original', 'image_crop']) {
+          if (Object.hasOwn(inherited, field) || !Object.hasOwn(parsed, field)) continue
+          if ((field === 'name' || field === 'image') && typeof parsed[field] !== 'string') continue
+          inherited[field] = parsed[field]
+        }
       }
       const referenced = new Set(candidates.map(item => item.previous))
       const tip = candidates.filter(item => !referenced.has(item.row.hash))
@@ -121,8 +126,12 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
       let previous = tip?.row.hash || await protocol.get('previous')
       if (previous && (await protocol.get(previous))?.substring(0,44) !== author) previous = null
       if (!anbotSocial) previous ||= history[0]?.hash
-      const name = await protocol.get('name'), image = await protocol.get('image')
-      const content = await protocol.createYaml({ ...inherited, ...(name ? { name } : {}), ...(image ? { image } : {}), ...metadata, ...(previous ? { previous } : {}) }, body)
+      for (const field of ['name', 'image']) {
+        if (Object.hasOwn(inherited, field) || Object.hasOwn(metadata, field)) continue
+        const value = profileFallback[field] || await protocol.get(field)
+        if (typeof value === 'string' && value.trim()) inherited[field] = value
+      }
+      const content = await protocol.createYaml({ ...inherited, ...metadata, ...(previous ? { previous } : {}) }, body)
       const signature = await an.sign(await an.hash(content), keypair)
       const record = { id: await an.hash(signature), signature, content }
       // The outbox is durable before author-chain state, ingestion or delivery.

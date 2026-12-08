@@ -13,7 +13,7 @@ function firstOffsetAtOrAfter(offsets, target, start = 0) {
   return start
 }
 
-function MeasuredPost({ post, renderPost, observer }) {
+function MeasuredPost({ post, renderPost, observer, onVisible }) {
   const node = useRef(null)
   useLayoutEffect(() => {
     const element = node.current
@@ -22,11 +22,21 @@ function MeasuredPost({ post, renderPost, observer }) {
     active.observe(element)
     return () => active.unobserve(element)
   }, [observer])
+  useEffect(() => {
+    if (!onVisible || !node.current) return
+    const intersection = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return
+      onVisible(post)
+      intersection.disconnect()
+    })
+    intersection.observe(node.current)
+    return () => intersection.disconnect()
+  }, [onVisible, post])
   return <div data-post-id={post.id} ref={node} style={{ paddingBottom: 8 }}>{renderPost(post)}</div>
 }
 
 // Keep a bounded set of post cards in the DOM while preserving their scroll space.
-export function VirtualPosts({ posts, renderPost }) {
+export function VirtualPosts({ posts, renderPost, onVisible }) {
   const root = useRef(null)
   const observer = useRef(null)
   const [heights, setHeights] = useState(() => new Map())
@@ -90,7 +100,7 @@ export function VirtualPosts({ posts, renderPost }) {
 
   return <div ref={root}>
     {before > 0 && <div aria-hidden="true" style={{ height: before }} />}
-    {posts.slice(start, end).map(post => <MeasuredPost key={post.id} post={post} renderPost={renderPost} observer={observer} />)}
+    {posts.slice(start, end).map(post => <MeasuredPost key={post.id} post={post} renderPost={renderPost} observer={observer} onVisible={onVisible} />)}
     {after > 0 && <div aria-hidden="true" style={{ height: after }} />}
   </div>
 }

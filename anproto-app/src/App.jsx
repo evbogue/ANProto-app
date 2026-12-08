@@ -15,6 +15,7 @@ import { Feed } from './Feed'
 import { searchQuery, socialHref, socialTarget } from './messages'
 import { useHash, usePreference } from './hooks/use-preview-state'
 import { readPublicIdentity, remotePreviewFeed } from './social'
+import { adoptGuestFollows } from './hooks/use-follows'
 import { Profile } from './Profile'
 import { ChoosePublicKey } from './ChoosePublicKey'
 import { Settings } from './Settings'
@@ -161,7 +162,8 @@ export default function App() {
     history.replaceState(history.state, '', location.pathname + location.hash)
   }
 
-  function finishKeySetup(key) {
+  async function finishKeySetup(key) {
+    await adoptGuestFollows(key)
     if (joining) {
       finishInteractionSetup(key)
       return

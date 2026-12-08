@@ -6,6 +6,7 @@
 - ANProto App is the source of truth for the shared application. Its frontend lives in [anproto-app/](anproto-app/) and its standalone server starts with `node serve-app-node.js`.
 - The rollout names are **Anproto** on anproto.com and **Wiredove** on wiredove.net. The intended later rollout is evbogue.com under its own identity. shadcn.anproto.com redirects to anproto.com.
 - [shared/](shared/) owns the common server, protocol, and media modules. Put ANProto App UI in `anproto-app/`. Verify the standalone app and public share routes when editing shared modules.
+- Include the author’s current display `name` and avatar `image` reference in every newly signed social post, reply, and edit when known. Keep publishing available without a profile. See [the agent publishing guide](docs/AGENT_PUBLISHING.md).
 - Keep signatures and signed historical content intact. Preserve historical APDS images and anblob playback alongside AndFS. Use isolated test identities and local fixtures. Test workflows that publish only against disposable backends.
 
 ## Development and releases

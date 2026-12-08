@@ -45,7 +45,7 @@ export function ChoosePeople({ authors, profiles, messages, identity, moderation
     </SheetTrigger>
     <SheetContent className="flex min-h-0 flex-col">
       <SheetHeader><SheetTitle>Choose people</SheetTitle>
-        <SheetDescription>Follows are saved for this identity in this browser.</SheetDescription></SheetHeader>
+        <SheetDescription>{identity ? 'Follows are saved for this identity in this browser.' : 'Follows are saved in this browser.'}</SheetDescription></SheetHeader>
       <div className="px-4"><Input aria-label="Search people" placeholder="Search by name or public key" value={query}
         onChange={event => setQuery(event.target.value)} /></div>
       <ul className="overflow-y-auto px-4">{rows}</ul>

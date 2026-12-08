@@ -10,7 +10,7 @@ import './profile-editor.css'
 
 const mediaOptions = { store: previewMediaStore, fetchImpl: fetchPeerMedia, fetchFile: fetchConventionalImage }
 
-export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled, children }) {
+export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled, children, firstPost = false }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const formId = useId()
@@ -19,6 +19,7 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
   const photo = useRef(initial.draft?.photo || null)
 
   const captureDraft = useCallback(() => {
+    if (!onDraft) return
     const widget = editor.current
     onDraft(initial.id, {
       name: widget.nameInput.value,
@@ -38,6 +39,10 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
         captureDraft()
       },
     })
+    if (firstPost) {
+      widget.bioInput.closest('label')?.remove()
+      widget.linksEditor.element.remove()
+    }
     if (initial.draft) widget.linksEditor.setDraftLinks(initial.draft.links)
     editor.current = widget
     mount.current.replaceChildren(widget.photo, widget.fields)
@@ -56,7 +61,7 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
       controller.abort()
       window.visualViewport?.removeEventListener('resize', keepNameVisible)
     }
-  }, [initial, captureDraft])
+  }, [initial, captureDraft, firstPost])
 
   async function save(event) {
     event.preventDefault()
@@ -70,7 +75,7 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
         widget.nameInput.focus()
         throw Error('Enter a display name.')
       }
-      links = widget.linksEditor.getLinks()
+      if (!firstPost) links = widget.linksEditor.getLinks()
     } catch (error) {
       if (!widget.linksEditor.showLinkError(error)) setError(error.message)
       return
@@ -78,7 +83,7 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
     try {
       setBusy(true)
       widget.disabled = true
-      await onSave({ name, bio: widget.bioInput.value.trim(), links }, photo.current)
+      await onSave(firstPost ? { name } : { name, bio: widget.bioInput.value.trim(), links }, photo.current)
     } catch (error) {
       setError(error.message)
     } finally {
@@ -97,8 +102,8 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
         {children}
       </div>
       <div className="flex shrink-0 gap-2 border-t px-4 py-3">
-        <Button type="submit" form={formId} disabled={busy || disabled}>{busy ? 'Saving…' : 'Save profile'}</Button>
-        <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>
+        <Button type="submit" form={formId} disabled={busy || disabled}>{busy ? 'Saving…' : firstPost ? 'Use profile' : 'Save profile'}</Button>
+        <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>{firstPost ? 'Skip' : 'Cancel'}</Button>
       </div>
     </>
   )

@@ -41,7 +41,7 @@ export function isFeedPost(parsed) {
     && ((typeof parsed?.body === 'string' && Boolean(parsed.body.trim())) || isAndFSPlayableMedia(parsed))
 }
 
-export function createSiteFeedSync() {
+export function createSiteFeedSync(loadRecord) {
   const store = createBrowserStore(databaseName(false) + ':verified-site-records-v1')
   const posts = new Map()
   const authors = new Set()
@@ -50,6 +50,7 @@ export function createSiteFeedSync() {
   const archive = createArchiveSync({
     endpoint: new URL('/api/record-sync', endpoint),
     verify: protocol.verify,
+    loadRecord,
     store,
     onRecord(post) {
       authors.add(post.author)
@@ -97,6 +98,16 @@ export function createSiteFeedSync() {
       publish()
     }
   }
+}
+
+export async function fetchSiteRecord(id, signal, source = '/api/record-sync') {
+  const url = new URL(source, endpoint)
+  url.searchParams.set('id', id)
+  const { records } = await readJSON(url, AbortSignal.any([signal, AbortSignal.timeout(2500)]))
+  if (!Array.isArray(records) || records.length !== 1) return null
+  const { signature, content } = records[0] || {}
+  const post = await protocol.verify(signature, content, { maxBytes: 2 * 1024 * 1024 })
+  return post?.id === id ? post : null
 }
 
 export async function readFeed(hosted, signal, previous, browsing) {
@@ -409,7 +420,7 @@ async function saveAttachments(attachments, store, author) {
   return { images: images.join('\n'), playable }
 }
 
-export async function publishPost(hosted, expectedKey, body, name, metadata = {}, editAuthor, attachments = [], onStaged) {
+export async function publishPost(hosted, expectedKey, body, metadata, { editAuthor, attachments = [], onStaged, profile, fallbackProfile } = {}) {
   return navigator.locks.request(databaseName(hosted), async () => {
     const { apds, session, store } = await openWriter(hosted)
     const author = await apds.pubkey()
@@ -420,13 +431,16 @@ export async function publishPost(hosted, expectedKey, body, name, metadata = {}
       await session.pull()
       await store.delete('identity-needs-pull')
     }
+    if ((profile?.photo || attachments.length) && (await store.get('outbox'))?.length) {
+      throw Error('Retry the pending publication before uploading media.')
+    }
+    if (profile) metadata = await withProfilePhoto({ ...metadata, ...profile.metadata }, profile.photo, store, author)
     if (attachments.length) {
-      if ((await store.get('outbox'))?.length) throw Error('Retry the pending publication before uploading media.')
       const { images, playable } = await saveAttachments(attachments, store, author)
       body = [body, images, playable?.media_url].filter(Boolean).join('\n\n')
       if (playable) metadata = { ...metadata, ...playable }
     }
-    return session.publish(body, { ...metadata, ...(name ? { name } : {}) }, onStaged)
+    return session.publish(body, metadata, onStaged, fallbackProfile)
   })
 }
 

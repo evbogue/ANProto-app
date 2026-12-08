@@ -107,7 +107,7 @@ const handleIncoming = async (msg, state) => {
   await deliverToRenderers('shouldWe', msg)
   await apds.make(msg)
   await apds.add(msg)
-  await deliverToRenderers('blob', msg)
+  await deliverToRenderers('blob', msg, 'ws')
 }
 
 const toHttpBase = (wsUrl) => wsUrl.replace(/^ws:/, 'http:').replace(/^wss:/, 'https:')
@@ -259,8 +259,22 @@ export const confirmMessagesPersisted = async (messages, options = {}) => {
   return { ok: false, missing: Array.from(pending), attempts, reason: 'unconfirmed' }
 }
 
+const lastHashRelay = new Map()
+async function sendWsHash(hash) {
+  const available = [...connections.values()].filter(state => !state.readOnly)
+  if (!available.length) return
+  const last = lastHashRelay.get(hash)
+  const index = available.indexOf(last)
+  const state = available[(index + 1) % available.length]
+  lastHashRelay.delete(hash)
+  lastHashRelay.set(hash, state)
+  if (lastHashRelay.size > 1800) lastHashRelay.delete(lastHashRelay.keys().next().value)
+  if (!safeWsSend(state.socket, hash)) await sendHttp(hash, state)
+}
+
 registerNetworkSenders({
   sendWs,
+  sendWsHash,
   hasWs
 })
 

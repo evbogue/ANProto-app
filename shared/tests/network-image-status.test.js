@@ -60,3 +60,86 @@ test('pausing publishes paused and resuming restores the queued request', t => {
   assert.equal(getQueueSize(), 1);
   stop(); clearQueue();
 });
+
+test('record requests share a queue and prefer the transport that completes them', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  t.after(() => clearQueue());
+  const deliveries = [];
+  const first = 'd'.repeat(43) + '=';
+  const second = 'e'.repeat(43) + '=';
+  let httpSignal;
+  registerNetworkSenders({
+    hasWs: () => true,
+    sendWs: hash => deliveries.push(['ws', hash]),
+    hasGossip: () => true,
+    sendGossip: hash => deliveries.push(['gossip', hash]),
+  });
+  const requestHttp = (hash, signal) => {
+    deliveries.push(['http', hash]);
+    httpSignal = signal;
+    return new Promise(() => {});
+  };
+
+  queueSend(first, { requestHttp });
+  queueSend(first, { priority: 'high', requestHttp });
+  assert.equal(getQueueSize(), 1);
+  t.mock.timers.tick(1);
+  await Promise.resolve();
+  assert.deepEqual(deliveries, [['http', first]]);
+  resumeQueue();
+  assert.equal(httpSignal.aborted, false, 'adding a transport keeps the active attempt');
+  t.mock.timers.tick(850);
+  assert.deepEqual(deliveries, [['http', first], ['ws', first]]);
+  completeHashRequest(first, 'ws');
+  assert.equal(httpSignal.aborted, true);
+  assert.equal(getQueueSize(), 0);
+
+  queueSend(second, { requestHttp });
+  t.mock.timers.tick(101);
+  assert.deepEqual(deliveries.at(-1), ['ws', second], 'the verified WebSocket result earns priority');
+  t.mock.timers.tick(850);
+  assert.deepEqual(deliveries.at(-1), ['gossip', second], 'the healthy alternative is tried when WebSocket stalls');
+  completeHashRequest(second, 'gossip');
+  t.mock.timers.tick(1000);
+  await Promise.resolve();
+  assert.equal(getQueueSize(), 0);
+  assert.equal(deliveries.length, 4);
+});
+
+test('local record lookup finishes before remote transports are attempted', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
+  t.after(() => clearQueue());
+  const deliveries = [];
+  const hit = 'f'.repeat(43) + '=';
+  const miss = 'g'.repeat(43) + '=';
+  let finishLocal;
+  registerNetworkSenders({
+    hasWs: () => true,
+    sendWs: hash => deliveries.push(['ws', hash]),
+    hasGossip: () => true,
+    sendGossip: hash => deliveries.push(['gossip', hash]),
+  });
+  const requestLocal = hash => {
+    deliveries.push(['local', hash]);
+    return new Promise(resolve => { finishLocal = resolve; });
+  };
+  const requestHttp = hash => deliveries.push(['http', hash]);
+  queueSend(hit, { requestLocal, requestHttp });
+  t.mock.timers.tick(1200);
+  await Promise.resolve();
+  assert.deepEqual(deliveries, [['local', hit]]);
+  completeHashRequest(hit, 'local');
+  finishLocal(true);
+  t.mock.timers.tick(1000);
+  assert.equal(getQueueSize(), 0);
+
+  queueSend(miss, { requestLocal, requestHttp });
+  t.mock.timers.tick(1);
+  await Promise.resolve();
+  assert.deepEqual(deliveries.at(-1), ['local', miss]);
+  finishLocal(false);
+  await new Promise(setImmediate);
+  t.mock.timers.tick(100);
+  await Promise.resolve();
+  assert.deepEqual(deliveries.at(-1), ['http', miss]);
+});
