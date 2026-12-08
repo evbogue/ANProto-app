@@ -151,7 +151,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const [policy, setPolicy] = usePreference('message-moderation', '{}')
   const actionField = useRef(null)
   const replyTrigger = useRef(null)
-  const selectedReply = useRef(null)
+  const selectedPost = useRef(null)
   const sentReply = useRef(null)
   const peerPosts = useSyncExternalStore(subscribePeerPosts, peerPostsSnapshot)
   const recentReady = useSyncExternalStore(subscribePeerPosts, recentPeerFeedReady)
@@ -211,8 +211,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     const currentAuthor = route?.kind === 'author' ? route.id : target?.author
     tipAuthors.current = [currentAuthor, ...follows].filter(author => isMessageHash(author) && !blocked(author))
   }, [route?.kind, route?.id, target?.author, follows, blocked])
-  const parentId = target && replyParentId(target)
-  const selectedReplyId = loaded && parentId ? target.id : null
+  const selectedPostId = active ? target?.id : undefined
   const { rows: threadRows, path: threadPath, boundaryId } = target
     ? collectThread(target, messages.byId, expandedBranches, visibleReplies,
       post => blocked(post.author) || moderation.muted?.includes(post.author) || moderation.hidden?.includes(post.id))
@@ -278,15 +277,15 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const inlineStatus = statusTarget && visibleIds.has(statusTarget)
 
   useEffect(() => {
-    if (!selectedReplyId) return
-    const reply = selectedReply.current
-    reply?.focus({ preventScroll: true })
-    if (!reply) return
-    const previous = reply.previousElementSibling
-    const fits = previous && reply.getBoundingClientRect().bottom - previous.getBoundingClientRect().top <= window.innerHeight - 64
-    const anchor = fits ? previous : reply
-    anchor.scrollIntoView({ block: 'start' })
-  }, [selectedReplyId])
+    if (!selectedPostId) return
+    // Wait for hash navigation and history restoration to finish before anchoring.
+    const frame = requestAnimationFrame(() => {
+      const post = selectedPost.current
+      post?.focus({ preventScroll: true })
+      post?.scrollIntoView({ block: 'start', behavior: 'instant' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [selectedPostId])
 
   useEffect(() => {
     if (latestReply) sentReply.current?.scrollIntoView({ block: 'nearest' })
@@ -861,10 +860,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
             </Button>
           </li>}
           {threadRows.map(({ post, depth }) => {
-            const selected = Boolean(parentId && post.id === target.id)
-            return <li key={post.id} ref={selected ? selectedReply : post.id === latestReply?.id ? sentReply : null}
+            const selected = post.id === target.id
+            return <li key={post.id} ref={selected ? selectedPost : post.id === latestReply?.id ? sentReply : null}
               tabIndex={selected ? -1 : undefined} aria-current={selected ? 'location' : undefined}
-              aria-label={selected ? 'Selected reply' : undefined}
+              aria-label={selected ? (replyParentId(post) ? 'Selected reply' : 'Selected post') : undefined}
               className="scroll-mt-14 focus:outline-none" style={{ '--thread-depth': Math.min(depth, 3) }}>
               <div className={depth ? 'thread-child' : undefined}>
                 {renderPost(post, { showParent: depth > 1, selected })}

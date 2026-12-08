@@ -88,6 +88,9 @@ try {
   const sameText = 'The **updated** parent [excerpt](https://example.com).'
   const earlierEdit = await protocol.compose(author, sameText, { name: 'Parent Author', edit: parent })
   await publish(replier, 'Reply to the delayed revision', { name: 'Replier', reply: parent, replyRevision: earlierEdit.id })
+  const threadRoot = await publish(author, 'Hashlink test thread', { name: 'Parent Author' })
+  const linkedReply = await publish(replier, 'This is the linked reply', { name: 'Replier', reply: threadRoot })
+  await publish(author, 'A long reply below the target. '.repeat(140), { name: 'Parent Author', reply: linkedReply })
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
   for (const hidden of [false, true]) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' })
@@ -163,10 +166,37 @@ try {
       const signed = await protocol.verify(artifact.signature, artifact.content)
       assert.equal(signed.parsed.reply, parent)
       assert.equal(signed.parsed.replyRevision, latestId)
+      const assertThreadTarget = async (id, label) => {
+        const thread = page.getByRole('list', { name: 'Thread' })
+        const selected = thread.locator('[aria-current="location"]')
+        await selected.locator('a[href="#' + id + '"] > time').waitFor()
+        assert.equal(await selected.count(), 1)
+        assert.equal(await selected.getAttribute('aria-label'), label)
+        assert.equal(await selected.locator('[data-slot="card"]').evaluate(card =>
+          card.classList.contains('ring-muted-foreground/40')), true)
+        // Wait for navigation's scroll/focus, not Playwright's action auto-scroll.
+        await page.waitForFunction(() => {
+          const selected = document.activeElement
+          if (selected?.getAttribute('aria-current') !== 'location') return false
+          const top = selected.getBoundingClientRect().top
+          const headerBottom = document.querySelector('header.sticky').getBoundingClientRect().bottom
+          return top >= headerBottom && top <= headerBottom + 32
+        })
+      }
+      // Load a nested reply directly, then follow its timestamp link to another
+      // post in the same thread and use browser Back to revisit the reply.
+      await page.goto(origin + '/app#' + linkedReply)
+      await assertThreadTarget(linkedReply, 'Selected reply')
+      const rootTimestamp = page.getByRole('list', { name: 'Thread' })
+        .locator('a[href="#' + threadRoot + '"]').filter({ has: page.locator('time') })
+      await rootTimestamp.click()
+      await assertThreadTarget(threadRoot, 'Selected post')
+      await page.goBack()
+      await assertThreadTarget(linkedReply, 'Selected reply')
     }
     await context.close()
   }
-  console.log('Reply previews passed: old replies, delayed revisions, distinct same-content edits, hidden parents, and signed browser replies.')
+  console.log('Reply previews passed: old replies, delayed revisions, distinct same-content edits, hidden parents, signed browser replies, and mobile thread hashlinks.')
 } finally {
   await browser?.close()
   if (app && app.exitCode === null && app.signalCode === null) {
