@@ -18,7 +18,7 @@ import { useOlderProfilePosts } from './hooks/use-older-profile-posts'
 import { usePreference } from './hooks/use-preview-state'
 import { clearComposerDraft, createSiteFeedSync, hostedPreview as hosted, isFeedPost, pendingPost, publishPost, publishProfile, readComposerDraft, readFeed, readGitFeed, readLocalPost, readLocalProfile, readPendingPublication, retryPost, saveComposerDraft } from './social'
 
-import { authorName, collectThread, indexMessages, replyParentId, socialHref, socialRoute } from './messages'
+import { authorHref, authorName, collectThread, indexMessages, replyParentId, socialHref, socialRoute } from './messages'
 import { DraftAttachmentsPreview, MediaAttachments, MediaPicker } from './MediaAttachments'
 import { HelpPopover } from './HelpPopover'
 import { MessageAuthorHeader } from './MessageAuthorHeader'
@@ -676,7 +676,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
         {recipient && (
           <p className="break-words text-sm text-muted-foreground">
             Public message to{' '}
-            <a href={'#author/' + encodeURIComponent(recipient)}
+            <a href={authorHref(recipient)}
               className="text-foreground underline underline-offset-4"
               onClick={event => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey

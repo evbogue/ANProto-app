@@ -95,6 +95,11 @@ try {
   const lateParent = await protocol.compose(author, 'Late parent. '.repeat(260), { name: 'Parent Author', reply: lateRoot.id })
   const deepLink = await publish(replier, 'Linked before its ancestors arrive', { name: 'Replier', reply: lateParent.id })
   await publish(author, 'Scrollable content below the link. '.repeat(150), { name: 'Parent Author', reply: deepLink })
+  // A fresh reader can see this message before receiving anything from its recipient.
+  const undiscoveredRecipient = (await an.gen()).slice(0, 44)
+  const publicMessage = await publish(replier, 'Public message to an undiscovered recipient', {
+    name: 'Replier', replyto: undiscoveredRecipient,
+  })
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
   for (const hidden of [false, true]) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' })
@@ -119,6 +124,13 @@ try {
       await context.addInitScript(id => localStorage.setItem('wiredove-shadcn:message-moderation', JSON.stringify({ hidden: [id] })), parent)
     }
     const page = await context.newPage()
+    if (!hidden) {
+      await page.goto(origin + '/app#' + publicMessage)
+      const shortRecipient = undiscoveredRecipient.slice(0, 12)
+      await page.getByRole('link', { name: 'To ' + shortRecipient, exact: true }).click()
+      assert.equal(new URL(page.url()).hash, '#author/' + encodeURIComponent(undiscoveredRecipient))
+      await page.getByRole('heading', { name: shortRecipient, exact: true, level: 1 }).waitFor()
+    }
     await page.goto(origin + '/app#author/' + encodeURIComponent(replier.slice(0, 44)))
     const missingLink = page.locator('a').filter({ hasText: 'Replying to a message' }).and(page.locator('[href="#' + 'a'.repeat(43) + '="]'))
     await missingLink.waitFor()

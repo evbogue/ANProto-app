@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { authorName, socialHref } from './messages'
+import { authorHref, authorName, socialHref } from './messages'
 import { gitCardLinks, gitCardType } from './git-records'
 import { MessageAuthorHeader } from './MessageAuthorHeader'
 import { PostBody } from './PostBody'
@@ -54,7 +54,7 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
         </span>
         {!concealed && recipientContext && (
           <a className="min-w-0 truncate underline-offset-2 hover:underline focus-visible:underline"
-            href={socialHref(recipientContext.id)}>To {recipientContext.name}</a>
+            href={authorHref(recipientContext.id)}>To {recipientContext.name}</a>
         )}
       </MessageAuthorHeader>
       <CardContent>
