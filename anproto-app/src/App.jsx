@@ -167,9 +167,6 @@ export default function App() {
                     if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
                   }} />
               </label>
-              <Button asChild variant="ghost" size="icon" className="size-11">
-                <a href="#peers" aria-label="Peers" aria-current={peers ? 'page' : undefined} title="Peers"><Radio aria-hidden="true" /></a>
-              </Button>
               {sourceHref && (
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -214,7 +211,7 @@ export default function App() {
                       <a href="#"><MessagesSquare aria-hidden="true" /> Feed</a>
                     </Button>
                     <Button asChild variant="ghost" className="justify-start" onClick={() => setDrawerOpen(false)}>
-                      <a href="#peers"><Radio aria-hidden="true" /> Peers</a>
+                      <a href="#peers"><Radio aria-hidden="true" /> Connections</a>
                     </Button>
                     {sourceHref && (
                       <Button asChild variant="ghost" className="justify-start" onClick={() => setDrawerOpen(false)}>
@@ -251,7 +248,7 @@ export default function App() {
             </section>
             {peers && (
               <section className="mx-auto w-full min-w-0 max-w-2xl p-4 pb-24 sm:p-6 sm:pb-24">
-                <Suspense fallback={<p role="status">Loading peers…</p>}><Peers /></Suspense>
+                <Suspense fallback={<p role="status">Loading connections…</p>}><Peers /></Suspense>
               </section>
             )}
             {repository && (
@@ -262,7 +259,7 @@ export default function App() {
             )}
           </SidebarInset>
         </div>
-        {!readOnly && (
+        {!readOnly && !peers && !repository && (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button aria-label="New post" aria-haspopup="dialog"
