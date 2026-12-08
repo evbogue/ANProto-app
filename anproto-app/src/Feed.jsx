@@ -13,6 +13,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { usePostPages } from './hooks/use-post-pages'
+import { useThreadAnchor } from './hooks/use-thread-anchor'
 import { useOlderProfilePosts } from './hooks/use-older-profile-posts'
 import { usePreference } from './hooks/use-preview-state'
 import { clearComposerDraft, createSiteFeedSync, hostedPreview as hosted, isFeedPost, pendingPost, publishPost, publishProfile, readComposerDraft, readFeed, readGitFeed, readLocalPost, readLocalProfile, readPendingPublication, retryPost, saveComposerDraft } from './social'
@@ -151,7 +152,6 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const [policy, setPolicy] = usePreference('message-moderation', '{}')
   const actionField = useRef(null)
   const replyTrigger = useRef(null)
-  const selectedPost = useRef(null)
   const sentReply = useRef(null)
   const peerPosts = useSyncExternalStore(subscribePeerPosts, peerPostsSnapshot)
   const recentReady = useSyncExternalStore(subscribePeerPosts, recentPeerFeedReady)
@@ -211,7 +211,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     const currentAuthor = route?.kind === 'author' ? route.id : target?.author
     tipAuthors.current = [currentAuthor, ...follows].filter(author => isMessageHash(author) && !blocked(author))
   }, [route?.kind, route?.id, target?.author, follows, blocked])
-  const selectedPostId = active ? target?.id : undefined
+  const selectedPost = useThreadAnchor(active ? target?.id : undefined)
   const { rows: threadRows, path: threadPath, boundaryId } = target
     ? collectThread(target, messages.byId, expandedBranches, visibleReplies,
       post => blocked(post.author) || moderation.muted?.includes(post.author) || moderation.hidden?.includes(post.id))
@@ -275,17 +275,6 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   })
   const statusTarget = pending?.postId || notice?.postId
   const inlineStatus = statusTarget && visibleIds.has(statusTarget)
-
-  useEffect(() => {
-    if (!selectedPostId) return
-    // Wait for hash navigation and history restoration to finish before anchoring.
-    const frame = requestAnimationFrame(() => {
-      const post = selectedPost.current
-      post?.focus({ preventScroll: true })
-      post?.scrollIntoView({ block: 'start', behavior: 'instant' })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [selectedPostId])
 
   useEffect(() => {
     if (latestReply) sentReply.current?.scrollIntoView({ block: 'nearest' })

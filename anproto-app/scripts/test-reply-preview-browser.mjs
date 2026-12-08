@@ -91,6 +91,10 @@ try {
   const threadRoot = await publish(author, 'Hashlink test thread', { name: 'Parent Author' })
   const linkedReply = await publish(replier, 'This is the linked reply', { name: 'Replier', reply: threadRoot })
   await publish(author, 'A long reply below the target. '.repeat(140), { name: 'Parent Author', reply: linkedReply })
+  const lateRoot = await protocol.compose(author, 'Late root. '.repeat(280), { name: 'Parent Author' })
+  const lateParent = await protocol.compose(author, 'Late parent. '.repeat(260), { name: 'Parent Author', reply: lateRoot.id })
+  const deepLink = await publish(replier, 'Linked before its ancestors arrive', { name: 'Replier', reply: lateParent.id })
+  await publish(author, 'Scrollable content below the link. '.repeat(150), { name: 'Parent Author', reply: deepLink })
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
   for (const hidden of [false, true]) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' })
@@ -193,10 +197,35 @@ try {
       await assertThreadTarget(threadRoot, 'Selected post')
       await page.goBack()
       await assertThreadTarget(linkedReply, 'Selected reply')
+
+      await page.goto(origin + '/app#' + deepLink)
+      // Exercise a browser without native scroll anchoring (notably mobile).
+      await page.addStyleTag({ content: 'html { overflow-anchor: none; }' })
+      await assertThreadTarget(deepLink, 'Selected reply')
+      const thread = page.getByRole('list', { name: 'Thread' })
+      const target = thread.locator('[aria-current="location"]')
+      const timestamp = id => thread.locator('a[href="#' + id + '"] > time')
+      await deliver(lateParent)
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await timestamp(lateParent.id).waitFor()
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+      const top = (await target.boundingBox()).y
+      assert.ok(top >= 48 && top <= 80, 'Late parent pushed linked reply out of its anchored position: ' + top)
+
+      await page.mouse.move(190, 400)
+      await page.mouse.wheel(0, 300)
+      await page.waitForFunction(() => document.querySelector('[aria-current="location"]').getBoundingClientRect().top < 0)
+      const readingPosition = await page.evaluate(() => scrollY)
+      await deliver(lateRoot)
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await timestamp(lateRoot.id).waitFor()
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+      assert.ok(Math.abs(await page.evaluate(() => scrollY) - readingPosition) < 3,
+        'The app snapped back to the link after the reader began scrolling')
     }
     await context.close()
   }
-  console.log('Reply previews passed: old replies, delayed revisions, distinct same-content edits, hidden parents, signed browser replies, and mobile thread hashlinks.')
+  console.log('Reply previews passed: old replies, delayed revisions, distinct same-content edits, hidden parents, signed browser replies, and mobile thread hashlinks with late ancestors.')
 } finally {
   await browser?.close()
   if (app && app.exitCode === null && app.signalCode === null) {
