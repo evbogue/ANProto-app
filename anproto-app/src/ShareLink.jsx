@@ -10,7 +10,7 @@ import { ShareQr } from './ShareQr'
 const shareOrigin = document.querySelector('meta[name="public-share-origin"]')?.content ||
   import.meta.env.WIREDOVE_PREVIEW_SHARE_ORIGIN
 
-export function ShareLink({ id, kind = 'post', className, variant = 'ghost' }) {
+export function ShareLink({ id, kind = 'post', className, variant = 'ghost', showQr = true }) {
   const [dialog, setDialog] = useState(null)
   const [result, setResult] = useState(null)
   const [copyStatus, setCopyStatus] = useState('')
@@ -32,7 +32,7 @@ export function ShareLink({ id, kind = 'post', className, variant = 'ghost' }) {
     const timeout = setTimeout(() => {
       controller.abort()
       setResult(fullLink)
-    }, 10000)
+    }, 2500)
     reservePublicShare(id, { signal: controller.signal }).then(url => {
       if (!controller.signal.aborted) setResult(url ? { id, url } : {
         id, url: appLink, app: true, notice: 'Not on the public share server. This link opens the app.',
@@ -49,7 +49,7 @@ export function ShareLink({ id, kind = 'post', className, variant = 'ghost' }) {
   const resolved = result?.id === id ? result : null
   const selected = resolved || { url: fallback, app: !shareOrigin }
   const link = selected.url
-  const status = copyStatus || selected.notice || (shareOrigin && !resolved ? 'Preparing short link…' : '')
+  const status = copyStatus || selected.notice || ''
 
   async function copy() {
     try {
@@ -92,18 +92,23 @@ export function ShareLink({ id, kind = 'post', className, variant = 'ghost' }) {
           </Field>
         </DialogContent>
       </Dialog>
-      <Dialog open={dialog === 'qr'} onOpenChange={value => changeDialog('qr', value)}>
+      {showQr && <Dialog open={dialog === 'qr'} onOpenChange={value => changeDialog('qr', value)}>
         <DialogTrigger asChild>
           <Button variant={variant} size="icon-sm" className={className} aria-label={qrTitle} title={qrTitle}>
             <QrCode aria-hidden="true" />
           </Button>
         </DialogTrigger>
-        <DialogContent aria-describedby={undefined} className="max-h-[calc(100dvh-2rem)] max-w-[min(17rem,calc(100vw-2rem))] pt-11 sm:max-w-[17rem]">
-          <DialogTitle className="sr-only">{qrTitle}</DialogTitle>
+        <DialogContent aria-describedby={undefined} className="max-h-[calc(100dvh-2rem)] max-w-[min(17rem,calc(100vw-2rem))] sm:max-w-[17rem]">
+          <DialogHeader className="pr-8">
+            <DialogTitle>{qrTitle}</DialogTitle>
+          </DialogHeader>
           <ShareQr key={link} link={link} />
-          <div role="status" aria-atomic="true" className="sr-only">{status}</div>
+          <p className="text-center text-sm text-muted-foreground">Scan to open this {profile ? 'profile' : 'post'}</p>
+          <p className="break-all text-center text-xs text-muted-foreground">{link}</p>
+          <Button variant="outline" className="justify-self-center" onClick={copy}>Copy link</Button>
+          {linkStatus}
         </DialogContent>
-      </Dialog>
+      </Dialog>}
     </div>
   )
 }

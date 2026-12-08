@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { HelpPopover } from './HelpPopover'
 import { requestPreviewReset } from './reset-preview'
 
 export function Settings({ theme, setTheme, open, onOpenChange, hideTrigger }) {
@@ -32,7 +31,7 @@ export function Settings({ theme, setTheme, open, onOpenChange, hideTrigger }) {
         <Tooltip>
           <TooltipTrigger asChild>
             <DialogTrigger asChild>
-              <Button variant="ghost" size="icon" className="size-8 shrink-0 sm:size-10" aria-label="Settings">
+              <Button variant="ghost" size="icon" className="size-11 shrink-0" aria-label="Settings" title="Settings">
                 <SettingsIcon aria-hidden="true" />
               </Button>
             </DialogTrigger>
@@ -55,12 +54,10 @@ export function Settings({ theme, setTheme, open, onOpenChange, hideTrigger }) {
         </Field>
         <PostNotifications />
         <div className="space-y-3 border-t pt-4">
-          <div className="flex items-center gap-1">
-            <Button variant="outline" size="sm" disabled={confirming} onClick={() => setConfirming(true)}>Delete local data</Button>
-            <HelpPopover label="About deleting local data">
-              <p>Deleting local data clears your identity, drafts, pending posts, preferences, and cached posts and media from this browser. Published posts stay on the servers and peers that have them.</p>
-            </HelpPopover>
-          </div>
+          <p className="text-sm text-muted-foreground">
+            Deleting local data clears your identity, drafts, pending posts, preferences, and cached posts and media from this browser. Posts you already published stay published.
+          </p>
+          <Button variant="outline" size="sm" disabled={confirming} onClick={() => setConfirming(true)}>Delete local data</Button>
           {confirming && (
             <div className="space-y-2 rounded-md border p-3">
               <p id="local-data-warning">This permanently removes your local identity, drafts, and pending posts. Download an identity backup from your profile editor before continuing.</p>

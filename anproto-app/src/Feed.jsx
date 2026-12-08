@@ -3,7 +3,7 @@ import { useFollows } from './hooks/use-follows'
 import { ChoosePeople, FollowButton } from './Following'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowLeft, KeyRound, MessagesSquare, Trash2, X } from 'lucide-react'
+import { ArrowLeft, MessagesSquare, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -14,7 +14,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { usePostPages } from './hooks/use-post-pages'
 import { usePreference } from './hooks/use-preview-state'
-import { clearComposerDraft, createSiteFeedSync, hostedPreview as hosted, isFeedPost, pendingPost, publishPost, publishProfile, readComposerDraft, readFeed, readGitFeed, readLocalPost, readLocalProfile, readPendingPublication, retryPost, saveComposerDraft } from './social'
+import { clearComposerDraft, createSiteFeedSync, fetchSiteRecords, hostedPreview as hosted, isFeedPost, pendingPost, publishPost, publishProfile, readComposerDraft, readFeed, readGitFeed, readLocalPost, readLocalProfile, readPendingPublication, retryPost, saveComposerDraft } from './social'
 
 import { authorName, collectThread, indexMessages, replyParentId, socialHref, socialRoute } from './messages'
 import { DraftAttachmentsPreview, MediaAttachments, MediaPicker } from './MediaAttachments'
@@ -151,6 +151,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const peerPosts = useSyncExternalStore(subscribePeerPosts, peerPostsSnapshot)
   const recentReady = useSyncExternalStore(subscribePeerPosts, recentPeerFeedReady)
   const [lookup, setLookup] = useState(null)
+  const [lookupPosts, setLookupPosts] = useState([])
   const [online, setOnline] = useState(false)
 
   const firstPageAuthors = useRef(null)
@@ -172,21 +173,23 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     for (const post of peerPosts) {
       if (!byId.has(post.id) && isFeedPost(post.parsed)) byId.set(post.id, post)
     }
+    for (const post of lookupPosts) if (!byId.has(post.id)) byId.set(post.id, post)
     const archived = new Set(byId.keys())
     const local = [...sentPosts, ...sentReplies].filter(post => !archived.has(post.id))
     if (localPost && isFeedPost(localPost.parsed) && !archived.has(localPost.id) && !local.some(post => post.id === localPost.id)) local.push(localPost)
     // Keep newly staged cards ahead of remote arrivals and dedupe when synced.
     return indexMessages([...local.sort(newestFirst), ...[...byId.values()].sort(newestFirst)])
-  }, [feed.posts, gitPosts, localPost, peerPosts, sentPosts, sentReplies])
-  const authors = useMemo(() => new Set([...feed.authors, ...gitPosts.map(post => post.author), ...peerPosts.map(post => post.author)]), [feed.authors, gitPosts, peerPosts])
+  }, [feed.posts, gitPosts, localPost, peerPosts, lookupPosts, sentPosts, sentReplies])
+  const authors = useMemo(() => new Set([...feed.authors, ...gitPosts.map(post => post.author), ...peerPosts.map(post => post.author), ...lookupPosts.map(post => post.author)]), [feed.authors, gitPosts, peerPosts, lookupPosts])
   const profiles = useMemo(() => {
     const merged = new Map(feed.profiles)
     if (!feed.profiles) for (const post of feed.posts) mergeAuthorProfile(merged, post)
     for (const post of peerPosts) mergeAuthorProfile(merged, post)
+    for (const post of lookupPosts) mergeAuthorProfile(merged, post)
     if (localPost) mergeAuthorProfile(merged, localPost)
     if (identity && localProfile?.author === identity) mergeAuthorProfile(merged, localProfile)
     return merged
-  }, [feed.profiles, feed.posts, peerPosts, localPost, localProfile, identity])
+  }, [feed.profiles, feed.posts, peerPosts, lookupPosts, localPost, localProfile, identity])
   const ownProfile = profiles.get(identity)
   const ownPhoto = ownProfile?.image?.value
   const ownName = ownProfile?.name?.value
@@ -228,11 +231,30 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
       setLookup({ id: missingId, state: state === 'idle' && sent ? 'timeout' : state })
     })
     void requestHash(missingId).catch(() => setLookup({ id: missingId, state: 'error' }))
-    return stop
+    const controller = new AbortController()
+    fetchSiteRecords(missingId, controller.signal).then(posts => {
+      if (posts.length) setLookupPosts(previous =>
+        [...previous.filter(post => !posts.some(next => next.id === post.id)), ...posts])
+    }).catch(() => {})
+    return () => { stop(); controller.abort() }
   }, [missingId])
 
+  const [parentLookup, setParentLookup] = useState(null)
   useEffect(() => {
-    if (missingParent) void requestHash(missingParent).catch(() => {})
+    if (!missingParent) return
+    let sent = false
+    const stop = subscribePeerRequest(missingParent, ({ state }) => {
+      if (state === 'requested' || state === 'queued') sent = true
+      setParentLookup({ id: missingParent, state: state === 'idle' && sent ? 'timeout' : state })
+    })
+    void requestHash(missingParent).catch(() => setParentLookup({ id: missingParent, state: 'error' }))
+    const controller = new AbortController()
+    fetchSiteRecords(missingParent, controller.signal).then(posts => {
+      if (posts.length) setLookupPosts(previous =>
+        [...previous.filter(post => !posts.some(next => next.id === post.id)), ...posts])
+      else setParentLookup(current => current?.id === missingParent ? current : { id: missingParent, state: 'timeout' })
+    }).catch(() => {})
+    return () => { stop(); controller.abort() }
   }, [missingParent])
 
   function retryLookup() {
@@ -249,12 +271,26 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const { posts, edits, byId } = messages
   const localIds = useMemo(() => new Set([...sentPosts, ...sentReplies].map(post => post.id).concat(localPost?.id || [])), [sentPosts, sentReplies, localPost])
   const pageablePosts = usePageablePosts({
-    searching, posts, edits, blocked, needle, routeKind, recentReady, followingAuthors, localIds, authorBlocked, authorPosts,
+    searching, posts, edits, blocked, needle, routeKind, recentReady: recentReady || loaded, followingAuthors, localIds, authorBlocked, authorPosts,
   })
   const { posts: visiblePage, pendingCount, hasMore, sentinel, loadMore, showNewPosts } =
     usePostPages(pageablePosts, { view: pagedView, active, localIds })
   const showFeedError = Boolean(feedError && (feedError.connection ||
     (!pageablePosts.length && !target && !authorPosts.length)))
+  const requestedParents = useRef(new Set())
+  useEffect(() => {
+    for (const post of visiblePage) {
+      const parent = replyParentId(post)
+      if (parent && !messages.byId.has(parent) && !requestedParents.current.has(parent)) {
+        requestedParents.current.add(parent)
+        void requestHash(parent, { priority: 'low', depth: 0 }).catch(() => {})
+        fetchSiteRecords(parent).then(posts => {
+          if (posts.length) setLookupPosts(previous =>
+            [...previous.filter(post => !posts.some(next => next.id === post.id)), ...posts])
+        }).catch(() => {})
+      }
+    }
+  }, [visiblePage, messages.byId])
   const { virtualPage, visibleIds, repliesByParent } = useVirtualPage({
     target, threadRows, visiblePage, blocked, sentReplies, searching, byId,
   })
@@ -462,7 +498,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
         if (siteSync) await siteSync(controller.signal, showSiteSnapshot, tipAuthors.current, additionalTipSources())
         else if (siteApp) showSiteSnapshot(await readFeed(false, controller.signal, siteCheckpoint, false))
         setLoaded(true)
-        await startPeerSync()
+        await startPeerSync().catch(() => {})
         if (!controller.signal.aborted) {
           setLoaded(true)
           reconnectAttempts = 0
@@ -645,12 +681,12 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     const label = editing ? 'Edit message' : context?.recipient ? 'Public message to ' + profileName
       : context ? 'Replying to ' + authorName(context.post) : 'Message'
     const placeholder = editing ? 'Edit your message…' : context?.recipient ? label + '…'
-      : context ? 'Reply to ' + authorName(context.post) + '…' : 'Write a post…'
+      : context ? 'Reply to ' + authorName(context.post) + '…' : identity ? 'Write a post…' : 'Sign in to write a post…'
     return (
       <div className="space-y-3">
-        <MessageAuthorHeader name={ownName || name.trim() || identity?.slice(0, 12) || 'You'} image={ownPhoto}
+        <MessageAuthorHeader name={ownName || name.trim() || identity?.slice(0, 12) || 'Not signed in'} image={ownPhoto}
           href={identity && !popup ? socialHref(identity) : undefined} className="px-0">
-          <span>Now</span>
+          <span>{identity ? 'Now' : 'Sign in to post'}</span>
         </MessageAuthorHeader>
         {reviewing ? (
           <section className="space-y-3" aria-label={`Preview · ${label}`}>
@@ -686,15 +722,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           {!editing && <MediaAttachments key={context?.key || 'draft'} attachments={attachments} onChange={setAttachments} input={mediaInput} disabled={attachmentsDisabled} />}
           <div className="flex flex-wrap items-center gap-2">
             {!editing && <MediaPicker input={mediaInput} disabled={attachmentsDisabled} />}
-            {!identity && onChooseKey
-              ? <ComposerAction label="Choose a public key" icon={KeyRound} variant="default" onClick={() => {
-                  if (popup) {
-                    composeTrigger.current = null
-                    setComposerOpen(false)
-                  }
-                  onChooseKey()
-                }} />
-              : <Button type="submit" disabled={publicationDisabled}>Preview</Button>}
+            {!identity && onChooseKey && <Button type="button" variant="outline" className="min-h-10"
+              onClick={() => { if (popup) { composeTrigger.current = null; setComposerOpen(false) } onChooseKey() }}>
+              Sign in</Button>}
+            <Button type="submit" className="min-h-10" disabled={publicationDisabled}>Preview</Button>
             {context && <ComposerAction label="Close" icon={X} disabled={Boolean(busy)} onClick={cancelComposition} />}
             {context?.revision && <ComposerAction label="Discard draft" icon={Trash2}
               disabled={Boolean(busy)} onClick={() => discardComposition(context)} />}
@@ -728,16 +759,18 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     )
   }
 
-  const loading = (!loaded && !recentReady) || (!route && !recentReady)
+  const loading = !loaded && !recentReady
   return (
     <div className="space-y-5">
-      {!route && identity && <div className="flex flex-wrap items-center gap-2">
+      {!route && <div className="flex flex-wrap items-center gap-2">
         <div role="group" aria-label="Social feed" className="flex gap-1">
-          {['Everyone', 'Following'].map(label => <Button key={label} size="sm" aria-pressed={view === label}
-            variant={view === label ? 'secondary' : 'ghost'} onClick={() => setView(label)}>{label}</Button>)}
+          {['Everyone', 'Following'].map(label => <Button key={label} size="sm" className="min-h-10 px-3"
+            aria-pressed={view === label}
+            variant={view === label ? 'secondary' : 'ghost'}
+            onClick={() => setView(label)}>{label}</Button>)}
         </div>
-        <ChoosePeople {...{ authors, profiles, messages, identity, moderation, follows, choose }}
-          onOpen={() => setView('Following')} />
+        {identity && !(following && !follows.size) && <ChoosePeople {...{ authors, profiles, messages, identity, moderation, follows, choose }}
+          onOpen={() => setView('Following')} />}
       </div>}
       {!route && pendingCount > 0 && (
         <div className="sticky top-12 z-10 flex justify-center py-2">
@@ -746,7 +779,6 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           </Button>
         </div>
       )}
-      {!readOnly && !route && !composerOpen && renderInlineComposer()}
       {!readOnly && !inlineStatus && !composerOpen && renderDeliveryStatus()}
       {!readOnly && (
         <Dialog open={composerOpen} onOpenChange={open => { if (!busy) setComposerOpen(open) }}>
@@ -786,9 +818,14 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
             )}
             messageDisabled={Boolean(busy) || pending !== false}
             onUnblock={() => toggleModeration('blocked', route.id)} />
-        : <h2 className={route ? 'font-semibold' : 'sr-only'}>{searching ? 'Search results' : route?.kind === 'message' ? 'Thread' : route ? 'Lookup' : 'Feed'}</h2>}
+        : searching ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="min-w-0 break-words font-semibold">Results for “{route.query}”</h2>
+            <Button asChild variant="ghost" size="sm"><a href="#">Clear</a></Button>
+          </div>
+        ) : <h2 className={route ? 'font-semibold' : 'sr-only'}>{route?.kind === 'message' ? 'Thread' : route ? 'Lookup' : 'Feed'}</h2>}
       {!readOnly && profileMessage && renderInlineComposer(composition)}
-      {loading && <p role="status" className="text-muted-foreground">Loading feed…</p>}
+      {loading && <p role="status" className="text-muted-foreground">Loading posts… each one is checked in your browser before it appears.</p>}
       {showFeedError && (
         <Alert variant="destructive">
           <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
@@ -814,7 +851,9 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           {boundaryId && <li className="scroll-mt-14">
             <Button asChild variant="ghost" size="sm" className="text-muted-foreground">
               <a href={socialHref(boundaryId)}>{boundary && blocked(boundary.author) ? 'Parent author blocked'
-                : boundary || moderation.hidden?.includes(boundaryId) ? 'Parent message concealed' : 'Parent message unavailable'}</a>
+                : boundary || moderation.hidden?.includes(boundaryId) ? 'Parent message concealed'
+                : parentLookup?.id !== boundaryId || ['queued', 'requested'].includes(parentLookup.state)
+                  ? 'Loading parent message…' : 'Parent message unavailable'}</a>
             </Button>
           </li>}
           {threadRows.map(({ post, depth }) => {
@@ -830,7 +869,16 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           })}
         </ol>
       )}
-      {(!route || searching || (route.kind === 'author' && !blocked(route.id))) &&
+      {!route && view === 'Following' && !identity ? (
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon"><MessagesSquare /></EmptyMedia>
+            <EmptyTitle>Sign in to see who you follow</EmptyTitle>
+            <EmptyDescription>Your follows are saved to your account. Reading stays open to everyone.</EmptyDescription>
+          </EmptyHeader>
+          {onChooseKey && <Button onClick={onChooseKey}>Sign in</Button>}
+        </Empty>
+      ) : (!route || searching || (route.kind === 'author' && !blocked(route.id))) &&
         <VirtualPosts posts={virtualPage} renderPost={renderPost} />}
       {hasMore && (
         <div ref={sentinel} className="flex justify-center">
@@ -857,14 +905,18 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           {!online && <Button variant="link" asChild><a href="#peers">Open Peers</a></Button>}
         </Empty>
       )}
-      {!missingId && !loading && !showFeedError && (searching ? !pageablePosts.length : route ? (route.kind === 'message' ? !target : !blocked(route.id) && !authorPosts.length) : !pageablePosts.length) && (
+      {!missingId && loaded && !loading && !showFeedError && (searching ? !pageablePosts.length : route ? (route.kind === 'message' ? !target : !blocked(route.id) && !authorPosts.length) : !pageablePosts.length) && (
         <Empty className="border">
           <EmptyHeader>
             <EmptyMedia variant="icon"><MessagesSquare /></EmptyMedia>
             <EmptyTitle>{searching ? 'No matching posts' : route?.kind === 'author' ? 'No posts by this author yet' : route ? 'Nothing found' : following ? (follows.size ? 'No recent posts from you or people you follow' : 'No recent posts from you') : 'No recent posts'}</EmptyTitle>
-            {!route && <EmptyDescription>The home feed shows posts from the last {homeFeedDays} days.</EmptyDescription>}
+            {searching && <EmptyDescription>Try a different word, or clear the search to see the feed again.</EmptyDescription>}
+            {!route && <EmptyDescription>{following && !follows.size ? 'Choose people to fill this feed.' : `The home feed shows posts from the last ${homeFeedDays} days.`}</EmptyDescription>}
             {route && !searching && route.kind !== 'author' && <EmptyDescription>This ID was not found in the current feed source.</EmptyDescription>}
           </EmptyHeader>
+          {following && !follows.size && identity &&
+            <ChoosePeople {...{ authors, profiles, messages, identity, moderation, follows, choose }}
+              onOpen={() => setView('Following')} />}
         </Empty>
       )}
     </div>

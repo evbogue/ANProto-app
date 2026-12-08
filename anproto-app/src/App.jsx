@@ -2,12 +2,11 @@ import { gitHref } from './git-route.js'
 import { AnprotoMark } from './AnprotoMark'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowLeft, FolderGit2, Menu, MessagesSquare, PanelLeft, Radio, Search, Settings as SettingsIcon, SquarePen, X } from 'lucide-react'
+import { ArrowLeft, FolderGit2, Menu, MessagesSquare, Radio, Search, Settings as SettingsIcon, SquarePen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
-import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider } from '@/components/ui/sidebar'
-import { useSidebar } from '@/hooks/use-sidebar'
+import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -24,47 +23,6 @@ const sourceRepo = import.meta.env.ANPROTO_GIT_REPO
 const sourceHref = sourceRepo && gitHref({ repo: sourceRepo, kind: 'tree', path: 'anproto-app' })
 
 const Peers = lazy(() => import('./Peers'))
-
-function WorkspaceSidebar({ repository, profile }) {
-  const { setOpenMobile } = useSidebar()
-  const closeDrawer = () => setOpenMobile(false)
-  return (
-    <Sidebar side="left" className="top-12 h-[calc(100svh-3rem)]">
-      <SidebarHeader className="flex-row items-center justify-between">
-        <h2 className="px-2 py-1 text-sm font-semibold">Workspace</h2>
-        <Button variant="ghost" size="icon" className="md:hidden" aria-label="Close Workspace navigation" onClick={closeDrawer}><X /></Button>
-      </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarMenu>
-            <SidebarMenuItem><SidebarMenuButton asChild isActive={!repository}><a href="#" onClick={closeDrawer}><MessagesSquare /> Feed</a></SidebarMenuButton></SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarGroup>
-      </SidebarContent>
-      <SidebarFooter className="border-t">
-        <SidebarMenu>
-          <SidebarMenuItem><Profile {...profile} onNavigate={closeDrawer} /></SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
-    </Sidebar>
-  )
-}
-
-function WorkspaceToggle() {
-  const { isMobile, open, openMobile, toggleSidebar } = useSidebar()
-  const expanded = isMobile ? openMobile : open
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button variant={expanded ? 'secondary' : 'ghost'} size="icon" className="size-8 shrink-0 sm:size-10"
-          aria-label="Workspaces" aria-expanded={expanded} onClick={toggleSidebar}>
-          <PanelLeft aria-hidden="true" />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{expanded ? 'Close Workspaces' : 'Open Workspaces'}</TooltipContent>
-    </Tooltip>
-  )
-}
 
 export default function App() {
   const [hash, goBack] = useHash()
@@ -116,6 +74,17 @@ export default function App() {
   const joining = interaction === 'reply' || interaction === 'follow'
   const [choosingKey, setChoosingKey] = useState(joining)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [fabHidden, setFabHidden] = useState(false)
+  useEffect(() => {
+    let last = window.scrollY
+    const onScroll = () => {
+      const y = window.scrollY
+      setFabHidden(y > 240 && y > last + 4)
+      if (Math.abs(y - last) > 4) last = y
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [profileSetup, setProfileSetup] = useState(null)
   useEffect(() => {
@@ -173,17 +142,16 @@ export default function App() {
   return (
     <TooltipProvider>
       <SidebarProvider defaultOpen={false} className="flex-col">
-        <header className="sticky top-0 z-20 flex h-12 items-center justify-between gap-1 border-b bg-sidebar px-2 sm:gap-2 sm:px-6">
+        <header className={"sticky top-0 z-20 flex h-12 items-center justify-between gap-1 border-b bg-sidebar px-2 sm:gap-2 " + (repository ? "sm:px-6" : "sm:px-[max(1.5rem,calc((100vw-42rem)/2+1.5rem))]")}>
           <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
-            <Button asChild variant="ghost" size="icon" className="size-8 sm:size-10">
+            <Button asChild variant="ghost" size="icon" className="size-11">
               <a href={siteApp ? "/" : "#"} aria-label="Home" title="Home"><AnprotoMark /></a>
             </Button>
             {(socialTarget(hash) || peers) && (
-              <Button variant="ghost" size="icon" className="size-8 sm:size-10" onClick={goBack} aria-label="Back" title="Back">
+              <Button variant="ghost" size="icon" className="size-11" onClick={goBack} aria-label="Back" title="Back">
                 <ArrowLeft aria-hidden="true" />
               </Button>
             )}
-            <WorkspaceToggle />
           </div>
           <div className="flex min-w-0 items-center gap-1 sm:gap-2">
             <div className="hidden min-w-0 items-center gap-1 sm:flex sm:gap-2">
@@ -199,14 +167,11 @@ export default function App() {
                     if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
                   }} />
               </label>
-              <Button asChild variant="ghost" size="icon" className="size-8 sm:size-10">
-                <a href="#peers" aria-label="Peers" aria-current={peers ? 'page' : undefined} title="Peers"><Radio aria-hidden="true" /></a>
-              </Button>
               {sourceHref && (
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button asChild variant="ghost" size="icon" className="size-8 shrink-0 sm:size-10">
-                      <a href={sourceHref} aria-label="Wiredove source code" aria-current={hash === sourceHref.slice(1) ? 'page' : undefined}>
+                    <Button asChild variant="ghost" size="icon" className="size-11 shrink-0">
+                      <a href={sourceHref} title="Source code" aria-label="Wiredove source code" aria-current={hash === sourceHref.slice(1) ? 'page' : undefined}>
                         <FolderGit2 aria-hidden="true" />
                       </a>
                     </Button>
@@ -219,11 +184,11 @@ export default function App() {
             <div className="sm:hidden">
               <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
                 <SheetTrigger asChild>
-                  <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label="Menu">
+                  <Button variant="ghost" size="icon" className="size-11 shrink-0" aria-label="Menu" title="Menu">
                     <Menu aria-hidden="true" />
                   </Button>
                 </SheetTrigger>
-                <SheetContent side="right" className="gap-3 p-4">
+                <SheetContent side="right" className="h-auto max-h-[85dvh] gap-3 overflow-y-auto rounded-bl-xl p-4">
                   <SheetHeader className="p-0">
                     <SheetTitle>Menu</SheetTitle>
                   </SheetHeader>
@@ -239,9 +204,14 @@ export default function App() {
                         if (event.key === 'Enter' || event.key === 'Escape') { event.currentTarget.blur(); setDrawerOpen(false) }
                       }} />
                   </label>
+                  {searchQuery(hash) && <Button variant="outline" onClick={() => setDrawerOpen(false)}>
+                    See results for “{searchQuery(hash)}”</Button>}
                   <div className="flex flex-col gap-1">
                     <Button asChild variant="ghost" className="justify-start" onClick={() => setDrawerOpen(false)}>
-                      <a href="#peers"><Radio aria-hidden="true" /> Peers</a>
+                      <a href="#"><MessagesSquare aria-hidden="true" /> Feed</a>
+                    </Button>
+                    <Button asChild variant="ghost" className="justify-start" onClick={() => setDrawerOpen(false)}>
+                      <a href="#peers"><Radio aria-hidden="true" /> Connections</a>
                     </Button>
                     {sourceHref && (
                       <Button asChild variant="ghost" className="justify-start" onClick={() => setDrawerOpen(false)}>
@@ -252,10 +222,15 @@ export default function App() {
                       <SettingsIcon aria-hidden="true" /> Settings
                     </Button>
                   </div>
+                  <p className="border-t pt-3 text-sm text-muted-foreground">
+                    ANProto is a decentralized social protocol. Posts are signed by their authors and checked in your browser.
+                  </p>
                 </SheetContent>
               </Sheet>
             </div>
             <Settings theme={theme} setTheme={setTheme} open={settingsOpen} onOpenChange={setSettingsOpen} hideTrigger />
+            {identity === undefined && !identityError &&
+              <span aria-hidden="true" className="h-11 w-32 shrink-0 sm:w-44" />}
             {!identity && (identity !== undefined || identityError) &&
               <ChoosePublicKey open={choosingKey} setOpen={setChoosingKey} unavailable={identityError && identity === undefined}
                 onReady={setIdentity} onChoose={finishKeySetup} onRestore={joining ? finishInteractionSetup : openIdentityProfile} />}
@@ -263,9 +238,8 @@ export default function App() {
           </div>
         </header>
         <div className="flex min-h-[calc(100svh-3rem)] w-full">
-          <WorkspaceSidebar repository={repository} profile={profile} />
           <SidebarInset className="min-w-0">
-            <section aria-label="Social feed" hidden={repository || peers} className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">
+            <section aria-label="Social feed" hidden={repository || peers} className="mx-auto w-full min-w-0 max-w-2xl p-4 pb-24 sm:p-6 sm:pb-24">
               <Feed key={String(readOnly)} siteApp={siteApp} readOnly={readOnly} waitingForIdentity={remotePreviewFeed && identity === undefined && !identityError}
                 active={!repository && !peers} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile}
                 draft={draft} setDraft={setDraft} composer={composer} profileSetup={profileSetup}
@@ -273,8 +247,8 @@ export default function App() {
                 onChooseKey={identity === undefined && !identityError ? undefined : () => setChoosingKey(true)} />
             </section>
             {peers && (
-              <section className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">
-                <Suspense fallback={<p role="status">Loading peers…</p>}><Peers /></Suspense>
+              <section className="mx-auto w-full min-w-0 max-w-2xl p-4 pb-24 sm:p-6 sm:pb-24">
+                <Suspense fallback={<p role="status">Loading connections…</p>}><Peers /></Suspense>
               </section>
             )}
             {repository && (
@@ -285,12 +259,13 @@ export default function App() {
             )}
           </SidebarInset>
         </div>
-        {!readOnly && (
+        {!readOnly && !peers && !repository && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button size="icon" aria-label="New post" aria-haspopup="dialog"
-                className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 size-12 rounded-full shadow-md sm:right-6 sm:bottom-6"
-                onClick={event => openComposer(event.currentTarget)}><SquarePen aria-hidden="true" /></Button>
+              <Button aria-label="New post" aria-haspopup="dialog"
+                className={"fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 h-12 rounded-full px-4 shadow-md transition-transform sm:bottom-6 " + (fabHidden && !composerOpen ? "translate-y-24 " : "") +
+                  (repository ? "sm:right-6" : "sm:right-[max(1.5rem,calc((100vw-42rem)/2+1.5rem))]")}
+                onClick={event => openComposer(event.currentTarget)}><SquarePen aria-hidden="true" /> New post</Button>
             </TooltipTrigger>
             <TooltipContent side="left">New post</TooltipContent>
           </Tooltip>

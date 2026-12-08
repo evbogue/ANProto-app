@@ -4,7 +4,7 @@ import { shortPublicKey, socialHref } from './messages'
 
 export function Profile({ name, identity, onNavigate, publicProfile }) {
   if (!identity) return null
-  const profileName = publicProfile?.name || name.trim() || 'Profile'
+  const profileName = publicProfile?.name || name.trim() || identity.slice(0, 12)
 
   return (
     <Button asChild variant="ghost" className="h-9 min-w-0 gap-1 px-1 sm:gap-2 sm:px-2">
