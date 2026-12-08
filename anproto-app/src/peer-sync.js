@@ -31,14 +31,16 @@ let publishQueued = false
 let initializing = true
 let snapshot = []
 let getRecordSources = () => []
+let getProfileHistorySources = () => []
 let localRelayConfigured = false
 let localRelayEnabled = () => false
 const workingSources = new Map()
 
-export function setRecordSources(getSources, { localConfigured, localEnabled }) {
+export function setRecordSources(getSources, { localConfigured, localEnabled, profileHistorySources }) {
   getRecordSources = getSources
   localRelayConfigured = localConfigured
   localRelayEnabled = localEnabled
+  getProfileHistorySources = profileHistorySources ?? (() => [])
 }
 
 async function retrieveLocalRecord(id, signal) {
@@ -147,18 +149,96 @@ export function primePeerFeed(relay) {
   return Promise.resolve(() => clearInterval(timer))
 }
 
-export function olderPeerPostsAvailable(author) {
-  return [...posts.values()].some(post => (!author || post.author === author)
-    && isMessageHash(post.parsed.previous) && !posts.has(post.parsed.previous))
+export function olderPeerPostIds(author) {
+  const missing = new Set()
+  for (const post of posts.values()) {
+    if (post.author === author && isMessageHash(post.parsed.previous)
+        && !posts.has(post.parsed.previous)) missing.add(post.parsed.previous)
+    if (missing.size === 6) break
+  }
+  return [...missing]
 }
 
-export function requestOlderPeerPosts(author) {
-  const missing = new Map()
-  for (const post of posts.values()) {
-    if ((!author || post.author === author) && isMessageHash(post.parsed.previous)
-        && !posts.has(post.parsed.previous)) missing.set(post.parsed.previous, post.author)
+const profileHistory = new Map()
+const maxProfileHistoryBytes = 4 * 1024 * 1024
+
+async function readProfileHistory(author, signal) {
+  const sources = [...new Set([...getProfileHistorySources(),
+    ...getRecordSources().map(source => new URL(source.recordsURL).origin)])].slice(0, 3)
+  const records = new Map()
+  for (const origin of sources) {
+    if (signal.aborted) break
+    const key = origin + '/' + author
+    let verified = profileHistory.get(key)
+    if (!verified || Date.now() - verified.time > 60000) {
+      try {
+        const url = new URL('/' + encodeURIComponent(author), origin)
+        const response = await fetch(url, {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(3500)]), redirect: 'error',
+        })
+        if (!response.ok || !response.body) continue
+        const reader = response.body.getReader()
+        const decoder = new TextDecoder()
+        let size = 0
+        let text = ''
+        try {
+          while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+            size += value.byteLength
+            if (size > maxProfileHistoryBytes) throw new Error('Profile history exceeds batch limit')
+            text += decoder.decode(value, { stream: true })
+          }
+        } finally { await reader.cancel().catch(() => {}) }
+        const rows = JSON.parse(text + decoder.decode())
+        if (!Array.isArray(rows) || rows.length > 256) continue
+        const posts = new Map()
+        for (const row of rows) {
+          if (signal.aborted) break
+          const signature = row?.sig ?? row?.signature
+          if (typeof signature !== 'string' || signature.slice(0, 44) !== author) continue
+          const post = await protocol.verify(signature, row?.text ?? row?.content, { maxBytes: maxRecordBytes }).catch(() => null)
+          if (post?.author === author) posts.set(post.id, post)
+        }
+        if (!posts.size || signal.aborted) continue
+        verified = { time: Date.now(), posts }
+        if (profileHistory.size >= 8 && !profileHistory.has(key)) profileHistory.delete(profileHistory.keys().next().value)
+        profileHistory.set(key, verified)
+      } catch { continue }
+    }
+    for (const [id, post] of verified.posts) records.set(id, post)
   }
-  for (const [id, owner] of missing) void requestHash(id, { priority: 'normal', retry: true, author: owner, exact: true }).catch(() => {})
+  return records
+}
+
+export async function loadOlderProfileBatch(author, frontier, signal) {
+  const pending = [...frontier]
+  const seen = new Set()
+  // An older relay may serve author history but not the exact-record HTTP API.
+  // Verify the author index once, then traverse only the requested ancestry.
+  const history = await readProfileHistory(author, signal)
+  const ready = []
+  let loaded = 0
+  let reads = 0
+  // Profile records and edits can be links in the chain, but don't count as cards.
+  while (pending.length && loaded < 15 && reads < 30 && !signal.aborted) {
+    const id = pending.shift()
+    if (!isMessageHash(id) || seen.has(id)) continue
+    seen.add(id)
+    const cached = posts.get(id)
+    const buffered = history.get(id)
+    if (!cached) reads++
+    const record = cached ?? buffered ?? await loadVerifiedRecord(id, { signal, author, priority: 'normal', retry: true })
+    if (signal.aborted || record?.author !== author) continue
+    const previous = record.parsed.previous
+    if (isMessageHash(previous) && !seen.has(previous)) pending.unshift(previous)
+    if (!cached && buffered) ready.push(record)
+    if (!cached && isFeedPost(record.parsed) && !record.parsed.edit) loaded++
+  }
+  // A bulk relay result enters the UI as one batch, not one render per packet.
+  if (!signal.aborted) await Promise.all(ready.map(post =>
+    accept(null, post.signature, post, { verified: post, source: 'http' })))
+  return signal.aborted ? 0 : loaded
 }
 
 export async function acceptPeerBlob(blob) {

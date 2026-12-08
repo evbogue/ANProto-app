@@ -13,6 +13,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { usePostPages } from './hooks/use-post-pages'
+import { useOlderProfilePosts } from './hooks/use-older-profile-posts'
 import { usePreference } from './hooks/use-preview-state'
 import { clearComposerDraft, createSiteFeedSync, hostedPreview as hosted, isFeedPost, pendingPost, publishPost, publishProfile, readComposerDraft, readFeed, readGitFeed, readLocalPost, readLocalProfile, readPendingPublication, retryPost, saveComposerDraft } from './social'
 
@@ -33,7 +34,7 @@ import { isProfileUpdate } from '../../shared/client/ui/profile-update.js'
 import { isMessageHash } from '../../shared/client/protocol.js'
 import { mergeAuthorProfile } from '../../shared/client/author-profiles.js'
 import { getQueueStatusSnapshot, subscribeQueueStatus } from '../../shared/network_queue.js'
-import { announcePeerPost, loadVerifiedRecord, peerPostsSnapshot, recentPeerFeedReady, olderPeerPostsAvailable, requestOlderPeerPosts, requestHash, saveFirstPage, startPeerSync, subscribePeerPosts, subscribePeerRequest } from './peer-sync'
+import { announcePeerPost, loadOlderProfileBatch, loadVerifiedRecord, peerPostsSnapshot, recentPeerFeedReady, olderPeerPostIds, requestHash, saveFirstPage, startPeerSync, subscribePeerPosts, subscribePeerRequest } from './peer-sync'
 
 const feedPollInterval = 10000
 const feedReconnectDelays = [500, 1500]
@@ -265,6 +266,9 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   })
   const { posts: visiblePage, pendingCount, hasMore, sentinel, loadMore, showNewPosts } =
     usePostPages(pageablePosts, { view: pagedView, active, localIds })
+  const olderAuthor = active && routeKind === 'author' && !authorBlocked ? route.id : null
+  const olderFrontier = olderAuthor && !hasMore ? olderPeerPostIds(olderAuthor).join(',') : ''
+  const olderSentinel = useOlderProfilePosts(olderAuthor, olderFrontier, { online, loadBatch: loadOlderProfileBatch })
   const showFeedError = Boolean(feedError && (feedError.connection ||
     (!pageablePosts.length && !target && !authorPosts.length)))
   const { virtualPage, visibleIds, repliesByParent } = useVirtualPage({
@@ -871,21 +875,18 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
       )}
       {(!route || searching || (route.kind === 'author' && !blocked(route.id))) &&
         <VirtualPosts posts={virtualPage} renderPost={renderPost} onVisible={bootstrapping ? bootstrap.onVisible : undefined} />}
-      {hasMore && (
-        <div ref={sentinel} className="flex justify-center">
-          <Button variant="outline" onClick={loadMore}>Load more posts</Button>
-        </div>
+      {hasMore && (routeKind === 'author'
+        ? <div ref={sentinel} className="min-h-px" aria-hidden="true" />
+        : <div ref={sentinel} className="flex justify-center">
+            <Button variant="outline" onClick={loadMore}>Load more posts</Button>
+          </div>
       )}
       {bootstrapping && !hasMore && bootstrap.more && (
         <div ref={bootstrap.sentinel} className="min-h-px">
           {bootstrap.failure && <Button variant="outline" onClick={bootstrap.retryLoad}>Retry loading posts</Button>}
         </div>
       )}
-      {!hasMore && route?.kind === 'author' && olderPeerPostsAvailable(route.id) && (
-        <div className="flex justify-center">
-          <Button variant="outline" onClick={() => requestOlderPeerPosts(route.id)}>Load older posts</Button>
-        </div>
-      )}
+      {olderFrontier && <div ref={olderSentinel} className="min-h-px" aria-hidden="true" />}
       {missingId && (
         <Empty className="border">
           <EmptyHeader>

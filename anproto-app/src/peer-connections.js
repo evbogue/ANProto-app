@@ -36,7 +36,13 @@ export function additionalTipSources() {
 }
 
 export const useLocalRelayFirst = () => Boolean(localRelay && defaultEnabled(relayPreference))
-setRecordSources(additionalTipSources, { localConfigured: Boolean(localRelay), localEnabled: useLocalRelayFirst })
+setRecordSources(additionalTipSources, {
+  localConfigured: Boolean(localRelay),
+  localEnabled: useLocalRelayFirst,
+  // Hosted apps usually configure only a primary public relay.
+  profileHistorySources: () => !localRelay && configuredURL('apds-relay') && defaultEnabled(relayPreference)
+    ? [new URL(defaultRelay.replace(/^ws/, 'http')).origin] : [],
+})
 
 function defaultEnabled(key) {
   try { return localStorage.getItem(key) !== 'false' }

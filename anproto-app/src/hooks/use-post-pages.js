@@ -53,13 +53,13 @@ export function usePostPages(posts, { view, active, localIds }) {
     const observe = () => {
       if (sentinel.current) observer.observe(sentinel.current)
     }
-    if (window.scrollY > 10) observe()
+    if (view?.startsWith('author:') || window.scrollY > 10) observe()
     else window.addEventListener('scroll', observe, { passive: true, once: true })
     return () => {
       window.removeEventListener('scroll', observe)
       observer.disconnect()
     }
-  }, [active, hasMore, loadMore])
+  }, [active, hasMore, loadMore, view])
 
   function showNewPosts() {
     setLimits(previous => new Map(previous).set(view, (previous.get(view) ?? initialLimit(view)) + pendingCount))
