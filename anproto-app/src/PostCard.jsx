@@ -2,12 +2,12 @@ import { human } from '../../shared/client/ui/format.js'
 import { useEffect, useState } from 'react'
 import { readWorkspaceGit } from '../../shared/client/runtime/workspace-git.js'
 import { gitHref } from './git-route.js'
-import { ChevronDown, ChevronRight, Ellipsis, FolderGit2, GitBranch, GitCommitHorizontal, MessageSquare, ShieldCheck } from 'lucide-react'
+import { ChevronDown, ChevronRight, Ellipsis, FolderGit2, GitBranch, GitCommitHorizontal, MessageSquare } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { authorName, socialHref } from './messages'
+import { socialHref } from './messages'
 import { gitCardLinks, gitCardType } from './git-records'
 import { MessageAuthorHeader } from './MessageAuthorHeader'
 import { PostBody } from './PostBody'
@@ -17,12 +17,17 @@ const actionClass = 'min-h-10 max-sm:px-2 text-muted-foreground hover:bg-accent 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 export function PostCard({ post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly }) {
-  const [dialog, setDialog] = useState(null)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const latest = versions[0] || post
   const git = gitCardType(post.parsed)
   const gitLinks = gitCardLinks(git ? post : latest)
   const parsedName = post.parsed.name?.trim()
-  const author = profile?.name?.value || (parsedName && parsedName !== post.author.slice(0, 12) ? parsedName : null) || (git || gitLinks ? 'Git publisher' : authorName(post))
+  // A git record's name is the repository, not its author; never fall back to a raw key.
+  const author = profile?.name?.value
+    || (!git && parsedName && parsedName !== post.author.slice(0, 12) ? parsedName : null)
+    || (git || gitLinks ? 'Git publisher' : 'Unknown author')
+  const recipientName = recipientContext?.name === recipientContext?.id?.slice(0, 12)
+    ? 'Unknown author' : recipientContext?.name
   const concealed = blocked || muted || hidden
   return (
     <Card size="sm" className={selected ? "min-w-0 gap-2 ring-2 ring-primary/50" : "min-w-0 gap-2"}>
@@ -36,19 +41,15 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
         </span>
         {!concealed && recipientContext && (
           <a className="min-w-0 truncate underline-offset-2 hover:underline focus-visible:underline"
-            href={socialHref(recipientContext.id)}>To {recipientContext.name}</a>
+            href={socialHref(recipientContext.id)}>To {recipientName}</a>
         )}
       </MessageAuthorHeader>
       <CardContent>
         {!concealed && replyContext && (
           <a className="mb-2 block min-w-0 rounded-r-md border-l-2 border-muted-foreground/40 bg-muted/50 px-2 py-1 text-xs text-muted-foreground underline-offset-2 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
             href={socialHref(replyContext.id)}>
-            <span className="flex flex-wrap items-baseline gap-x-2">
-              <span className="min-w-0 truncate font-medium">
-                {replyContext.author ? 'Replying to ' + replyContext.author : 'Replying to a message'}
-              </span>
-              {replyContext.parentEdited && <span className="shrink-0">Parent edited</span>}
-              {replyContext.parentChanged && <span>Changed since this reply</span>}
+            <span className="block min-w-0 truncate font-medium">
+              {replyContext.author ? 'Replying to ' + replyContext.author : 'Replying to a message'}
             </span>
             {replyContext.excerpt && <span className="block truncate">{replyContext.excerpt}</span>}
           </a>
@@ -79,39 +80,28 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
           <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className={actionClass + ' ml-auto'} aria-label="More message actions"><Ellipsis /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {own && !git && !concealed && !readOnly && <DropdownMenuItem disabled={composeDisabled} onSelect={() => onCompose('edit', post, latest.parsed.body)}>Edit</DropdownMenuItem>}
-            {!concealed && versions.length > 0 && <DropdownMenuItem onSelect={() => setDialog('history')}>Edit history</DropdownMenuItem>}
-            {!concealed && (
-              <DropdownMenuItem onSelect={() => setDialog('raw')}>
-                <ShieldCheck aria-hidden="true" />
-                Raw
-              </DropdownMenuItem>
-            )}
-            {!concealed && <DropdownMenuSeparator />}
+            {!concealed && versions.length > 0 && <DropdownMenuItem onSelect={() => setHistoryOpen(true)}>Edit history</DropdownMenuItem>}
+            {!concealed && ((own && !git && !readOnly) || versions.length > 0) && <DropdownMenuSeparator />}
             {!blocked && !muted && <DropdownMenuItem onSelect={() => onModerate('hidden', post.id)}>{hidden ? 'Unhide message' : 'Hide message'}</DropdownMenuItem>}
             {!own && !blocked && <DropdownMenuItem onSelect={() => onModerate('muted', post.author)}>{muted ? 'Unmute author' : 'Mute author'}</DropdownMenuItem>}
             {!own && <DropdownMenuItem onSelect={() => onModerate('blocked', post.author)}>{blocked ? 'Unblock author' : 'Block author'}</DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>
       </CardFooter>
-      <Dialog open={dialog !== null} onOpenChange={open => { if (!open) setDialog(null) }}>
-        <DialogContent className="min-w-0" {...(dialog === 'raw' && { 'aria-describedby': undefined })}>
+      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+        <DialogContent className="min-w-0">
           <DialogHeader>
-            <DialogTitle>{dialog === 'raw' ? 'Raw' : 'Edit history'}</DialogTitle>
-            {dialog === 'history' && <DialogDescription>Signed versions from the original author.</DialogDescription>}
+            <DialogTitle>Edit history</DialogTitle>
+            <DialogDescription>Signed versions from the original author.</DialogDescription>
           </DialogHeader>
-          {dialog === 'history' && (
-            <ol className="max-h-[60vh] space-y-4 overflow-auto">
-              {[...versions, post].map(version => (
-                <li key={version.id} className="border-b pb-3">
-                  <p className="text-sm text-muted-foreground"><time dateTime={new Date(version.timestamp).toISOString()} title={dateFormat.format(version.timestamp)}>{human(version.timestamp)}</time>{version === post && ' · Original'}</p>
-                  <PostBody body={version.parsed.body} />
-                </li>
-              ))}
-            </ol>
-          )}
-          {dialog === 'raw' && (
-            <pre className="max-h-[60vh] overflow-auto rounded-md bg-muted p-3 text-xs">{latest.signature}{'\n\n'}{latest.content}</pre>
-          )}
+          <ol className="max-h-[60vh] space-y-4 overflow-auto">
+            {[...versions, post].map(version => (
+              <li key={version.id} className="border-b pb-3">
+                <p className="text-sm text-muted-foreground"><time dateTime={new Date(version.timestamp).toISOString()} title={dateFormat.format(version.timestamp)}>{human(version.timestamp)}</time>{version === post && ' · Original'}</p>
+                <PostBody body={version.parsed.body} />
+              </li>
+            ))}
+          </ol>
         </DialogContent>
       </Dialog>
     </Card>
@@ -119,7 +109,7 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
 }
 
 function GitCardBody({ post, links, repoName }) {
-  const { id, repo, repository, commit, ref, subject, comparison } = links
+  const { repo, repository, commit, ref, subject, comparison } = links
   const { gitSummary: summary, parsed: { description } } = post
   const [details, setDetails] = useState(null)
   const signedSubject = summary?.recent.find(item => item.hash === commit)?.subject
@@ -145,7 +135,7 @@ function GitCardBody({ post, links, repoName }) {
   return <div className="min-w-0 space-y-2">
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
       <a className="inline-flex min-w-0 max-w-full items-center gap-1.5 font-semibold underline-offset-4 hover:underline focus-visible:underline"
-        href={repository} title={name + ' · ' + id}>
+        href={repository} title={name}>
         <FolderGit2 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <span className="truncate">{name}</span>
       </a>
@@ -191,10 +181,9 @@ function GitCommitRows({ repo, commits }) {
   return <ul className="divide-y">
     {commits.map(({ hash, subject }) => <li key={hash} className="flex items-center gap-2 py-1.5 text-sm">
       <GitCommitHorizontal aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1 line-clamp-2 break-words" title={subject || undefined}>{subject || 'Commit'}</span>
-      <a href={gitHref({ repo, kind: 'commit', rev: hash })} title={hash}
-        aria-label={'Open commit ' + hash} className="shrink-0 font-mono text-xs underline underline-offset-4">
-        {hash.slice(0, 7)}
+      <a href={gitHref({ repo, kind: 'commit', rev: hash })} title={subject || undefined}
+        className="min-w-0 flex-1 line-clamp-2 break-words underline-offset-4 hover:underline focus-visible:underline">
+        {subject || 'Commit'}
       </a>
     </li>)}
   </ul>

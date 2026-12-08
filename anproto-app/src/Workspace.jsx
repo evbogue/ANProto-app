@@ -79,7 +79,7 @@ export function Repository({ hash, onDiscuss }) {
               {revision && <>
                 <Badge variant="secondary">{data.revision.ref?.replace(/^refs\/(heads|tags)\//, '') || 'Commit'}</Badge>
                 <a className="font-mono underline underline-offset-4" href={pinnedView()} title={revision}
-                  aria-label={'Permalink at commit ' + revision}>{revision.slice(0, 12)}</a>
+                  aria-label="Permalink to this version">Permalink</a>
               </>}
               <CopyValue label="Copy clone URL" value={cloneUrl} />
               {(request.rev || !filesActive) && <RepoLink href={href('overview')}>Latest files</RepoLink>}
@@ -199,7 +199,6 @@ function CommitList({ commits, href }) {
       <a className="block break-words font-medium hover:underline" href={href('commit', { rev: commit.hash })}>
         {commit.subject || '(No subject)'}</a>
       <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
-        <code>{commit.hash.slice(0, 12)}</code>
         <span className="break-all">{commit.author}</span>
         {commit.date && <time dateTime={commit.date}>{commit.date.slice(0, 10)}</time>}
       </p>
@@ -228,10 +227,10 @@ function CompareForm({ base = '', head = '', href }) {
     if (base && head) location.hash = href('compare', { base, head })
   }
   return <form className="flex flex-wrap items-end gap-2" onSubmit={compare}>
-    <label className="min-w-0 flex-1 basis-40 space-y-1 text-sm">Base revision
+    <label className="min-w-0 flex-1 basis-40 space-y-1 text-sm">Compare from
       <Input name="base" defaultValue={base} required />
     </label>
-    <label className="min-w-0 flex-1 basis-40 space-y-1 text-sm">Head revision
+    <label className="min-w-0 flex-1 basis-40 space-y-1 text-sm">Compare to
       <Input name="head" defaultValue={head} required />
     </label>
     <Button type="submit" variant="outline">Compare</Button>
@@ -321,7 +320,7 @@ function RevisionView({ data, request, href, pinned, commitUrl, onDiscuss }) {
             {onDiscuss && <Button onClick={event => onDiscuss(commitUrl, event.currentTarget)}>Discuss this commit</Button>}
             <CopyValue label="Copy commit link" value={commitUrl} />
             <RepoLink href={pinned('overview')}>Browse at this commit</RepoLink>
-            {details.parents.map(parent => <RepoLink key={parent} href={href('commit', { rev: parent })}>Parent {parent.slice(0, 12)}</RepoLink>)}
+            {details.parents.map(parent => <RepoLink key={parent} href={href('commit', { rev: parent })}>Previous change</RepoLink>)}
           </div>
         </section>
         <section className="space-y-2">
@@ -344,11 +343,11 @@ function RevisionView({ data, request, href, pinned, commitUrl, onDiscuss }) {
       const base = data.base.commit
       const comparison = path => href('compare', { base, head: commit, path })
       return <>
-        <h2 className="font-semibold">Compare revisions</h2>
+        <h2 className="font-semibold">Compare versions</h2>
         <CompareForm base={base} head={commit} href={href} />
-        <div className="flex flex-wrap items-center gap-1 font-mono">
-          <RepoLink href={href('commit', { rev: base })}>{base.slice(0, 12)}</RepoLink> →
-          <RepoLink href={pinned('commit')}>{commit.slice(0, 12)}</RepoLink>
+        <div className="flex flex-wrap items-center gap-1">
+          <RepoLink href={href('commit', { rev: base })}>Earlier version</RepoLink> →
+          <RepoLink href={pinned('commit')}>Later version</RepoLink>
         </div>
         {data.path ? <>
           <RepoLink href={comparison('')}>Back to comparison</RepoLink>

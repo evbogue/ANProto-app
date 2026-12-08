@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getRelayStatus } from '../../shared/websocket.js'
 import { getPeers, hasRoom, setPeerEnabled } from '../../shared/gossip.js'
-import { getQueueStatusSnapshot } from '../../shared/network_queue.js'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -12,16 +11,20 @@ import { usePreference } from './hooks/use-preview-state'
 
 function relayAddress(value) {
   const address = value.trim()
-  if (!URL.canParse(address)) throw new Error('Enter a valid WebSocket URL.')
+  if (!URL.canParse(address)) throw new Error('Enter a valid relay address.')
   const url = new URL(address)
   if (!['ws:', 'wss:'].includes(url.protocol) || url.username || url.password || url.hash) {
-    throw new Error('Enter a WebSocket URL without credentials or a fragment.')
+    throw new Error('Enter a relay address like wss://relay.example.com/')
   }
   return url.href
 }
 
+function relayName(value) {
+  try { return new URL(value).hostname || value } catch { return value }
+}
+
 function connectionSnapshot() {
-  return { room: hasRoom(), peers: getPeers(), queue: getQueueStatusSnapshot() }
+  return { room: hasRoom(), peers: getPeers() }
 }
 
 export default function Peers() {
@@ -66,17 +69,19 @@ export default function Peers() {
     })
   }
 
+  const connected = snapshot.peers.length > 0 || relays.some(url => getRelayStatus(url).connected)
+
   return (
     <div className="space-y-4">
       <div className="space-y-1">
         <div className="flex items-center gap-1">
-          <h1 className="text-xl font-semibold">Peers</h1>
-          <HelpPopover label="About peers and decentralization">
-            The same signed post can reach you through different relays or directly from another peer. Wiredove checks who signed it and whether its contents match what they signed, without asking a central server.
+          <h1 className="text-xl font-semibold">Connections</h1>
+          <HelpPopover label="About connections">
+            Posts can reach you through a relay or directly from another person. Your browser checks who signed each post, without asking a central server.
           </HelpPopover>
         </div>
-        <p className="text-sm text-muted-foreground">
-          Connections that carry posts to and from this browser.
+        <p className="text-sm text-muted-foreground" role="status">
+          {connected ? 'Connected — posts can reach you' : 'Not connected'}
         </p>
       </div>
       <Card>
@@ -87,11 +92,10 @@ export default function Peers() {
               const state = getRelayStatus(url)
               return (
                 <li key={url} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                  <div className="min-w-0 break-all">
-                    <div>{url}</div>
+                  <div className="min-w-0">
+                    <div title={url}>{relayName(url)}</div>
                     <div className="text-sm text-muted-foreground">
-                      {state.connected ? 'Connected' : state.enabled ? 'Connecting or reconnecting' : 'Disconnected'}
-                      {!state.connected && state.polling === 'Active' && ' · HTTP polling active'}
+                      {state.connected ? 'Connected' : 'Not connected'}
                     </div>
                   </div>
                   <Button size="sm" variant="outline" disabled={pending}
@@ -102,18 +106,10 @@ export default function Peers() {
               )
             })}
           </ul>
-          <form onSubmit={addRelay} className="space-y-2">
-            <Label htmlFor="peer-relay-url">Relay address</Label>
-            <div className="flex gap-2">
-              <Input id="peer-relay-url" type="url" required value={address}
-                onChange={event => setAddress(event.target.value)} placeholder="wss://relay.example.com/" />
-              <Button type="submit" variant="outline" disabled={pending}>Add relay</Button>
-            </div>
-          </form>
         </CardContent>
       </Card>
       <Card>
-        <CardHeader><CardTitle>Direct peers</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Direct connections</CardTitle></CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-muted-foreground">
@@ -129,8 +125,8 @@ export default function Peers() {
               {snapshot.peers.map(peer => (
                 <li key={peer.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                   <div className="min-w-0 break-all">
-                    <div title={peer.id}>Peer {peer.id.slice(0, 8)}</div>
-                    <div className="text-sm text-muted-foreground">{peer.enabled ? 'Sync enabled' : 'Sync paused'}</div>
+                    <div>Direct connection</div>
+                    <div className="text-sm text-muted-foreground">{peer.enabled ? 'Connected' : 'Paused'}</div>
                   </div>
                   <Button size="sm" variant="outline" onClick={() => {
                     setPeerEnabled(peer.id, !peer.enabled)
@@ -142,9 +138,16 @@ export default function Peers() {
           )}
         </CardContent>
       </Card>
-      <details className="text-sm text-muted-foreground">
-        <summary className="cursor-pointer">Connection details</summary>
-        <p className="mt-1">{snapshot.queue.total} queued · {snapshot.queue.high} high · {snapshot.queue.normal} normal · {snapshot.queue.low} low</p>
+      <details className="text-sm">
+        <summary className="cursor-pointer text-muted-foreground">Advanced</summary>
+        <form onSubmit={addRelay} className="mt-3 space-y-2">
+          <Label htmlFor="peer-relay-url">Relay address</Label>
+          <div className="flex gap-2">
+            <Input id="peer-relay-url" type="url" required value={address}
+              onChange={event => setAddress(event.target.value)} placeholder="wss://relay.example.com/" />
+            <Button type="submit" variant="outline" disabled={pending}>Add relay</Button>
+          </div>
+        </form>
       </details>
       {error && <p role="alert" className="text-destructive">{error}</p>}
     </div>

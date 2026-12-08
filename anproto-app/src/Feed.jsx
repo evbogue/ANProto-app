@@ -681,12 +681,12 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     const label = editing ? 'Edit message' : context?.recipient ? 'Public message to ' + profileName
       : context ? 'Replying to ' + authorName(context.post) : 'Message'
     const placeholder = editing ? 'Edit your message…' : context?.recipient ? label + '…'
-      : context ? 'Reply to ' + authorName(context.post) + '…' : identity ? 'Write a post…' : 'Choose a public key to write a post…'
+      : context ? 'Reply to ' + authorName(context.post) + '…' : identity ? 'Write a post…' : 'Sign in to write a post…'
     return (
       <div className="space-y-3">
-        <MessageAuthorHeader name={ownName || name.trim() || identity?.slice(0, 12) || 'No key yet'} image={ownPhoto}
+        <MessageAuthorHeader name={ownName || name.trim() || identity?.slice(0, 12) || 'Not signed in'} image={ownPhoto}
           href={identity && !popup ? socialHref(identity) : undefined} className="px-0">
-          <span>{identity ? 'Now' : 'Choose a public key to publish'}</span>
+          <span>{identity ? 'Now' : 'Sign in to post'}</span>
         </MessageAuthorHeader>
         {reviewing ? (
           <section className="space-y-3" aria-label={`Preview · ${label}`}>
@@ -724,7 +724,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
             {!editing && <MediaPicker input={mediaInput} disabled={attachmentsDisabled} />}
             {!identity && onChooseKey && <Button type="button" variant="outline" className="min-h-10"
               onClick={() => { if (popup) { composeTrigger.current = null; setComposerOpen(false) } onChooseKey() }}>
-              Choose a public key</Button>}
+              Sign in</Button>}
             <Button type="submit" className="min-h-10" disabled={publicationDisabled}>Preview</Button>
             {context && <ComposerAction label="Close" icon={X} disabled={Boolean(busy)} onClick={cancelComposition} />}
             {context?.revision && <ComposerAction label="Discard draft" icon={Trash2}
@@ -873,10 +873,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
         <Empty className="border">
           <EmptyHeader>
             <EmptyMedia variant="icon"><MessagesSquare /></EmptyMedia>
-            <EmptyTitle>Following needs a public key</EmptyTitle>
-            <EmptyDescription>Your follows are tied to your key, so choose one first. Reading stays open to everyone.</EmptyDescription>
+            <EmptyTitle>Sign in to see who you follow</EmptyTitle>
+            <EmptyDescription>Your follows are saved to your account. Reading stays open to everyone.</EmptyDescription>
           </EmptyHeader>
-          {onChooseKey && <Button onClick={onChooseKey}>Choose a public key</Button>}
+          {onChooseKey && <Button onClick={onChooseKey}>Sign in</Button>}
         </Empty>
       ) : (!route || searching || (route.kind === 'author' && !blocked(route.id))) &&
         <VirtualPosts posts={virtualPage} renderPost={renderPost} />}
