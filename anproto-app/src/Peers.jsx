@@ -76,11 +76,11 @@ export default function Peers() {
           </HelpPopover>
         </div>
         <p className="text-sm text-muted-foreground">
-          {snapshot.queue.total} queued · {snapshot.queue.high} high · {snapshot.queue.normal} normal · {snapshot.queue.low} low
+          Connections that carry posts to and from this browser.
         </p>
       </div>
       <Card>
-        <CardHeader><CardTitle>WebSocket relays</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Relays</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <ul className="divide-y divide-border">
             {relays.map(url => {
@@ -103,7 +103,7 @@ export default function Peers() {
             })}
           </ul>
           <form onSubmit={addRelay} className="space-y-2">
-            <Label htmlFor="peer-relay-url">WebSocket URL</Label>
+            <Label htmlFor="peer-relay-url">Relay address</Label>
             <div className="flex gap-2">
               <Input id="peer-relay-url" type="url" required value={address}
                 onChange={event => setAddress(event.target.value)} placeholder="wss://relay.example.com/" />
@@ -113,15 +113,15 @@ export default function Peers() {
         </CardContent>
       </Card>
       <Card>
-        <CardHeader><CardTitle>Trystero peers</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Direct peers</CardTitle></CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-muted-foreground">
-              {snapshot.room ? `${snapshot.peers.length} connected` : 'Room disconnected'}
+              {snapshot.room ? `${snapshot.peers.length} connected` : 'Not connected'}
             </p>
             <Button size="sm" variant="outline" disabled={pending}
               onClick={() => change(() => setRoomEnabled(!snapshot.room))}>
-              {snapshot.room ? 'Leave room' : 'Join room'}
+              {snapshot.room ? 'Disconnect' : 'Connect'}
             </Button>
           </div>
           {snapshot.peers.length > 0 && (
@@ -129,7 +129,7 @@ export default function Peers() {
               {snapshot.peers.map(peer => (
                 <li key={peer.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                   <div className="min-w-0 break-all">
-                    <div>{peer.id}</div>
+                    <div title={peer.id}>Peer {peer.id.slice(0, 8)}</div>
                     <div className="text-sm text-muted-foreground">{peer.enabled ? 'Sync enabled' : 'Sync paused'}</div>
                   </div>
                   <Button size="sm" variant="outline" onClick={() => {
@@ -142,6 +142,10 @@ export default function Peers() {
           )}
         </CardContent>
       </Card>
+      <details className="text-sm text-muted-foreground">
+        <summary className="cursor-pointer">Connection details</summary>
+        <p className="mt-1">{snapshot.queue.total} queued · {snapshot.queue.high} high · {snapshot.queue.normal} normal · {snapshot.queue.low} low</p>
+      </details>
       {error && <p role="alert" className="text-destructive">{error}</p>}
     </div>
   )

@@ -32,7 +32,7 @@ export function Settings({ theme, setTheme, open, onOpenChange, hideTrigger }) {
         <Tooltip>
           <TooltipTrigger asChild>
             <DialogTrigger asChild>
-              <Button variant="ghost" size="icon" className="size-8 shrink-0 sm:size-10" aria-label="Settings">
+              <Button variant="ghost" size="icon" className="size-11 shrink-0" aria-label="Settings" title="Settings">
                 <SettingsIcon aria-hidden="true" />
               </Button>
             </DialogTrigger>

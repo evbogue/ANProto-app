@@ -81,8 +81,8 @@ export function ChoosePublicKey({ open, setOpen, unavailable, onReady, onChoose,
       <Tooltip>
         <TooltipTrigger asChild>
           <DialogTrigger asChild>
-            <Button variant="ghost" size="icon" className="size-8 shrink-0 sm:size-10" aria-label="Choose a public key">
-              <KeyRound aria-hidden="true" />
+            <Button variant="outline" className="h-11 shrink-0 px-3">
+              <KeyRound aria-hidden="true" /> Choose a public key
             </Button>
           </DialogTrigger>
         </TooltipTrigger>

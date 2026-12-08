@@ -20,7 +20,7 @@ export function Repository({ hash, onDiscuss }) {
       try {
         let request = parseGitRoute(hash)
         if (hash !== 'git' && !request) {
-          setResult({ hash, attempt, error: 'This repository link is invalid.' })
+          setResult({ hash, attempt, error: "That repository link isn't valid." })
           return
         }
         if (!request) {
@@ -36,9 +36,9 @@ export function Repository({ hash, onDiscuss }) {
       } catch (error) {
         if (!controller.signal.aborted) setResult(previous => ({
           ...(previous?.hash === hash ? previous : null), hash, attempt,
-          error: error.status === 404 ? 'Repository, revision, or path not found.'
-            : error.status === 400 ? 'This repository link is invalid.'
-            : 'Git status is unavailable. Check the Wiredove Git gateway.',
+          error: error.status === 404 ? "Couldn't find that repository, version, or file."
+            : error.status === 400 ? "That repository link isn't valid."
+            : "Couldn't load this repository. Try Refresh in a moment.",
         }))
       }
     }
@@ -72,7 +72,7 @@ export function Repository({ hash, onDiscuss }) {
       <CardContent className="min-w-0 space-y-4">
         {loading && <p role="status" className="text-muted-foreground">{data ? 'Refreshing repository…' : 'Loading repository…'}</p>}
         {current?.error && <Alert variant="destructive"><AlertDescription>{current.error}</AlertDescription></Alert>}
-        {current?.empty && <p className="text-muted-foreground">This node has no selected repository.</p>}
+        {current?.empty && <p className="text-muted-foreground">No repository is selected yet.</p>}
         {data && (
           <>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">

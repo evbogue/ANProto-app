@@ -18,9 +18,9 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', tim
 
 export function PostCard({ post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly }) {
   const [dialog, setDialog] = useState(null)
-  const author = profile?.name?.value || authorName(post)
   const latest = versions[0] || post
   const git = gitCardType(post.parsed)
+  const author = profile?.name?.value || post.parsed.name?.trim() || (git ? 'Git publisher' : authorName(post))
   const gitLinks = gitCardLinks(git ? post : latest)
   const concealed = blocked || muted || hidden
   return (
@@ -66,12 +66,12 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
                 {branchExpanded ? <ChevronDown /> : <ChevronRight />}
                 {replyCount} {replyCount === 1 ? 'reply' : 'replies'}
               </Button>
-            ) : (
+            ) : replyCount > 0 && (
               <Button asChild variant="ghost" size="sm" className={actionClass}>
                 <a href={socialHref(post.id)}>{replyCount} {replyCount === 1 ? 'reply' : 'replies'}</a>
               </Button>
             )}
-            <ShareLink id={post.id} className={actionClass} />
+            <ShareLink id={post.id} className={actionClass} showQr={false} />
           </>
         )}
         <DropdownMenu>
@@ -139,7 +139,7 @@ function GitCardBody({ post, links, repoName }) {
     return () => controller.abort()
   }, [repo, commit])
 
-  const name = repoName || details?.name || (post.parsed.type === 'git-repo' && post.parsed.name.trim()) || 'Repository ' + id.slice(0, 12)
+  const name = repoName || details?.name || (post.parsed.type === 'git-repo' && post.parsed.name.trim()) || 'Repository'
   const repoDescription = typeof description === 'string' ? description.trim().split(/\r?\n/, 1)[0] : ''
   return <div className="min-w-0 space-y-2">
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
