@@ -74,6 +74,17 @@ export default function App() {
   const joining = interaction === 'reply' || interaction === 'follow'
   const [choosingKey, setChoosingKey] = useState(joining)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [fabHidden, setFabHidden] = useState(false)
+  useEffect(() => {
+    let last = window.scrollY
+    const onScroll = () => {
+      const y = window.scrollY
+      setFabHidden(y > 240 && y > last + 4)
+      if (Math.abs(y - last) > 4) last = y
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [profileSetup, setProfileSetup] = useState(null)
   useEffect(() => {
@@ -180,7 +191,7 @@ export default function App() {
                     <Menu aria-hidden="true" />
                   </Button>
                 </SheetTrigger>
-                <SheetContent side="right" className="gap-3 p-4">
+                <SheetContent side="right" className="h-auto max-h-[85dvh] gap-3 overflow-y-auto rounded-bl-xl p-4">
                   <SheetHeader className="p-0">
                     <SheetTitle>Menu</SheetTitle>
                   </SheetHeader>
@@ -196,6 +207,8 @@ export default function App() {
                         if (event.key === 'Enter' || event.key === 'Escape') { event.currentTarget.blur(); setDrawerOpen(false) }
                       }} />
                   </label>
+                  {searchQuery(hash) && <Button variant="outline" onClick={() => setDrawerOpen(false)}>
+                    See results for “{searchQuery(hash)}”</Button>}
                   <div className="flex flex-col gap-1">
                     <Button asChild variant="ghost" className="justify-start" onClick={() => setDrawerOpen(false)}>
                       <a href="#"><MessagesSquare aria-hidden="true" /> Feed</a>
@@ -212,10 +225,15 @@ export default function App() {
                       <SettingsIcon aria-hidden="true" /> Settings
                     </Button>
                   </div>
+                  <p className="border-t pt-3 text-sm text-muted-foreground">
+                    ANProto is a decentralized social protocol. Posts are signed by their authors and checked in your browser.
+                  </p>
                 </SheetContent>
               </Sheet>
             </div>
             <Settings theme={theme} setTheme={setTheme} open={settingsOpen} onOpenChange={setSettingsOpen} hideTrigger />
+            {identity === undefined && !identityError &&
+              <span aria-hidden="true" className="h-11 w-32 shrink-0 sm:w-44" />}
             {!identity && (identity !== undefined || identityError) &&
               <ChoosePublicKey open={choosingKey} setOpen={setChoosingKey} unavailable={identityError && identity === undefined}
                 onReady={setIdentity} onChoose={finishKeySetup} onRestore={joining ? finishInteractionSetup : openIdentityProfile} />}
@@ -248,7 +266,7 @@ export default function App() {
           <Tooltip>
             <TooltipTrigger asChild>
               <Button aria-label="New post" aria-haspopup="dialog"
-                className={"fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 h-12 rounded-full px-4 shadow-md sm:bottom-6 " +
+                className={"fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 h-12 rounded-full px-4 shadow-md transition-transform sm:bottom-6 " + (fabHidden && !composerOpen ? "translate-y-24 " : "") +
                   (repository ? "sm:right-6" : "sm:right-[max(1.5rem,calc((100vw-42rem)/2+1.5rem))]")}
                 onClick={event => openComposer(event.currentTarget)}><SquarePen aria-hidden="true" /> New post</Button>
             </TooltipTrigger>

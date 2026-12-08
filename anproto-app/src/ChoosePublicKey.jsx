@@ -82,7 +82,7 @@ export function ChoosePublicKey({ open, setOpen, unavailable, onReady, onChoose,
         <TooltipTrigger asChild>
           <DialogTrigger asChild>
             <Button variant="outline" className="h-11 shrink-0 px-3">
-              <KeyRound aria-hidden="true" /> Choose a public key
+              <KeyRound aria-hidden="true" /><span className="sm:hidden">Choose key</span><span className="hidden sm:inline">Choose a public key</span>
             </Button>
           </DialogTrigger>
         </TooltipTrigger>
@@ -97,6 +97,7 @@ export function ChoosePublicKey({ open, setOpen, unavailable, onReady, onChoose,
               <p>For a matching prefix, use two case-sensitive letters, digits, or the characters + and /.</p>
             </HelpPopover>}
           </div>
+          <p className="text-sm text-muted-foreground">This key is your name here — posts you publish are signed with it. Pick one you like, or restore a backup.</p>
         </DialogHeader>
         {unavailable ? (
           <div className="space-y-3">

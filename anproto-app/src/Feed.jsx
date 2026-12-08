@@ -284,6 +284,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
       if (parent && !messages.byId.has(parent) && !requestedParents.current.has(parent)) {
         requestedParents.current.add(parent)
         void requestHash(parent, { priority: 'low', depth: 0 }).catch(() => {})
+        fetchSiteRecords(parent).then(posts => {
+          if (posts.length) setLookupPosts(previous =>
+            [...previous.filter(post => !posts.some(next => next.id === post.id)), ...posts])
+        }).catch(() => {})
       }
     }
   }, [visiblePage, messages.byId])
@@ -718,7 +722,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           {!editing && <MediaAttachments key={context?.key || 'draft'} attachments={attachments} onChange={setAttachments} input={mediaInput} disabled={attachmentsDisabled} />}
           <div className="flex flex-wrap items-center gap-2">
             {!editing && <MediaPicker input={mediaInput} disabled={attachmentsDisabled} />}
-            <Button type="submit" disabled={publicationDisabled}>Preview</Button>
+            {!identity && onChooseKey && <Button type="button" variant="outline" className="min-h-10"
+              onClick={() => { if (popup) { composeTrigger.current = null; setComposerOpen(false) } onChooseKey() }}>
+              Choose a public key</Button>}
+            <Button type="submit" className="min-h-10" disabled={publicationDisabled}>Preview</Button>
             {context && <ComposerAction label="Close" icon={X} disabled={Boolean(busy)} onClick={cancelComposition} />}
             {context?.revision && <ComposerAction label="Discard draft" icon={Trash2}
               disabled={Boolean(busy)} onClick={() => discardComposition(context)} />}
@@ -757,12 +764,12 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     <div className="space-y-5">
       {!route && <div className="flex flex-wrap items-center gap-2">
         <div role="group" aria-label="Social feed" className="flex gap-1">
-          {['Everyone', 'Following'].map(label => <Button key={label} size="sm"
-            aria-pressed={view === label && (identity || label === 'Everyone')}
-            variant={view === label && (identity || label === 'Everyone') ? 'secondary' : 'ghost'}
-            onClick={() => label === 'Following' && !identity ? onChooseKey?.() : setView(label)}>{label}</Button>)}
+          {['Everyone', 'Following'].map(label => <Button key={label} size="sm" className="min-h-10 px-3"
+            aria-pressed={view === label}
+            variant={view === label ? 'secondary' : 'ghost'}
+            onClick={() => setView(label)}>{label}</Button>)}
         </div>
-        {identity && <ChoosePeople {...{ authors, profiles, messages, identity, moderation, follows, choose }}
+        {identity && !(following && !follows.size) && <ChoosePeople {...{ authors, profiles, messages, identity, moderation, follows, choose }}
           onOpen={() => setView('Following')} />}
       </div>}
       {!route && pendingCount > 0 && (
@@ -818,7 +825,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           </div>
         ) : <h2 className={route ? 'font-semibold' : 'sr-only'}>{route?.kind === 'message' ? 'Thread' : route ? 'Lookup' : 'Feed'}</h2>}
       {!readOnly && profileMessage && renderInlineComposer(composition)}
-      {loading && <p role="status" className="text-muted-foreground">Loading feed…</p>}
+      {loading && <p role="status" className="text-muted-foreground">Loading posts… each one is checked in your browser before it appears.</p>}
       {showFeedError && (
         <Alert variant="destructive">
           <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
@@ -862,7 +869,16 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           })}
         </ol>
       )}
-      {(!route || searching || (route.kind === 'author' && !blocked(route.id))) &&
+      {!route && view === 'Following' && !identity ? (
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon"><MessagesSquare /></EmptyMedia>
+            <EmptyTitle>Following needs a public key</EmptyTitle>
+            <EmptyDescription>Your follows are tied to your key, so choose one first. Reading stays open to everyone.</EmptyDescription>
+          </EmptyHeader>
+          {onChooseKey && <Button onClick={onChooseKey}>Choose a public key</Button>}
+        </Empty>
+      ) : (!route || searching || (route.kind === 'author' && !blocked(route.id))) &&
         <VirtualPosts posts={virtualPage} renderPost={renderPost} />}
       {hasMore && (
         <div ref={sentinel} className="flex justify-center">
@@ -894,6 +910,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           <EmptyHeader>
             <EmptyMedia variant="icon"><MessagesSquare /></EmptyMedia>
             <EmptyTitle>{searching ? 'No matching posts' : route?.kind === 'author' ? 'No posts by this author yet' : route ? 'Nothing found' : following ? (follows.size ? 'No recent posts from you or people you follow' : 'No recent posts from you') : 'No recent posts'}</EmptyTitle>
+            {searching && <EmptyDescription>Try a different word, or clear the search to see the feed again.</EmptyDescription>}
             {!route && <EmptyDescription>{following && !follows.size ? 'Choose people to fill this feed.' : `The home feed shows posts from the last ${homeFeedDays} days.`}</EmptyDescription>}
             {route && !searching && route.kind !== 'author' && <EmptyDescription>This ID was not found in the current feed source.</EmptyDescription>}
           </EmptyHeader>

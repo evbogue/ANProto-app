@@ -50,11 +50,11 @@ export function ChoosePeople({ authors, profiles, messages, identity, moderation
     </SheetTrigger>
     <SheetContent className="flex min-h-0 flex-col">
       <SheetHeader><SheetTitle>Choose people</SheetTitle>
-        <SheetDescription>Follows are saved for this identity in this browser.</SheetDescription></SheetHeader>
+        <SheetDescription>People seen here. Your follows stay in this browser, for this identity.</SheetDescription></SheetHeader>
       <div className="px-4"><Input aria-label="Search people" placeholder="Search by name or public key" value={query}
         onChange={event => setQuery(event.target.value)} /></div>
       <ul className="overflow-y-auto px-4">{rows}</ul>
-      {!rows.length && <p role="status" className="px-4 text-sm">No matching authors.</p>}
+      {!rows.length && <p role="status" className="px-4 text-sm">{query ? "No one matches that search yet." : "No people to show yet — posts will bring them here."}</p>}
     </SheetContent>
   </Sheet>
 }

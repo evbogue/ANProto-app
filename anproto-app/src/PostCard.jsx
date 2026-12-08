@@ -13,18 +13,19 @@ import { MessageAuthorHeader } from './MessageAuthorHeader'
 import { PostBody } from './PostBody'
 import { ShareLink } from './ShareLink'
 
-const actionClass = 'max-sm:px-1.5 text-muted-foreground hover:bg-accent focus-visible:bg-accent dark:hover:bg-accent'
+const actionClass = 'min-h-10 max-sm:px-2 text-muted-foreground hover:bg-accent focus-visible:bg-accent dark:hover:bg-accent'
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 export function PostCard({ post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly }) {
   const [dialog, setDialog] = useState(null)
   const latest = versions[0] || post
   const git = gitCardType(post.parsed)
-  const author = profile?.name?.value || post.parsed.name?.trim() || (git ? 'Git publisher' : authorName(post))
   const gitLinks = gitCardLinks(git ? post : latest)
+  const parsedName = post.parsed.name?.trim()
+  const author = profile?.name?.value || (parsedName && parsedName !== post.author.slice(0, 12) ? parsedName : null) || (git || gitLinks ? 'Git publisher' : authorName(post))
   const concealed = blocked || muted || hidden
   return (
-    <Card size="sm" className={selected ? "min-w-0 gap-2 ring-muted-foreground/40" : "min-w-0 gap-2"}>
+    <Card size="sm" className={selected ? "min-w-0 gap-2 ring-2 ring-primary/50" : "min-w-0 gap-2"}>
       <MessageAuthorHeader name={author} href={socialHref(post.author)}
         image={concealed ? undefined : profile?.image?.value ?? post.parsed.image}>
         <span className="shrink-0 whitespace-nowrap">

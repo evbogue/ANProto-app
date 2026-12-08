@@ -36,14 +36,14 @@ export function AuthorProfile({ id, name, profile, blocked, onUnblock, onMessage
             : <div className="flex flex-wrap gap-2">
                 {followControl}
                 {profileEditControl}
-                {onMessage && <Button variant="outline" size="icon-sm" aria-label="Write public message" title="Write public message"
-                  disabled={messageDisabled} onClick={onMessage}><MessageSquare /></Button>}
+                {onMessage && <Button variant="outline" size="sm" className="min-h-10"
+                  disabled={messageDisabled} onClick={onMessage}><MessageSquare /> Message</Button>}
                 <ShareLink key={id} id={id} kind="profile" variant="outline" />
               </div>}
         </div>
-        <Alert role="status" aria-atomic="true" className={saveStatus ? undefined : 'sr-only'}>
-          {saveStatus && <><CircleCheck aria-hidden="true" /><AlertTitle>{saveStatus}</AlertTitle></>}
-        </Alert>
+        {saveStatus && <Alert role="status" aria-atomic="true">
+          <CircleCheck aria-hidden="true" /><AlertTitle>{saveStatus}</AlertTitle>
+        </Alert>}
         {!blocked && profile?.bio?.value && <div className="text-sm"><PostBody body={profile.bio.value} /></div>}
         {!blocked && links.length > 0 && (
           <ul aria-label="Profile links" className="flex flex-wrap gap-2">
