@@ -320,7 +320,20 @@ The app exposes read-only Git clone and fetch at
 `/git/KVK0yrjwSZEeGtWjBKXw-nqnbv0jP95DzDr2u24l9Uo.git`.
 
 On Ev's Mac, launch agents `net.wiredove.apds-git` and
-`net.wiredove.anbot-git` keep the local services running. Production can
-catch up as soon as the writer reconnects to Trystero. The Git cache can be
-rebuilt from APDS and the selected revision; the source checkout is only
-needed for new local Git pushes.
+`net.wiredove.anbot-git` keep the local services running. Maintain
+`APDS_PEER=wss://apds.wiredove.net/` in the local APDS launch agent. Both
+public APDS hostnames reach the same production store, so configure one peer.
+After a reload, inspect the loaded environment and PID with
+`launchctl print "gui/$(id -u)/net.wiredove.apds-git"` and check the PID's
+established connection with `lsof -nP -a -p <pid> -iTCP -sTCP:ESTABLISHED`.
+
+Query the public APDS `/records/sync?id=<URL-encoded-record-id>` endpoint
+and compare the signature and content with the local record. An established
+connection alone does not verify delivery of an earlier post. If a post is
+missing after checking the peer, recover the exact signed envelope from local
+APDS and verify public readback after replay. Verify the public Git branch tip
+independently with `git ls-remote`. A delivered post can still link to a commit
+that the Git replica has not fetched. See
+[production Git replication](#production-git-replication) for the Git readers
+and their Trystero path. The Git cache can be rebuilt from APDS and the selected
+revision. The source checkout is only needed for new local Git pushes.

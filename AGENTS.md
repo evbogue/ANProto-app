@@ -22,5 +22,11 @@ the announcement from APDS and can be stopped during a push. If the hook
 reports `Publication pending`, run its printed retry command to deliver
 the same signed post. Peers replicate the signed update and bundle after
 reconnecting. Source synchronization to GitHub and git-ssb can run separately.
+Keep the local `net.wiredove.apds-git` launch agent peered directly with
+`APDS_PEER=wss://apds.wiredove.net/`. Both public APDS hostnames share the
+same store. After relay or launch-agent changes, verify the running agent and
+its WebSocket connection. Confirm the exact signed announcement on public APDS
+and verify the public Git ref separately. Check peer health before recovering a
+missing announcement with its original signed bytes.
 Both public sites serve the canonical repository from their APDS replicas. See [local Git publishing](docs/RUNTIME_OPERATIONS.md#local-anproto-git-publishing)
 and [production deployment](docs/RUNTIME_OPERATIONS.md#anproto-app-production-deployment).
