@@ -1,3 +1,4 @@
+import { replyParentId } from '../messages.js'
 import { isMessageHash } from '../../../shared/client/protocol.js'
 import { createTipDiscovery } from './gossip-tips.js'
 import { createPeerRecords, socialChainLink } from './peer-records.js'
@@ -5,12 +6,19 @@ import { recordPageLimit, reconcilePage } from './reconcile-page.js'
 
 const batchSize = 8
 
-export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecord, fetchImpl = fetch }) {
+export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecord, followReplies = false, fetchImpl = fetch }) {
   let hydrating = false
   let initialized = false
   let cursor
+  const replies = new Map()
   const peer = createPeerRecords({
-    verify, chainLink: socialChainLink, onRecord,
+    verify, chainLink: socialChainLink,
+    onRecord(record) {
+      onRecord?.(record)
+      if (!followReplies || socialChainLink(record) === undefined || record.parsed.edit) return
+      const parent = replyParentId(record)
+      if (parent && parent !== record.id) replies.set(record.id, { record, parent })
+    },
     persist: record => hydrating ? undefined : store.set(record.id, record),
   })
 
@@ -112,16 +120,51 @@ export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecor
   async function refreshTips(authors, signal, source = {}) {
     const recordsURL = source.recordsURL ?? endpoint
     const tipsURL = source.tipsURL ?? new URL(new URL(endpoint).pathname + '/tips', endpoint)
-    return discover(String(tipsURL), authors, (wanted, requestSignal, after) => {
+    async function readRecord(id, requestSignal) {
+      if (loadRecord) return loadRecord(id, requestSignal)
+      const { records } = await request(new URLSearchParams({ id }), requestSignal, recordsURL)
+      return records?.find(record => record?.id === id)
+    }
+    let tipError
+    await discover(String(tipsURL), authors, (wanted, requestSignal, after) => {
       const params = new URLSearchParams()
       for (const author of wanted) params.append('author', author)
       if (after) params.set('after', after)
       return request(params, requestSignal, tipsURL)
-    }, async (id, requestSignal) => {
-      if (loadRecord) return loadRecord(id, requestSignal)
-      const { records } = await request(new URLSearchParams({ id }), requestSignal, recordsURL)
-      return records?.find(record => record?.id === id)
-    }, signal)
+    }, readRecord, signal).catch(error => {
+      signal.throwIfAborted()
+      tipError = error
+    })
+
+    async function resolve(id, constraints) {
+      const envelope = peer.envelope(id) ?? await readRecord(id, signal)
+      signal.throwIfAborted()
+      if (envelope?.id !== id) throw Error('Missing reply record')
+      await peer.ingest(envelope, constraints)
+    }
+
+    // Rotate unavailable links and leave newly discovered parents for the
+    // next pass, so recursive replies cannot consume an entire refresh.
+    const count = Math.min(replies.size, batchSize)
+    const queue = replies.entries()
+    for (let index = 0; index < count; index++) {
+      signal.throwIfAborted()
+      const [key, { record, parent }] = queue.next().value
+      const declared = record.parsed.replyto ?? record.parsed.replyTo
+      const author = isMessageHash(declared) ? declared : undefined
+      replies.delete(key)
+      try {
+        await resolve(parent, { author })
+        const revision = record.parsed.replyRevision
+        if (isMessageHash(revision) && revision !== parent) {
+          await resolve(revision, { author: peer.author(parent), editOf: parent })
+        }
+      } catch {
+        replies.set(key, { record, parent })
+        signal.throwIfAborted()
+      }
+    }
+    if (tipError) throw tipError
   }
 
   return { hydrate, refresh, refreshTips }

@@ -11,7 +11,7 @@ const walkBudget = 64
 export function createTipDiscovery(peer) {
   const pending = new Map()
   const settled = new Set()
-  let authorOffset = 0
+  const authorOffsets = new Map()
   const continuations = new Map()
 
   return async function discover(source, authors, readTips, readRecord, signal) {
@@ -22,10 +22,18 @@ export function createTipDiscovery(peer) {
     const pages = continuations.get(source)
     for (const author of pages.keys()) if (!eligibleAuthors.has(author)) pages.delete(author)
     const nextPage = pages.entries().next().value
-    const start = authorOffset % (eligible.length || 1)
+    const start = (authorOffsets.get(source) ?? 0) % (eligible.length || 1)
     const wanted = nextPage ? [nextPage[0]] : eligible.slice(start, start + authorLimit)
-    if (!nextPage) authorOffset = start + wanted.length
-    if (wanted.length) {
+    if (!nextPage) authorOffsets.set(source, start + wanted.length)
+    function enqueue(author, id) {
+      const key = author + ':' + id
+      if (!settled.has(id) && pending.size < queueLimit && !pending.has(key)) {
+        pending.set(key, { author, id, head: id })
+      }
+    }
+
+    let discoveryError
+    if (wanted.length) try {
       const page = await readTips(wanted, signal, nextPage?.[1])
       if (page.version !== 2 || !Array.isArray(page.authors) || page.authors.length > wanted.length) {
         throw Error('Invalid gossip tip response')
@@ -41,13 +49,14 @@ export function createTipDiscovery(peer) {
         }
         for (const tip of row.heads) {
           if (tip?.author !== row.author || !isMessageHash(tip.id) || settled.has(tip.id)) continue
-          const key = tip.author + ':' + tip.id
-          if (pending.size < queueLimit && !pending.has(key)) {
-            pending.set(key, { author: tip.author, id: tip.id, head: tip.id })
-          }
+          enqueue(tip.author, tip.id)
         }
       }
+    } catch (error) {
+      signal.throwIfAborted()
+      discoveryError = error
     }
+    for (const author of wanted) for (const id of peer.heads(author)) enqueue(author, id)
     // Rotate retryable branches so an unavailable tip cannot block others.
     for (const [key, tip] of [...pending].slice(0, walkBudget / 8)) {
       signal.throwIfAborted()
@@ -58,5 +67,6 @@ export function createTipDiscovery(peer) {
         pending.set(key, { ...tip, id: walk.id })
       }
     }
+    if (discoveryError) throw discoveryError
   }
 }

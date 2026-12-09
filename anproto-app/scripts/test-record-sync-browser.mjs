@@ -84,10 +84,10 @@ try {
   await once(socket, 'listening')
   const port = socket.address().port
   await new Promise(done => socket.close(done))
-  async function startApp(relay) {
+  async function startApp(relay, syncMode = '1') {
     const process = launch(app, 'serve-app-node.js', {
       HOST: '127.0.0.1', PORT: String(port), DATA_DIR: join(temp, 'app'),
-      APDS_ORIGIN: relay, ANPROTO_RECORD_SYNC: '1',
+      APDS_ORIGIN: relay, ANPROTO_RECORD_SYNC: syncMode,
       APDS_RELAY_URL: relay.replace('http:', 'ws:'),
     })
     const origin = await listening(process, /ANProto App listening on 127\.0\.0\.1:(\d+)/)
@@ -268,7 +268,98 @@ try {
   await page.getByText('Fixture from relay two', { exact: true }).waitFor()
   await page.getByText('Fixture published after relay switch', { exact: true }).waitFor()
   await stop(secondApp.child)
-  console.log('Browser and Node sync passed: gossip-first rendering, separate forks, late predecessor, warm poll, reconnect retries, persistent outage, relay replacement, incremental publication, and offline reload')
+  const contextAuthor = await an.gen()
+  const contextKey = contextAuthor.slice(0, 44)
+  async function graphRecord(key, metadata, body) {
+    const content = await yaml.create(metadata, body)
+    const signature = await an.sign(await an.hash(content), key)
+    return { id: await an.hash(signature), signature, content }
+  }
+  const root = await graphRecord(contextAuthor, {}, 'Unfollowed thread root')
+  const parent = await graphRecord(contextAuthor, { reply: root.id, replyto: contextKey }, 'Unfollowed parent')
+  const revision = await graphRecord(contextAuthor, { edit: parent.id }, 'Unfollowed revised parent')
+  const unrelated = await graphRecord(contextAuthor, { previous: parent.id }, 'Unrelated unfollowed post')
+  const prior = await signed('Predecessor across the relay switch', shared.id)
+  const reply = await graphRecord(author, {
+    previous: prior.id, reply: parent.id, replyto: contextKey, replyRevision: revision.id,
+  }, 'Reply from followed chain head')
+  const other = startRelay('graph-second')
+  const c = await listening(other, /APDS Node listening on 127\.0\.0\.1:(\d+)/)
+  await publish(a, [reply])
+  await publish(c, [parent, root, revision, unrelated, prior, shared])
+
+  const verified = new Map()
+  const graphStore = { values: () => [...verified.values()], set: (id, record) => verified.set(id, record) }
+  const graphReader = () => createArchiveSync({
+    endpoint: a + '/records/sync',
+    verify: createProtocol({ an, yaml }).verify,
+    followReplies: true,
+    store: graphStore,
+    fetchImpl: (url, options) => {
+      assert.ok(url.searchParams.has('id') || url.searchParams.has('author'), 'inventory discovery is disabled')
+      return fetch(url, options)
+    },
+  })
+  const graphSignal = AbortSignal.timeout(30000)
+  let graph = graphReader()
+  await graph.hydrate([], graphSignal)
+  await graph.refreshTips([publicKey], graphSignal, source(a))
+  assert.ok(verified.has(reply.id))
+  assert.ok(!verified.has(prior.id) && !verified.has(parent.id))
+  graph = graphReader()
+  await graph.hydrate([], graphSignal)
+  await graph.refreshTips([publicKey], graphSignal, source(c))
+  await graph.refreshTips([publicKey], graphSignal, source(c))
+  assert.deepEqual(verified, new Map([reply, prior, shared, firstOnly, late, parent, revision, root]
+    .map(record => [record.id, record])))
+
+  const headsApp = await startApp(a, 'heads')
+  let inventoryRequests = 0
+  await page.route(url => url.pathname === '/api/record-sync' && !url.searchParams.has('id'), route => {
+    inventoryRequests++
+    return route.abort()
+  })
+  await page.goto('about:blank')
+  const headReply = page.waitForResponse(response => {
+    const url = new URL(response.url())
+    return url.pathname === '/api/record-sync' && url.searchParams.get('id') === reply.id && response.ok()
+  })
+  await page.goto(headsApp.origin + '/#author/' + encodeURIComponent(publicKey))
+  assert.deepEqual((await (await headReply).json()).records, [reply])
+  await page.getByText('Reply from followed chain head', { exact: true }).waitFor()
+  assert.equal(await page.locator('meta[name="anproto-record-sync"]').getAttribute('content'), 'heads')
+  await page.waitForFunction(async id => {
+    const database = 'wiredove-shadcn-preview-archive:verified-head-records-v1'
+    if (!(await indexedDB.databases()).some(entry => entry.name === database)) return false
+    return new Promise(resolve => {
+      const open = indexedDB.open(database)
+      open.onsuccess = () => {
+        const db = open.result
+        const read = db.transaction('state').objectStore('state').get(id)
+        read.onsuccess = () => { db.close(); resolve(Boolean(read.result)) }
+      }
+    })
+  }, reply.id)
+  await stop(headsApp.child)
+  const nextHeadsApp = await startApp(c, 'heads')
+  const fetchedRevision = page.waitForResponse(response => {
+    const url = new URL(response.url())
+    return url.pathname === '/api/record-sync' && url.searchParams.get('id') === revision.id && response.ok()
+  })
+  await page.reload()
+  assert.deepEqual((await (await fetchedRevision).json()).records, [revision])
+  await page.getByText('Predecessor across the relay switch', { exact: true }).waitFor()
+  await page.goto(nextHeadsApp.origin + '/#' + encodeURIComponent(reply.id))
+  const thread = page.getByRole('list', { name: 'Thread' })
+  await thread.getByText('Unfollowed thread root', { exact: true }).waitFor()
+  await thread.getByRole('paragraph').filter({ hasText: /^Unfollowed revised parent$/ }).waitFor()
+  assert.equal(inventoryRequests, 0)
+  assert.equal(await page.getByText('Unrelated unfollowed post', { exact: true }).count(), 0)
+  await stop(other.child)
+  await page.reload()
+  await page.getByText('Unfollowed thread root', { exact: true }).waitFor()
+
+  console.log('Browser and Node sync passed: gossip-first rendering, separate forks, late predecessor, warm poll, reconnect retries, persistent outage, relay replacement, incremental publication, head-only reply traversal, and offline reload')
 } finally {
   await browser?.close()
   await Promise.all(children.map(stop))

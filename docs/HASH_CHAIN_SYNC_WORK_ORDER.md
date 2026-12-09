@@ -23,6 +23,12 @@ Start from the existing author-tip and reverse-chain reader. Identify where the 
 
 The checks below preserve earlier implementation evidence. They establish reverse-chain and relay-switch behavior in the scenarios they cover. The reply-link graph acceptance above is the completion criterion for this order.
 
+## Opt-in browser implementation
+
+Set `ANPROTO_RECORD_SYNC=heads` on a standalone test app to use head and reply traversal for the regular site feed. The author-specific bootstrap timeline retains its existing path. The graph reader has its own verified browser store and reconstructs pending links by replaying signed records. `ANPROTO_RECORD_SYNC=1` retains the inventory-backed reader for comparison and rollback.
+
+The two-relay browser harness exercises both modes. Its head-mode case blocks inventory discovery and checks a cross-relay predecessor, an unfollowed parent and root, the parent's signed edit, and offline reload. Keep the broader rollout and old-client checks above open.
+
 ## Baseline regression harness
 
 With Node 22+ and a sibling APDS checkout prepared with `npm ci`, run from

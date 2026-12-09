@@ -31,7 +31,7 @@ if (bootstrapAuthor && !/^[A-Za-z0-9+/]{43}=$/.test(bootstrapAuthor)) {
 }
 const siteMetadata = [
   ['anproto-bootstrap-author', bootstrapAuthor],
-  ['anproto-record-sync', process.env.ANPROTO_RECORD_SYNC === '1' ? '1' : ''],
+  ['anproto-record-sync', ['1', 'heads'].includes(process.env.ANPROTO_RECORD_SYNC) ? process.env.ANPROTO_RECORD_SYNC : ''],
   ['apds-relay', APDS_RELAY_URL], ['apds-alternate-relay', APDS_ALTERNATE_RELAY_URL],
   ['apds-browser-database', APDS_BROWSER_DATABASE],
   ['public-share-origin', WIREDOVE_PUBLIC_SHARE_ORIGIN || WIREDOVE_PUBLIC_SHARE_APP_ORIGIN],

@@ -60,6 +60,8 @@ function ComposerAction({ label, icon: Icon, ...props }) {
   )
 }
 
+const recordSyncMode = document.querySelector('meta[name="anproto-record-sync"]')?.content
+const headsOnly = recordSyncMode === 'heads'
 const emptyPosts = []
 const emptyThread = { rows: [], path: new Set() }
 const newestFirst = (a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id)
@@ -149,7 +151,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const { follows, choose } = useFollows(identity)
   const [view, setView] = useState('Everyone')
   const following = view === 'Following'
-  const followingAuthors = useMemo(() => following ? new Set(identity ? [identity, ...follows] : follows) : null, [following, identity, follows])
+  const followingAuthors = useMemo(() => following || headsOnly ? new Set(identity ? [identity, ...follows] : follows) : null, [following, identity, follows])
   const [policy, setPolicy] = usePreference('message-moderation', '{}')
   const actionField = useRef(null)
   const replyTrigger = useRef(null)
@@ -210,8 +212,8 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const tipAuthors = useRef([])
   useLayoutEffect(() => {
     const currentAuthor = route?.kind === 'author' ? route.id : target?.author
-    tipAuthors.current = [currentAuthor, ...follows].filter(author => isMessageHash(author) && !blocked(author))
-  }, [route?.kind, route?.id, target?.author, follows, blocked])
+    tipAuthors.current = [currentAuthor, ...(headsOnly ? [identity] : []), ...follows].filter(author => isMessageHash(author) && !blocked(author))
+  }, [route?.kind, route?.id, target?.author, identity, follows, blocked])
   const selectedPost = useThreadAnchor(active ? target?.id : undefined)
   const { rows: threadRows, path: threadPath, boundaryId } = target
     ? collectThread(target, messages.byId, expandedBranches, visibleReplies,
@@ -261,7 +263,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const { posts, edits, byId } = messages
   const localIds = useMemo(() => new Set([...sentPosts, ...sentReplies].map(post => post.id).concat(localPost?.id || [])), [sentPosts, sentReplies, localPost])
   const pageablePosts = usePageablePosts({
-    searching, posts, edits, blocked, needle, routeKind, recentReady, followingAuthors, localIds, authorBlocked, authorPosts,
+    searching, posts, edits, blocked, needle, routeKind, recentReady: headsOnly ? loaded : recentReady, followingAuthors, localIds, authorBlocked, authorPosts,
     bootstrapRecords: bootstrapping ? bootstrap.records : null,
   })
   const { posts: visiblePage, pendingCount, hasMore, sentinel, loadMore, showNewPosts } =
@@ -438,8 +440,9 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     let reconnectAttempts = 0
     let gitCheckpoint
     let siteCheckpoint
-    const siteSync = document.querySelector('meta[name="anproto-record-sync"]')?.content === '1'
-      ? createSiteFeedSync((id, signal) => loadVerifiedRecord(id, { signal, priority: 'low', retry: true })) : null
+    const siteSync = headsOnly || recordSyncMode === '1'
+      ? createSiteFeedSync((id, signal) => loadVerifiedRecord(id, { signal, priority: 'low', retry: true }), { headsOnly })
+      : null
     function showSiteSnapshot(snapshot) {
       if (controller.signal.aborted || snapshot === siteCheckpoint) return
       siteCheckpoint = snapshot
@@ -776,7 +779,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   }
 
   const loading = bootstrapping ? bootstrap.more && !pageablePosts.length && !bootstrap.failure
-    : (!loaded && !recentReady) || (!route && !recentReady)
+    : headsOnly ? !loaded : (!loaded && !recentReady) || (!route && !recentReady)
   return (
     <div className="space-y-5">
       {!route && <div className="flex flex-wrap items-center gap-2">

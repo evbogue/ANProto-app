@@ -41,8 +41,8 @@ export function isFeedPost(parsed) {
     && ((typeof parsed?.body === 'string' && Boolean(parsed.body.trim())) || isAndFSPlayableMedia(parsed))
 }
 
-export function createSiteFeedSync(loadRecord) {
-  const store = createBrowserStore(databaseName(false) + ':verified-site-records-v1')
+export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
+  const store = createBrowserStore(databaseName(false) + (headsOnly ? ':verified-head-records-v1' : ':verified-site-records-v1'))
   const posts = new Map()
   const authors = new Set()
   const profiles = new Map()
@@ -50,7 +50,8 @@ export function createSiteFeedSync(loadRecord) {
   const archive = createArchiveSync({
     endpoint: new URL('/api/record-sync', endpoint),
     verify: protocol.verify,
-    loadRecord,
+    loadRecord: headsOnly ? undefined : loadRecord,
+    followReplies: headsOnly,
     store,
     onRecord(post) {
       authors.add(post.author)
@@ -68,25 +69,30 @@ export function createSiteFeedSync(loadRecord) {
       onSnapshot({ posts: [...posts.values()].sort(newestFirst), authors: new Set(authors), profiles: new Map(profiles) })
     }
     if (!hydrated) {
-      const legacy = await readStoredFeed(false).catch(() => null)
+      const legacy = headsOnly ? null : await readStoredFeed(false).catch(() => null)
       await archive.hydrate(legacy?.posts, signal)
       hydrated = true
       publish()
     }
     let rendered = false
     try {
-      // Tip gossip is a bounded fast path. Inventory discovery still covers
-      // unsupported peers and records beyond advertised chains.
-      if (authors.length) {
-        await archive.refreshTips(authors, AbortSignal.any([signal, AbortSignal.timeout(2500)]))
-          .catch(() => {})
+      let tipError
+      let tipSucceeded = false
+      const selectedSources = [undefined]
+      if (sources.length) selectedSources.push(sources[sourceOffset++ % sources.length])
+      if (headsOnly || authors.length) for (const source of selectedSources) {
+        try {
+          await archive.refreshTips(authors, AbortSignal.any([signal, AbortSignal.timeout(2500)]), source)
+          tipSucceeded = true
+        } catch (error) {
+          signal.throwIfAborted()
+          tipError = error
+        }
         publish()
       }
-      if (authors.length && sources.length) {
-        const source = sources[sourceOffset++ % sources.length]
-        await archive.refreshTips(authors, AbortSignal.any([signal, AbortSignal.timeout(2500)]), source)
-          .catch(() => {})
-        publish()
+      if (headsOnly) {
+        if (!tipSucceeded && tipError) throw tipError
+        return
       }
       await archive.refresh(signal, () => {
         if (!rendered && changed && posts.size) {

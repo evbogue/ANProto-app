@@ -37,23 +37,29 @@ export function createPeerRecords({ verify, chainLink, persist, onRecord = () =>
     }
   }
 
-  async function accept(id, signature, content, authorHint) {
+  async function accept(id, signature, content, constraints) {
     const proof = await verify(signature, content, { maxBytes: maxRecordBytes })
     if (proof?.id !== id || !isMessageHash(proof.author)) throw Error('Invalid verified record')
-    if (authorHint && proof.author !== authorHint) throw Error('Unexpected record author')
+    checkLink(proof.author, proof.parsed?.edit, constraints)
     const link = chainLink(proof)
     const envelope = Object.freeze({ id, signature, content })
     await persist(envelope)
     index({
       ...envelope,
       author: proof.author,
+      edit: proof.parsed?.edit,
       inChain: link !== undefined,
       parent: isMessageHash(link) && link !== id ? link : null,
     })
     onRecord(proof)
   }
 
-  async function ingest(item, { author } = {}) {
+  function checkLink(author, edit, constraints) {
+    if (constraints.author && author !== constraints.author) throw Error('Unexpected record author')
+    if (constraints.editOf && edit !== constraints.editOf) throw Error('Unexpected edit target')
+  }
+
+  async function ingest(item, constraints = {}) {
     const { id, signature, content } = item ?? {}
     if (!isMessageHash(id) || typeof signature !== 'string' || typeof content !== 'string') {
       throw Error('Invalid record envelope')
@@ -65,10 +71,10 @@ export function createPeerRecords({ verify, chainLink, persist, onRecord = () =>
     }
     const known = records.get(id)
     if (known) {
-      if (author && known.author !== author) throw Error('Unexpected record author')
+      checkLink(known.author, known.edit, constraints)
       return false
     }
-    const write = accept(id, signature, content, author)
+    const write = accept(id, signature, content, constraints)
     pending.set(id, write)
     try {
       await write
@@ -82,6 +88,8 @@ export function createPeerRecords({ verify, chainLink, persist, onRecord = () =>
     ingest,
     has: id => records.has(id),
     ids: () => records.keys(),
+    envelope: id => records.get(id),
+    author: id => records.get(id)?.author,
     chainEntry(id, author) {
       const record = records.get(id)
       if (record?.inChain && record.author === author) return { parent: record.parent }
