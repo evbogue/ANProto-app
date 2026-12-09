@@ -100,6 +100,24 @@ on an APDS miss. Retain the old state directories for historical recovery.
 The browser can also replicate from configured peers.
 An optional `WORKSPACE_GIT_UPSTREAM` supplies read-only Workspace Git views.
 
+### Site feed sync
+
+To test the head-based reader on a standalone app, set `ANPROTO_RECORD_SYNC=heads`.
+It walks verified author histories from advertised heads and fetches reply
+parents by ID, including parents by unfollowed authors. It reconstructs
+pending links from its own verified browser store. The author-specific
+bootstrap timeline uses its existing reader. Set `ANPROTO_RECORD_SYNC=1` to
+select the inventory-backed reader for comparison or rollback.
+
+The head-based implementation landed in `49a0e23`. To reproduce its local
+acceptance, build the app and run
+`node anproto-app/scripts/test-record-sync-browser.mjs ../apds` with Chromium and
+a sibling APDS checkout with dependencies installed. The harness blocks
+inventory discovery for the head-based case and checks a missing predecessor
+across a relay switch, an unfollowed parent and thread root, a signed parent edit,
+and offline reload. Production cutover checks are tracked in the
+[domain consolidation work order](DOMAIN_CONSOLIDATION_WORK_ORDER.md).
+
 ### ANProto App production deployment
 
 All three domains use the verified release selected by

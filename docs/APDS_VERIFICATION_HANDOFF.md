@@ -50,5 +50,5 @@ the APDS work order's separate CLI feed-poll measurements.
   the handoff. Document any browser/runtime differences, flaky fixtures,
   or remaining performance limits. Keep production rollout separate.
 
-See the [existing sync work order](HASH_CHAIN_SYNC_WORK_ORDER.md) for the
-current reader contract and measurement instructions.
+See the [site feed sync runbook](RUNTIME_OPERATIONS.md#site-feed-sync) for the
+reader modes and browser acceptance instructions.

@@ -1,8 +1,14 @@
 # Work order — Consolidate domain deployments
 
-## Status: blocked by priority peer sync work
+## Status: production relay cutover acceptance pending
 
-Do not start server restructuring, app release consolidation, relay migration, proxy changes, or production cutover under this work order until the [PRIORITY peer sync work order](HASH_CHAIN_SYNC_WORK_ORDER.md) is completed and its migration, old-client compatibility, and rollback checks are satisfied. Resolve the client and peer dependence on relay-local inventory order first; otherwise a seemingly successful relay switch can silently omit records from existing clients. The plan below and earlier authorization do not override this dependency. Reassess the plan against the verified sync design before resuming.
+The head-based reader implementation is closed. Before restructuring services or
+switching relays, rehearse migration, old-client compatibility, and rollback
+against differently ordered inventories. Confirm deployed clients can recover
+from an inventory generation change without silently skipping posts. Record
+which versions and configurations passed, and preserve the prior inventories
+and checkpoints needed for rollback. See the [site feed sync runbook](RUNTIME_OPERATIONS.md#site-feed-sync)
+for the implementation and its local test evidence.
 
 ## Objective
 
@@ -26,7 +32,7 @@ The actual systemd private stores are `/var/lib/private/apds-anproto` and `/var/
 
 ### Cursor replay preparation
 
-The longer-term direction and frontend dependency audit are tracked in [hash-chain sync](HASH_CHAIN_SYNC_WORK_ORDER.md). Treat the generation reset below as a possible compatibility transition, not a settled replacement for that design.
+The [head-based reader](RUNTIME_OPERATIONS.md#site-feed-sync) uses verified record links for progress. The generation reset below is a compatibility transition for inventory-backed clients.
 
 A read-only simulation using the two live inventory lists treated the Anproto prefix as a client's existing IDs, then resumed at the same numeric offset in Wiredove's list. At offsets 91, 100, 500, and 1,089 it missed respectively 0, 9, 0, and 0 target IDs; replaying the entire Wiredove list and deduplicating by ID missed none in those snapshots. This demonstrates that the unsafe outcome depends on the cursor position. The live lists can change, and this set simulation does not verify signatures, profile state, media, client behavior, or concurrent writes.
 
