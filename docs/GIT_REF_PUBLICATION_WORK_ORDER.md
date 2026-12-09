@@ -9,9 +9,9 @@ A local push can succeed and its signed announcement can reach APDS before the p
 ## Implementation
 
 1. Trace one native `git push` through the APDS CLI writer, signed update, AndFS storage and transfer, replica ref selection, and app gateway. Record the repository ID, full ref, old and new Git object IDs, signed update ID, and bundle manifest ID. Inspect what the current signed format already binds before changing it.
-2. Use the authorized signed update as the publication contract. Verify that it binds the repository, full ref, expected predecessor or old tip, new tip, and bundle reference. Reuse existing fields and verification where possible. Preserve historical records and test recovery from existing publications. Serialize updates to the same ref at the writer and enforce the expected old tip at commit time. Keep the first slice to fast-forward updates of an enrolled branch.
+2. Use the authorized signed update as the publication contract. Verify that it binds the repository, full ref, expected predecessor or old tip, new tip, and bundle reference. Reuse existing fields and verification where they fit the new contract. Serialize updates to the same ref at the writer and enforce the expected old tip at commit time. Keep the first slice to fast-forward updates of an enrolled branch.
 3. On each replica, stage and verify the bundle and Git object connectivity before atomically advancing the serving ref. Keep serving the last verified tip when records, prerequisites, or blocks are missing. Resume recovery when dependencies arrive and make retries safe across process restarts. Advance only from the expected old tip. Check competing signed successors in both arrival orders. If the current format cannot establish a canonical successor, document the ambiguity and require explicit resolution before treating competing updates as supported.
-4. Drive feed availability from the structured signed update and the Git endpoint behind the link. A locally accepted push can appear as pending. Mark the linked revision available only when that endpoint can resolve the exact commit. Preserve older announcements and exact links. Retry announcement delivery using the same signed envelope.
+4. Drive feed availability from the structured signed update and the Git endpoint behind the link. A locally accepted push can appear as pending. Mark the linked revision available only when that endpoint can resolve the exact commit. Retry announcement delivery using the same signed envelope.
 
 ## Acceptance
 
@@ -21,9 +21,11 @@ Use two independent local nodes, disposable identities and stores, and an enroll
 - [ ] Transfer the bundle and stop the writer. Restart the receiving reader with an empty Git cache. From the app gateway, clone or fetch B, verify the exact object ID and a file at B, and run `git fsck --full` in the clone. Confirm the feed link opens B.
 - [ ] Repeat with a missing or corrupt block, a mismatched signed ref, duplicate delivery, and a crash before ref publication. Verify continued service at A and recovery to B once valid dependencies arrive.
 - [ ] Send competing updates from A in opposite orders. Verify the documented selection or conflict behavior on both readers. Include a stale expected-tip push at the writer and confirm rejection.
-- [ ] Recover a previously published revision using existing signed data. Record staging commands, expected states, and independent checks for signed record delivery, Git fetchability, and the app link.
+- [ ] Record staging commands, expected states, and independent checks for signed record delivery, Git fetchability, and the app link.
 
 ## Ownership and scope
+
+Backwards compatibility is out of scope. The signed update format, bundle layout, and feed records can change. Use fresh publications for acceptance testing and plan a clean cutover for the writer and replicas.
 
 APDS CLI owns writer validation, Git recovery, and serving refs. APDS and AndFS own record and block transfer. ANProto App owns gateway and feed availability behavior. Start with the existing single-repository route. Multi-repository discovery and review workflows have separate work orders.
 
