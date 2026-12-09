@@ -6,6 +6,10 @@ Start Wednesday, December 9, 2026. First deliverable: one canonical branch updat
 
 A local push can succeed and its signed announcement can reach APDS before the public Git replica can serve the linked commit. The runbook verifies announcement delivery and public Git refs independently. The distributed review work order records a related failure where a relay had the signed update but lacked the AndFS manifest. Reproduce the issue for an enrolled repository to identify which stage fails there.
 
+## Bootstrap constraint
+
+Use ordinary Git clone only to obtain the smallest runnable bootstrap that can connect to ANProto peers, verify signed repository updates, and retrieve AndFS blocks. Document the exact seed contents and why each is needed to join. Once the bootstrap is running, reconstruct the rest of ANProto from signed records and Git bundles replicated over ANProto. Keep the complete ANProto source tree and history outside the seed. Ordinary Git clone and fetch from a recovered replica remain available to Git clients.
+
 ## Implementation
 
 1. Trace one native `git push` through the APDS CLI writer, signed update, AndFS storage and transfer, replica ref selection, and app gateway. Record the repository ID, full ref, old and new Git object IDs, signed update ID, and bundle manifest ID. Inspect what the current signed format already binds before changing it.
@@ -17,7 +21,8 @@ A local push can succeed and its signed announcement can reach APDS before the p
 
 Use two independent local nodes, disposable identities and stores, and an enrolled branch behind the app gateway.
 
-- [ ] Seed tip A. Push B with native Git. Deliver its signed update before the bundle. Confirm `git ls-remote` still shows A and the app reports B as pending.
+- [ ] Start a clean receiving node from the minimal Git seed with empty ANProto and Git stores. Disable access to the seed remote and any other Git source after bootstrap. Using only ANProto peers, recover the enrolled repository at A and verify its exact ref and tree and that the recovered source builds.
+- [ ] With the replica serving A, push B with native Git. Deliver its signed update before the bundle. Confirm `git ls-remote` still shows A and the app reports B as pending.
 - [ ] Transfer the bundle and stop the writer. Restart the receiving reader with an empty Git cache. From the app gateway, clone or fetch B, verify the exact object ID and a file at B, and run `git fsck --full` in the clone. Confirm the feed link opens B.
 - [ ] Repeat with a missing or corrupt block, a mismatched signed ref, duplicate delivery, and a crash before ref publication. Verify continued service at A and recovery to B once valid dependencies arrive.
 - [ ] Send competing updates from A in opposite orders. Verify the documented selection or conflict behavior on both readers. Include a stale expected-tip push at the writer and confirm rejection.
