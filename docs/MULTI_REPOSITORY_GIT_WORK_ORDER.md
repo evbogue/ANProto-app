@@ -4,8 +4,6 @@
 
 Let someone open a repository advertised on ANProto in ANProto App and browse its verified Git history by repository ID, without an operator configuring a separate app route for each repository. APDS is the first additional repository to exercise the path; the solution must work for other publishers too.
 
-The [distributed Git review work order](DISTRIBUTED_GIT_REVIEW_WORK_ORDER.md) uses a branch review to test bundle recovery and exact commit links without advancing the canonical ref.
-
 ## Current state (1 December 2026)
 
 - The app already has repository-scoped workspace routes and views (`anproto-app/src/Workspace.jsx`, `shared/client/runtime/workspace-git.js`) and Git record cards in the feed. These views request `/api/git/<repo-id>/...`.
