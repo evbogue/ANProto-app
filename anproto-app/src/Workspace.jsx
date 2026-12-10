@@ -37,6 +37,7 @@ export function Repository({ hash, onDiscuss }) {
         if (!controller.signal.aborted) setResult(previous => ({
           ...(previous?.hash === hash ? previous : null), hash, attempt,
           error: error.status === 404 ? 'Repository, revision, or path not found.'
+            : error.status === 409 ? 'This commit is waiting for its Git bundle.'
             : error.status === 400 ? 'This repository link is invalid.'
             : 'Git status is unavailable. Check the Wiredove Git gateway.',
         }))
