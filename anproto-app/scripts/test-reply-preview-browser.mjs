@@ -14,6 +14,7 @@ import { an } from '../../shared/vendor/anproto/an.js'
 import { yaml } from '../../shared/vendor/apds/yaml.js'
 import nacl from '../../shared/vendor/anproto/lib/nacl-fast-es.js'
 import { replyExcerpt, parentChangedSinceReply } from '../src/reply-preview.js'
+import { feedPostExcerpt } from '../src/feed-post-excerpt.js'
 
 const originalRevision = { id: 'original' }
 const newerRevision = { id: 'newer' }
@@ -32,6 +33,10 @@ assert.equal(replyExcerpt(record({ type: 'video', andfs: 'x', body: '/#video', m
 const long = replyExcerpt(record({ body: '🛶'.repeat(120) }))
 assert.equal([...long].length, 100)
 assert.ok(long.endsWith('…'))
+assert.equal(feedPostExcerpt('x'.repeat(280)), null)
+assert.equal(feedPostExcerpt('👨‍👩‍👧‍👦'.repeat(280)), null)
+assert.equal(feedPostExcerpt('[short label](https://example.com/' + 'x'.repeat(300) + ')'), null)
+assert.equal(feedPostExcerpt('x'.repeat(281)), 'x'.repeat(280) + '…')
 
 nacl.setPRNG(bytes => crypto.getRandomValues(bytes))
 process.env.APDS_TEST_CHECKOUT ||= resolve('../apds')
@@ -97,6 +102,7 @@ try {
   await publish(author, 'Scrollable content below the link. '.repeat(150), { name: 'Parent Author', reply: deepLink })
   // A fresh reader can see this message before receiving anything from its recipient.
   const undiscoveredRecipient = (await an.gen()).slice(0, 44)
+  const longPost = await publish(replier, 'A longer story. '.repeat(30) + '\n\nEnd of the long story.', { name: 'Replier' })
   const publicMessage = await publish(replier, 'Public message to an undiscovered recipient', {
     name: 'Replier', image: '', replyto: undiscoveredRecipient,
   })
@@ -147,6 +153,24 @@ try {
       await page.getByRole('heading', { name: shortRecipient, exact: true, level: 1 }).waitFor()
     }
     await page.goto(origin + '/app#author/' + encodeURIComponent(replier.slice(0, 44)))
+    if (!hidden) {
+      const longCard = page.locator('[data-slot="card"]').filter({ has: page.locator('a[href="#' + longPost + '"] > time') })
+      const toggle = longCard.getByRole('button', { name: 'Expand post', exact: true })
+      await toggle.waitFor()
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+      assert.equal(await longCard.getByText('End of the long story.', { exact: true }).count(), 0)
+      await toggle.click()
+      await longCard.getByText('End of the long story.', { exact: true }).waitFor()
+      const collapse = longCard.getByRole('button', { name: 'Collapse post', exact: true })
+      assert.equal(await collapse.getAttribute('aria-expanded'), 'true')
+      await collapse.click()
+      await toggle.waitFor()
+      assert.equal(await longCard.getByText('End of the long story.', { exact: true }).count(), 0)
+      await longCard.locator('a[href="#' + longPost + '"] > time').click()
+      await page.getByRole('list', { name: 'Thread' }).getByText('End of the long story.', { exact: true }).waitFor()
+      assert.equal(await page.getByRole('button', { name: 'Expand post', exact: true }).count(), 0)
+      await page.goto(origin + '/app#author/' + encodeURIComponent(replier.slice(0, 44)))
+    }
     const missingLink = page.locator('a').filter({ hasText: 'Replying to a message' }).and(page.locator('[href="#' + 'a'.repeat(43) + '="]'))
     await missingLink.waitFor()
     assert.equal((await missingLink.textContent()).trim(), 'Replying to a message')
