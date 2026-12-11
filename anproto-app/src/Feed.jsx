@@ -24,6 +24,7 @@ import { HelpPopover } from './HelpPopover'
 import { MessageAuthorHeader } from './MessageAuthorHeader'
 import { PostBody } from './PostBody'
 import { PostCard } from './PostCard'
+import { ReplyContext } from './ReplyContext'
 import { replyExcerpt, parentChangedSinceReply } from './reply-preview.js'
 import { VirtualPosts } from './VirtualPosts'
 import { bootstrapAuthor, useBootstrapTimeline } from './sync/use-bootstrap-timeline'
@@ -357,23 +358,27 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     })
   }
 
-  function renderPost(post, { showParent = true, selected = false } = {}) {
-    const repository = messages.byId.get(gitRepositoryId(post))
-    const repoName = gitCardType(repository?.parsed) === 'Repository' ? repository.parsed.name.trim() : undefined
-    const id = showParent && replyParentId(post)
-    const parentPost = messages.byId.get(id)
+  function getReplyContext(id, revision, fallbackParent) {
+    if (!id) return null
+    const parentPost = messages.byId.get(id) || fallbackParent
     const parentHidden = parentPost && (blocked(parentPost.author) || moderation.muted?.includes(parentPost.author)
       || moderation.hidden?.includes(id))
     const visibleParent = parentPost && !parentHidden
     const parentEdits = visibleParent ? messages.edits.get(id) : undefined
     const parentEdit = parentEdits?.[0]
-    const replyContext = id && {
+    return {
       id,
       author: visibleParent ? profiles.get(parentPost.author)?.name?.value || authorName(parentPost) : null,
       excerpt: visibleParent ? replyExcerpt(parentPost, parentEdit || parentPost) : '',
       parentEdited: Boolean(parentEdit),
-      parentChanged: visibleParent && parentChangedSinceReply(post.parsed.replyRevision, parentPost, parentEdits),
+      parentChanged: visibleParent && parentChangedSinceReply(revision, parentPost, parentEdits),
     }
+  }
+
+  function renderPost(post, { showParent = true, selected = false } = {}) {
+    const repository = messages.byId.get(gitRepositoryId(post))
+    const repoName = gitCardType(repository?.parsed) === 'Repository' ? repository.parsed.name.trim() : undefined
+    const replyContext = showParent && getReplyContext(replyParentId(post), post.parsed.replyRevision)
     const recipient = !replyParentId(post) && post.parsed.replyto
     const recipientContext = isMessageHash(recipient) && !blocked(recipient) && {
       id: recipient,
@@ -665,10 +670,12 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     const promptForProfile = reviewing && review.profileInitial && review.profile === undefined
     const publicationDisabled = !identity || (!body.trim() && !attachments.length) || attachmentsDisabled || pending !== false
     const recipient = context?.recipient
+    const replyContext = context?.kind === 'reply'
+      ? getReplyContext(context.post.id, context.replyRevision, context.post) : null
     const label = editing ? 'Edit message' : recipient ? 'Public message to ' + profileName
-      : context ? 'Replying to ' + authorName(context.post) : 'Message'
+      : replyContext ? (replyContext.author ? 'Replying to ' + replyContext.author : 'Replying to a message') : 'Message'
     const placeholder = editing ? 'Edit your message…' : recipient ? 'Write a public message…'
-      : context ? 'Reply to ' + authorName(context.post) + '…' : 'Write a post…'
+      : replyContext ? (replyContext.author ? 'Reply to ' + replyContext.author + '…' : 'Write a reply…') : 'Write a post…'
     return (
       <div className="space-y-3">
         <MessageAuthorHeader name={composerProfile?.metadata.name || ownName || name.trim() || identity?.slice(0, 12) || 'You'}
@@ -676,6 +683,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           href={identity && !popup ? socialHref(identity) : undefined} className="px-0">
           <span>Now</span>
         </MessageAuthorHeader>
+        <ReplyContext context={replyContext} />
         {recipient && (
           <p className="break-words text-sm text-muted-foreground">
             Public message to{' '}

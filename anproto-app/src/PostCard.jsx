@@ -11,6 +11,7 @@ import { authorHref, authorName, socialHref } from './messages'
 import { gitCardLinks, gitCardType } from './git-records'
 import { MessageAuthorHeader } from './MessageAuthorHeader'
 import { PostBody } from './PostBody'
+import { ReplyContext } from './ReplyContext'
 import { ShareLink } from './ShareLink'
 
 const actionClass = 'max-sm:px-1.5 text-muted-foreground hover:bg-accent focus-visible:bg-accent dark:hover:bg-accent'
@@ -59,17 +60,7 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
       </MessageAuthorHeader>
       <CardContent>
         {!concealed && replyContext && (
-          <a className="mb-2 block min-w-0 rounded-r-md border-l-2 border-muted-foreground/40 bg-muted/50 px-2 py-1 text-xs text-muted-foreground underline-offset-2 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-            href={socialHref(replyContext.id)}>
-            <span className="flex flex-wrap items-baseline gap-x-2">
-              <span className="min-w-0 truncate font-medium">
-                {replyContext.author ? 'Replying to ' + replyContext.author : 'Replying to a message'}
-              </span>
-              {replyContext.parentEdited && <span className="shrink-0">Parent edited</span>}
-              {replyContext.parentChanged && <span>Changed since this reply</span>}
-            </span>
-            {replyContext.excerpt && <span className="block truncate">{replyContext.excerpt}</span>}
-          </a>
+          <div className="mb-2"><ReplyContext context={replyContext} /></div>
         )}
         {concealed
           ? (blocked ? 'Author blocked.' : muted ? 'Author muted.' : 'Message hidden.')
