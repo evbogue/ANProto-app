@@ -4,7 +4,7 @@ import { apdsAndFS, MAX_MANIFEST } from '../../shared/vendor/andfs/andfs.js'
 import { saveIdentityBackupFile, validateIdentityBackup } from '../../shared/client/core/identity-backup.js'
 import { createArtifactSession } from '../../shared/client/runtime/artifact-session.js'
 import { createBrowserStore } from '../../shared/client/runtime/browser-store.js'
-import { createProtocol } from '../../shared/client/protocol.js'
+import { createProtocol, isMessageHash } from '../../shared/client/protocol.js'
 import { an } from '../../shared/vendor/anproto/an.js'
 import { yaml } from '../../shared/vendor/apds/yaml.js'
 import { gitCardType, withGitActivity } from './git-records'
@@ -114,6 +114,38 @@ export async function fetchSiteRecord(id, signal, source = '/api/record-sync') {
   const { signature, content } = records[0] || {}
   const post = await protocol.verify(signature, content, { maxBytes: 2 * 1024 * 1024 })
   return post?.id === id ? post : null
+}
+
+async function readPublishingHead(author) {
+  const signal = AbortSignal.timeout(10000)
+  const url = new URL('/api/record-sync/tips', endpoint)
+  url.searchParams.set('author', author)
+  const seen = new Set()
+  let latest
+  while (true) {
+    const page = await readJSON(url, signal)
+    const row = page.authors?.[0]
+    if (page.version !== 2 || page.authors?.length !== 1 || row?.author !== author ||
+        !Array.isArray(row.heads) || row.heads.length > 16 || typeof row.more !== 'boolean') {
+      throw Error('Invalid author-head response.')
+    }
+    const ids = row.heads.map(head => {
+      if (head?.author !== author || !isMessageHash(head.id) || seen.has(head.id)) {
+        throw Error('Invalid author head.')
+      }
+      seen.add(head.id)
+      return head.id
+    })
+    for (const post of await Promise.all(ids.map(id => fetchSiteRecord(id, signal)))) {
+      if (post?.author !== author || !post.parsed || String(post.parsed.type || '').startsWith('git-')) {
+        throw Error('Could not verify the author head.')
+      }
+      if (!latest || newestFirst(post, latest) < 0) latest = post
+    }
+    if (!row.more) return latest
+    if (!ids.length) throw Error('Invalid author-head continuation.')
+    url.searchParams.set('after', ids.at(-1))
+  }
 }
 
 export async function readFeed(hosted, signal, previous, browsing) {
@@ -375,6 +407,20 @@ async function withProfilePhoto(metadata, photo, store, author) {
 
 const localProfileKey = author => 'local-profile:' + author
 
+async function restorePublishingHead(hosted, author, { apds, session, store }) {
+  if (await store.get('identity-needs-pull') !== author) return
+  if (hosted) {
+    await session.pull()
+  } else {
+    const head = await readPublishingHead(author)
+    if (head) {
+      await session.ingest(head)
+      await apds.put('previous', head.id)
+    }
+  }
+  await store.delete('identity-needs-pull')
+}
+
 export async function readLocalProfile(author) {
   const record = await identityStore(hostedPreview).get(localProfileKey(author))
   if (!record) return null
@@ -387,10 +433,7 @@ export async function publishProfile(hosted, author, metadata, photo) {
     const { apds, session, store } = await openWriter(hosted)
     if (!author || await apds.pubkey() !== author) throw Error('This identity cannot edit the profile.')
     if ((await store.get('outbox'))?.length) throw Error('Retry the pending publication before saving your profile.')
-    if (await store.get('identity-needs-pull') === author) {
-      await session.pull()
-      await store.delete('identity-needs-pull')
-    }
+    await restorePublishingHead(hosted, author, { apds, session, store })
     if (!photo) {
       const local = await readLocalProfile(author)
       for (const field of ['image', 'image_original']) {
@@ -433,10 +476,7 @@ export async function publishPost(hosted, expectedKey, body, metadata, { editAut
     if (metadata.edit && (!author || author !== editAuthor)) throw new Error('Only the original author can edit this message.')
     if (!author) throw new Error('Choose a public key before publishing.')
     if (author !== expectedKey) throw new Error('The identity changed. Reload before publishing.')
-    if (author && await store.get('identity-needs-pull') === author) {
-      await session.pull()
-      await store.delete('identity-needs-pull')
-    }
+    await restorePublishingHead(hosted, author, { apds, session, store })
     if ((profile?.photo || attachments.length) && (await store.get('outbox'))?.length) {
       throw Error('Retry the pending publication before uploading media.')
     }

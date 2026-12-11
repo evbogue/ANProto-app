@@ -98,22 +98,37 @@ try {
   // A fresh reader can see this message before receiving anything from its recipient.
   const undiscoveredRecipient = (await an.gen()).slice(0, 44)
   const publicMessage = await publish(replier, 'Public message to an undiscovered recipient', {
-    name: 'Replier', replyto: undiscoveredRecipient,
+    name: 'Replier', image: '', replyto: undiscoveredRecipient,
   })
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
   for (const hidden of [false, true]) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' })
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
+    await context.route(origin + '/vendor/apds/yaml.js', route => route.fulfill({
+      contentType: 'application/javascript', path: 'shared/vendor/apds/yaml.js',
+    }))
     await context.route('https://esm.sh/gh/evbogue/apds@4934fac/apds.js', route => route.fulfill({
       contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' },
       body: `
         const values = new Map()
+        const records = []
         const key = ${JSON.stringify(replier)}
+        let text
         export const apds = {
           start: async () => {}, pubkey: async () => key.slice(0, 44), keypair: async () => key,
           getOpenedLog: async () => [], getHashLog: async () => [], getLatest: async () => null,
           get: async id => values.get(id) ?? null, put: async (id, value) => values.set(id, value),
-          make: async () => {}, add: async () => {},
+          query: async () => records,
+          parseYaml: async content => {
+            const { yaml } = await import(${JSON.stringify(origin + '/vendor/apds/yaml.js')})
+            return yaml.parse(content)
+          },
+          make: async content => { text = content }, add: async signature => {
+            const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(signature))
+            const hash = btoa(String.fromCharCode(...new Uint8Array(bytes)))
+            values.set(hash, signature)
+            records.push({ hash, author: signature.slice(0, 44), ts: Date.now(), text })
+          },
           createYaml: async (metadata, body) => '---\\n' + Object.entries(metadata)
             .map(([k, v]) => k + ': ' + JSON.stringify(v)).join('\\n') + '\\n---\\n' + body,
         }
@@ -176,12 +191,34 @@ try {
       const field = page.getByRole('textbox', { name: 'Replying to Parent Author' })
       await field.fill('Reply composed in the app')
       await page.getByRole('button', { name: 'Preview', exact: true }).click()
+      // Seed the same pending head lookup as the identity import flow.
+      await page.evaluate(async author => {
+        await new Promise((resolve, reject) => {
+          const request = indexedDB.open('wiredove-shadcn-preview-archive:application', 1)
+          request.onupgradeneeded = () => request.result.createObjectStore('state')
+          request.onerror = () => reject(request.error)
+          request.onsuccess = () => {
+            const transaction = request.result.transaction('state', 'readwrite')
+            transaction.objectStore('state').put(author, 'identity-needs-pull')
+            transaction.oncomplete = () => { request.result.close(); resolve() }
+            transaction.onabort = () => reject(transaction.error)
+          }
+        })
+      }, replier.slice(0, 44))
+      await page.route('**/api/application?after=*', route => route.abort())
+      const lookup = page.waitForResponse(r => new URL(r.url()).pathname === '/api/record-sync/tips'
+        && new URL(r.url()).searchParams.get('author') === replier.slice(0, 44) && r.ok())
       const saved = page.waitForResponse(r => new URL(r.url()).pathname === '/api/application' && r.request().method() === 'POST' && r.ok())
       await page.getByRole('button', { name: 'Publish', exact: true }).click()
+      await lookup
       const artifact = (await saved).request().postDataJSON()
+      await page.unroute('**/api/application?after=*')
       const signed = await protocol.verify(artifact.signature, artifact.content)
       assert.equal(signed.parsed.reply, parent)
       assert.equal(signed.parsed.replyRevision, latestId)
+      assert.equal(signed.parsed.previous, publicMessage)
+      assert.equal(signed.parsed.name, 'Replier')
+      assert.equal(signed.parsed.image, '')
 
       const recipientKey = author.slice(0, 44)
       const recipientHref = '#author/' + encodeURIComponent(recipientKey)
