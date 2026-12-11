@@ -44,6 +44,12 @@ setRecordSources(additionalTipSources, {
     ? [new URL(defaultRelay.replace(/^ws/, 'http')).origin] : [],
 })
 
+export function bundlePeerOrigins() {
+  const relays = configuredRelays()
+  if (configuredURL('apds-relay') && defaultEnabled(relayPreference)) relays.unshift(defaultRelay)
+  return [...new Set(relays.map(relay => new URL(relay.replace(/^ws/, 'http')).origin))]
+}
+
 function defaultEnabled(key) {
   try { return localStorage.getItem(key) !== 'false' }
   catch { return true }

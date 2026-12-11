@@ -1,4 +1,4 @@
-// Prepare from the repository gateway, then send the exact owner-signed
+// Prepare from the repository gateway, then send the exact writer-signed
 // Git record only after explicit review. Do not use the social outbox,
 // which would overwrite the Git predecessor with an author-chain head.
 const hash = /^[A-Za-z0-9+/]{43}=$/
@@ -10,8 +10,12 @@ export function normalizeProposal(value) {
   return id
 }
 
+export function canAccept(repository, identity) {
+  return Boolean(identity && (identity === repository.owner || repository.writers?.includes(identity)))
+}
+
 export function checkAcceptanceFields(fields, repository, identity, proposal) {
-  if (identity !== repository.owner || fields?.anbot !== 1 || fields.type !== 'git-update' ||
+  if (!canAccept(repository, identity) || fields?.anbot !== 1 || fields.type !== 'git-update' ||
     fields.repo?.format !== 'anproto' || fields.repo.id !== repository.recordId ||
     fields.ref !== repository.ref || fields.previous !== repository.updateId ||
     (fields.policy ?? null) !== (repository.policyId ?? null) || fields.proposal !== proposal ||
@@ -41,7 +45,7 @@ export async function prepareAcceptance({ repository, identity, proposal, fetchI
   const id = normalizeProposal(proposal)
   const url = endpoint(repository) + '?proposal=' + encodeURIComponent(id)
   const { owner, fields } = await readResult(await fetchImpl(url, { cache: 'no-store' }))
-  if (owner !== identity) throw Error('Only the repository owner can accept.')
+  if (owner !== repository.owner || !canAccept(repository, identity)) throw Error('Only the owner or a writer for this ref can accept.')
   return checkAcceptanceFields(fields, repository, identity, id)
 }
 export async function sendAcceptance({ repository, identity, fields, store, sign, verify, fetchImpl = fetch }) {

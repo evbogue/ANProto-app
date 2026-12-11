@@ -73,6 +73,11 @@ try {
   const args = { repository, identity, proposal: Buffer.from(fields.proposal, 'base64').toString('base64url'), fetchImpl }
   const preview = await prepareAcceptance(args)
   assert.deepEqual(preview, fields)
+  const delegate = hash(9)
+  const granted = { ...repository, writers: [delegate] }
+  assert.deepEqual(await prepareAcceptance({ ...args, repository: granted, identity: delegate }), fields)
+  await assert.rejects(() => prepareAcceptance({ ...args, repository: { ...granted, ref: 'refs/heads/other' },
+    identity: delegate }), /changed/)
   assert.equal(submissions, 0, 'review cannot publish')
   await assert.rejects(() => prepareAcceptance({ ...args, identity: hash(9) }), /owner/)
   const send = { ...args, fields: preview, store, sign, verify }
@@ -84,7 +89,7 @@ try {
   await assert.rejects(() => sendAcceptance({ ...send, fields: { ...preview, previous: hash(6) } }), /changed/)
   const denied = await gateway(new Request('http://test/api/git/' + repository.id + '/accept-proposal', { method: 'DELETE' }))
   assert.equal(denied.status, 405)
-  console.log('PASS: owner-only review, exact Git predecessor, gateway POST, same-artifact retry and stale head rejection')
+  console.log('PASS: owner and ref-scoped writer review, exact Git predecessor, gateway POST, same-artifact retry and stale head rejection')
   if (process.env.ANPROTO_TEST_BROWSER === '1') {
     submissions = 0
     received.length = 0

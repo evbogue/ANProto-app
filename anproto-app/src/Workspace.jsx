@@ -13,7 +13,7 @@ import { gitHref, parseGitRoute } from './git-route.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { hash as blockHash, parseManifest, validHash } from '../../shared/vendor/andfs/core.js'
 import { acceptGitProposal, fetchSiteRecord, publishGitRecord, hostedPreview } from './social'
-import { prepareAcceptance } from './merge-acceptance.js'
+import { canAccept, prepareAcceptance } from './merge-acceptance.js'
 
 // A repository created in this browser may not be served by the Git gateway
 // yet (fresh self-host, reader still syncing). Remember it locally so the
@@ -74,10 +74,10 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
   const { data, request } = current || {}
   const revision = data?.revision.commit
   const href = (kind, options = {}) => gitHref({ repo: request.repo, kind, ...options })
-  const pinned = (kind, path = '') => href(kind, { rev: revision, path })
+  const pinned = (kind, path = '') => href(kind, { rev: data?.pinnedUpdate ? request.rev : revision, path })
   const pinnedView = () => request.kind === 'compare'
     ? href('compare', { base: data.base.commit, head: revision, path: data.path })
-    : href(request.kind, { rev: revision, path: data.path, offset: data.offset })
+    : href(request.kind, { rev: data.pinnedUpdate ? request.rev : revision, path: data.path, offset: data.offset })
   const filesActive = ['overview', 'tree', 'blob'].includes(request?.kind)
   const createdRepo = request?.repo || parseGitRoute(hash)?.repo
   const created = !data && createdRepo && identity
@@ -90,7 +90,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="break-all text-lg">{data?.repository.name || created?.name || 'Repository'}</CardTitle>
           <div className="flex flex-wrap gap-2">
-            {!readOnly && <OpenByHash />}
+            <OpenByHash />
             {!readOnly && identity && <RepositoryAction kind="create" identity={identity} />}
             {!readOnly && identity && data?.repository.owner === identity && data?.repository.recordId &&
               <RepositoryAction kind="writer" identity={identity} repository={data.repository} />}
@@ -123,12 +123,12 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
               <CopyValue label="Copy clone URL" value={cloneUrl} />
               {(request.rev || !filesActive) && <RepoLink href={href('overview')}>Latest files</RepoLink>}
               <CopyValue label="Copy repository hash" value={data.repository.recordId || request.repo} />
-              {data.repository.updateId && <DownloadBundle repository={data.repository} />}
-              {!readOnly && identity && data.repository.updateId &&
+              {data.repository.updateId && <DownloadBundle repository={data.repository} updateId={data.pinnedUpdate || data.repository.updateId} />}
+              {!data.pinnedUpdate && !readOnly && identity && data.repository.updateId &&
                 <ForkRepository identity={identity} repository={data.repository} revision={revision} />}
-              {!readOnly && identity && data.repository.updateId &&
+              {!data.pinnedUpdate && !readOnly && identity && data.repository.updateId &&
                 <MergeProposal identity={identity} repository={data.repository} revision={revision} />}
-              {!readOnly && identity && data.repository.updateId && data.repository.owner === identity &&
+              {!data.pinnedUpdate && !readOnly && identity && data.repository.updateId && canAccept(data.repository, identity) &&
                 <AcceptMerge identity={identity} repository={data.repository} revision={revision} />}
             </div>
             <WritersList identity={identity} repository={data.repository} />
@@ -178,23 +178,43 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
   )
 }
 
+async function findGitRecord(id) {
+  const local = await fetchSiteRecord(id, AbortSignal.timeout(5000)).catch(() => null)
+  if (local) return local
+  const { bundlePeerOrigins } = await import('./peer-connections')
+  for (const origin of bundlePeerOrigins()) {
+    const record = await fetchSiteRecord(id, AbortSignal.timeout(5000), origin + '/records/sync').catch(() => null)
+    if (record) return record
+  }
+  return null
+}
+
 function OpenByHash() {
   const [open, setOpen] = useState(false)
   const [value, setValue] = useState('')
   const [error, setError] = useState('')
-  const submit = event => {
+  const submit = async event => {
     event.preventDefault()
     const repo = value.trim().replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-    if (!/^[A-Za-z0-9_-]{43}$/.test(repo)) { setError('Paste a repository hash.'); return }
-    setOpen(false)
-    location.hash = gitHref({ repo, kind: 'overview' })
+    if (!/^(?:[A-Za-z0-9+/]{43}=|[A-Za-z0-9_-]{43})$/.test(value.trim())) { setError('Paste a repository or update hash.'); return }
+    try {
+      const id = repo.replace(/-/g, '+').replace(/_/g, '/') + '='
+      const post = await findGitRecord(id)
+      if (post?.parsed.type === 'git-update' && post.parsed.repo?.format === 'anproto') {
+        const parent = post.parsed.repo.id.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+        location.hash = gitHref({ repo: parent, kind: 'overview', rev: 'update:' + repo })
+      } else if (!post || post.parsed.type === 'git-repo') {
+        location.hash = gitHref({ repo, kind: 'overview' })
+      } else throw Error('This hash identifies neither a repository nor a Git update.')
+      setOpen(false)
+    } catch (err) { setError(err.message) }
   }
   return <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger asChild><Button variant="outline" size="sm">Open by hash</Button></DialogTrigger>
     <DialogContent>
-      <DialogHeader><DialogTitle>Open repository by hash</DialogTitle></DialogHeader>
+      <DialogHeader><DialogTitle>Open repository or update by hash</DialogTitle></DialogHeader>
       <form className="space-y-4" onSubmit={submit}>
-        <div className="space-y-2"><Label htmlFor="git-open-hash">Repository hash</Label>
+        <div className="space-y-2"><Label htmlFor="git-open-hash">Repository or update hash</Label>
           <Input id="git-open-hash" value={value} onChange={event => setValue(event.target.value)}
             autoComplete="off" spellCheck={false} autoFocus /></div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -207,21 +227,35 @@ function OpenByHash() {
 // Download the signed update's AndFS bundle chunk by chunk. Verified chunks
 // are kept in the Cache API, so an interrupted download resumes instead of
 // restarting; every chunk is checked against its hash before use.
-function DownloadBundle({ repository }) {
+async function verifiedBundleBlock(id, unavailable, invalid) {
+  const read = async url => {
+    const response = await fetch(url, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(5000) })
+    if (!response.ok) throw Error(unavailable)
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    if (await blockHash(bytes) !== id) throw Error(invalid)
+    return bytes
+  }
+  try { return await read('/blocks/' + id) } catch (localError) {
+    const { bundlePeerOrigins } = await import('./peer-connections')
+    for (const origin of bundlePeerOrigins()) {
+      try { return await read(origin + '/andfs/blocks/' + id) } catch { /* Try the next configured peer. */ }
+    }
+    throw localError
+  }
+}
+
+function DownloadBundle({ repository, updateId }) {
   const [progress, setProgress] = useState(null)
   const [error, setError] = useState('')
   async function download() {
     setError('')
     try {
-      const update = (await fetchSiteRecord(repository.updateId, AbortSignal.timeout(10000)))?.parsed
+      const update = (await findGitRecord(updateId))?.parsed
       if (update?.type !== 'git-update' || update.repo?.id !== repository.recordId ||
           update.ref !== repository.ref || update.bundle?.format !== 'andfs-v1' || !validHash(update.bundle.id)) {
         throw Error('Could not verify the selected repository update.')
       }
-      const manifestResponse = await fetch('/blocks/' + update.bundle.id)
-      if (!manifestResponse.ok) throw Error('Bundle manifest unavailable from this node.')
-      const manifestBytes = new Uint8Array(await manifestResponse.arrayBuffer())
-      if (await blockHash(manifestBytes) !== update.bundle.id) throw Error('Bundle manifest failed verification.')
+      const manifestBytes = await verifiedBundleBlock(update.bundle.id, 'Bundle manifest unavailable.', 'Bundle manifest failed verification.')
       const manifest = parseManifest(manifestBytes)
       const cache = await globalThis.caches?.open('anproto-bundle-chunks').catch(() => null)
       const parts = []
@@ -236,10 +270,8 @@ function DownloadBundle({ repository }) {
           else await cache.delete('/blocks/' + chunkId)
         }
         if (!bytes) {
-          const response = await fetch('/blocks/' + chunkId)
-          if (!response.ok) throw Error(`Chunk ${done + 1} of ${manifest.chunks.length} unavailable; retry to resume.`)
-          bytes = new Uint8Array(await response.arrayBuffer())
-          if (await blockHash(bytes) !== chunkId) throw Error('A bundle chunk failed verification.')
+          bytes = await verifiedBundleBlock(chunkId, `Chunk ${done + 1} of ${manifest.chunks.length} unavailable; retry to resume.`,
+            'A bundle chunk failed verification.')
           if (cache) await cache.put('/blocks/' + chunkId, new Response(bytes)).catch(() => {})
         }
         if (bytes.length !== Math.min(manifest.chunkSize, manifest.size - done * manifest.chunkSize)) {
@@ -373,7 +405,7 @@ function MergeProposal({ identity, repository, revision }) {
   </Dialog>
 }
 
-// Accept merge: owner-only. Publishes the git-update referencing the
+// Accept a merge as an authorized writer. Publishes the git-update referencing the
 // proposal ID; the branch fast-forwards to the pinned fork commit.
 // A proposal alone moves nothing.
 function AcceptMerge({ identity, repository, revision }) {
