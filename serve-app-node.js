@@ -77,7 +77,7 @@ const notificationWrites = new Set(['/api/notifications/subscribe', '/api/notifi
 const previewFiles = new Set(['/post-notifications.js', '/vapid-public-key', '/manifest.webmanifest', '/dove512x512.png',
   '/anproto-icon.svg', '/anproto-icon-16.png', '/anproto-apple-touch.png', '/anproto-app-192.png', '/anproto-app-512.png',
 ])
-const readPaths = /^(?:\/(?:blobs|media)\/.+|\/api\/(?:public-record|git\/.+)|\/sync\/status|\/[A-Za-z0-9_-]{8,43})$/
+const readPaths = /^(?:\/(?:blobs|blocks|media)\/.+|\/api\/(?:public-record|git\/.+)|\/sync\/status|\/[A-Za-z0-9_-]{8,43})$/
 
 const sourceRepo = process.env.ANPROTO_GIT_REPO
 const sourceGateway = createWorkspaceGitGateway(process.env.ANPROTO_GIT_UPSTREAM)

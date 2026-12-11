@@ -88,6 +88,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="break-all text-lg">{data?.repository.name || created?.name || 'Repository'}</CardTitle>
           <div className="flex flex-wrap gap-2">
+            {!readOnly && <OpenByHash />}
             {!readOnly && identity && <RepositoryAction kind="create" identity={identity} />}
             {!readOnly && identity && data?.repository.owner === identity && data?.repository.recordId &&
               <RepositoryAction kind="writer" identity={identity} repository={data.repository} />}
@@ -120,6 +121,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
               <CopyValue label="Copy clone URL" value={cloneUrl} />
               {(request.rev || !filesActive) && <RepoLink href={href('overview')}>Latest files</RepoLink>}
               <CopyValue label="Copy repository hash" value={data.repository.recordId || request.repo} />
+              {data.repository.updateId && <DownloadBundle repository={data.repository} />}
             </div>
             <nav aria-label="Repository views" className="flex flex-wrap gap-1 border-b pb-2">
               <RepoLink current={filesActive} href={pinned('overview')}>Files</RepoLink>
@@ -165,6 +167,92 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
       </CardContent>
     </Card>
   )
+}
+
+function OpenByHash() {
+  const [open, setOpen] = useState(false)
+  const [value, setValue] = useState('')
+  const [error, setError] = useState('')
+  const submit = event => {
+    event.preventDefault()
+    const repo = value.trim().replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+    if (!/^[A-Za-z0-9_-]{43}$/.test(repo)) { setError('Paste a repository hash.'); return }
+    setOpen(false)
+    location.hash = gitHref({ repo, kind: 'overview' })
+  }
+  return <Dialog open={open} onOpenChange={setOpen}>
+    <DialogTrigger asChild><Button variant="outline" size="sm">Open by hash</Button></DialogTrigger>
+    <DialogContent>
+      <DialogHeader><DialogTitle>Open repository by hash</DialogTitle></DialogHeader>
+      <form className="space-y-4" onSubmit={submit}>
+        <div className="space-y-2"><Label htmlFor="git-open-hash">Repository hash</Label>
+          <Input id="git-open-hash" value={value} onChange={event => setValue(event.target.value)}
+            autoComplete="off" spellCheck={false} autoFocus /></div>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <div className="flex justify-end"><Button type="submit">Open</Button></div>
+      </form>
+    </DialogContent>
+  </Dialog>
+}
+
+// Download the signed update's AndFS bundle chunk by chunk. Verified chunks
+// are kept in the Cache API, so an interrupted download resumes instead of
+// restarting; every chunk is checked against its hash before use.
+function DownloadBundle({ repository }) {
+  const [progress, setProgress] = useState(null)
+  const [error, setError] = useState('')
+  async function download() {
+    setError('')
+    try {
+      const recordResponse = await fetch('/api/record-sync?id=' + encodeURIComponent(repository.updateId))
+      const record = (await recordResponse.json())?.records?.[0]
+      const bundleId = record?.content?.match(/bundle:\s*\n\s*format: andfs-v1\s*\n\s*id: ([A-Za-z0-9_-]{43})/)?.[1]
+      if (!bundleId) throw Error('Bundle reference not found in the signed update.')
+      const manifestResponse = await fetch('/blocks/' + bundleId)
+      if (!manifestResponse.ok) throw Error('Bundle manifest unavailable from this node.')
+      const manifest = await manifestResponse.json()
+      if (manifest.andfs !== 1 || !Array.isArray(manifest.chunks)) throw Error('Invalid bundle manifest.')
+      const cache = await caches.open('anproto-bundle-chunks').catch(() => null)
+      const parts = []
+      let done = 0
+      setProgress({ done, total: manifest.chunks.length })
+      for (const chunkId of manifest.chunks) {
+        let bytes = null
+        const cached = cache && await cache.match('/blocks/' + chunkId)
+        if (cached) bytes = new Uint8Array(await cached.arrayBuffer())
+        if (!bytes) {
+          const response = await fetch('/blocks/' + chunkId)
+          if (!response.ok) throw Error(`Chunk ${done + 1} of ${manifest.chunks.length} unavailable; retry to resume.`)
+          bytes = new Uint8Array(await response.arrayBuffer())
+        }
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+        const actual = btoa(String.fromCharCode(...digest)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+        if (actual !== chunkId) throw Error('A bundle chunk failed verification.')
+        if (cache && !cached) await cache.put('/blocks/' + chunkId, new Response(bytes))
+        parts.push(bytes)
+        setProgress({ done: ++done, total: manifest.chunks.length })
+      }
+      const blob = new Blob(parts, { type: 'application/octet-stream' })
+      if (blob.size !== manifest.size) throw Error('Bundle size does not match its manifest.')
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(blob)
+      link.download = (repository.name || 'repository') + '.bundle'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+      toast.success('Bundle downloaded and verified.')
+    } catch (err) {
+      setError(err.message || 'Bundle download failed.')
+    } finally {
+      setProgress(null)
+    }
+  }
+  return <span className="inline-flex items-center gap-2">
+    <Button variant="outline" size="sm" onClick={download} disabled={Boolean(progress)}>
+      {progress ? `Downloading ${progress.done}/${progress.total}…` : 'Download bundle'}
+    </Button>
+    {progress && <progress aria-label="Bundle download progress" value={progress.done} max={progress.total} />}
+    {error && <span role="alert" className="text-sm text-destructive">{error}</span>}
+  </span>
 }
 
 function RepositoryAction({ kind, identity, repository }) {
