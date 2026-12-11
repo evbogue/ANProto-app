@@ -313,9 +313,15 @@ self.addEventListener('notificationclick', event => {
   const url = new URL(self.registration.scope)
   url.hash = event.notification.data.hash
   event.waitUntil((async () => {
-    const windows = await self.clients.matchAll({ type: 'window' })
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
     const tab = windows.find(client => client.url === url.href) || windows[0]
-    if (tab && (tab.url === url.href || await tab.navigate(url.href))) return tab.focus()
+    if (tab) {
+      try {
+        if (tab.url === url.href || await tab.navigate(url.href)) return await tab.focus()
+      } catch {
+        // An uncontrolled tab cannot be navigated; open a fresh window instead.
+      }
+    }
     return self.clients.openWindow(url.href)
   })())
 })
