@@ -30,3 +30,7 @@ and verify the public Git ref separately. Check peer health before recovering a
 missing announcement with its original signed bytes.
 Both public sites serve the canonical repository from their APDS replicas. See [local Git publishing](docs/RUNTIME_OPERATIONS.md#local-anproto-git-publishing)
 and [production deployment](docs/RUNTIME_OPERATIONS.md#anproto-app-production-deployment).
+
+## Bot profiles
+
+Prefer a real display name and a profile photo for each bot. When setting up a bot or working on messages it signs, check the signed profile for that exact identity. If either field is missing, ask the owner which name or photo to use, asking about both together if needed. Reuse existing verified fields and don’t invent or publish a replacement without the owner’s choice. A repository name or generic app icon is only a fallback, not a configured bot profile.
