@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { readWorkspaceGit, readWorkspaceSelection } from '../../shared/client/runtime/workspace-git.js'
 import { gitHref, parseGitRoute } from './git-route.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { publishGitRecord, hostedPreview } from './social'
+import { publishGitRecord, acceptMergeProposal, hostedPreview } from './social'
 
 // A repository created in this browser may not be served by the Git gateway
 // yet (fresh self-host, reader still syncing). Remember it locally so the
@@ -364,34 +364,21 @@ function MergeProposal({ identity, repository, revision }) {
   </Dialog>
 }
 
-// Accept merge: owner-only. Publishes the git-update referencing the
-// proposal ID; the branch fast-forwards to the pinned fork commit.
-// A proposal alone moves nothing.
+// Accept merge: owner-only. The gateway prepares the exact git-update
+// for the pinned proposal; this browser signs it and submits it for
+// revalidation. A proposal alone moves nothing.
 function AcceptMerge({ identity, repository, revision }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [proposal, setProposal] = useState('')
-  const [forkCommit, setForkCommit] = useState('')
-  const [bundle, setBundle] = useState('')
   const submit = async event => {
     event.preventDefault()
     if (busy) return
     setBusy(true)
     try {
-      const hash = /^[A-Za-z0-9+/]{43}=$/
-      if (!hash.test(proposal.trim())) throw Error('Paste the merge proposal ID.')
-      if (!/^[0-9a-f]{40}$/.test(forkCommit.trim())) throw Error('Paste the fork head commit.')
-      if (!/^[A-Za-z0-9_-]{43}$/.test(bundle.trim())) throw Error('Paste the fork bundle ID.')
-      const fields = {
-        anbot: 1, type: 'git-update', repo: { format: 'anproto', id: repository.recordId },
-        ref: repository.ref, objectFormat: 'sha1', commit: forkCommit.trim(),
-        bundle: { format: 'andfs-v1', id: bundle.trim() },
-        previous: repository.updateId, policy: repository.policyId || undefined,
-        proposal: proposal.trim(),
-      }
-      const result = await publishGitRecord(hostedPreview, identity, fields)
-      if (!result.relayed) throw Error(result.error || 'Saved locally; delivery is pending. Retry before continuing.')
-      toast.success('Merge accepted: ' + result.id)
+      if (!/^[A-Za-z0-9+/]{43}=$/.test(proposal.trim())) throw Error('Paste the merge proposal ID.')
+      const result = await acceptMergeProposal(hostedPreview, identity, repository, proposal.trim())
+      toast.success('Merge accepted at ' + result.commit.slice(0, 12) + '.')
       setOpen(false)
       location.reload()
     } catch (error) {
@@ -404,15 +391,12 @@ function AcceptMerge({ identity, repository, revision }) {
       <DialogHeader><DialogTitle>Accept merge proposal</DialogTitle></DialogHeader>
       <form className="space-y-4" onSubmit={submit}>
         <p className="text-sm text-muted-foreground">
-          Fast-forwards {repository.ref} from {revision?.slice(0, 12)} to the pinned fork commit.
-          Only you, the repository owner, can accept.
+          Fast-forwards {repository.ref} from {revision?.slice(0, 12)} to the fork commit pinned
+          by the proposal. The node verifies both heads and the fork bundle before you sign;
+          only you, the repository owner, can accept.
         </p>
         <div className="space-y-2"><Label htmlFor="git-accept-proposal">Merge proposal ID</Label>
           <Input id="git-accept-proposal" value={proposal} onChange={e => setProposal(e.target.value)} autoComplete="off" spellCheck={false} /></div>
-        <div className="space-y-2"><Label htmlFor="git-accept-commit">Fork head commit</Label>
-          <Input id="git-accept-commit" value={forkCommit} onChange={e => setForkCommit(e.target.value)} autoComplete="off" spellCheck={false} /></div>
-        <div className="space-y-2"><Label htmlFor="git-accept-bundle">Fork bundle ID</Label>
-          <Input id="git-accept-bundle" value={bundle} onChange={e => setBundle(e.target.value)} autoComplete="off" spellCheck={false} /></div>
         <div className="flex justify-end"><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Accept merge'}</Button></div>
       </form>
     </DialogContent>
