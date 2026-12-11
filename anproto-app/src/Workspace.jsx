@@ -126,6 +126,8 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
                 <ForkRepository identity={identity} repository={data.repository} revision={revision} />}
               {!readOnly && identity && data.repository.updateId &&
                 <MergeProposal identity={identity} repository={data.repository} revision={revision} />}
+              {!readOnly && identity && data.repository.updateId && data.repository.owner === identity &&
+                <AcceptMerge identity={identity} repository={data.repository} revision={revision} />}
             </div>
             <WritersList identity={identity} repository={data.repository} />
             <nav aria-label="Repository views" className="flex flex-wrap gap-1 border-b pb-2">
@@ -308,8 +310,8 @@ function ForkRepository({ identity, repository, revision }) {
 }
 
 // Merge proposal: pins both heads. It advances nothing by itself; only an
-// upstream-authorized signer can accept it by publishing a git-update whose
-// mergeParents include the fork head (apds publish --merge-update <id>).
+// repository owner can accept it by publishing a git-update referencing
+// the proposal ID (apds publish --accept-proposal=<id>).
 function MergeProposal({ identity, repository, revision }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -357,6 +359,61 @@ function MergeProposal({ identity, repository, revision }) {
         <div className="space-y-2"><Label htmlFor="git-merge-fork-commit">Fork head commit</Label>
           <Input id="git-merge-fork-commit" value={forkCommit} onChange={e => setForkCommit(e.target.value)} autoComplete="off" spellCheck={false} /></div>
         <div className="flex justify-end"><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Publish proposal'}</Button></div>
+      </form>
+    </DialogContent>
+  </Dialog>
+}
+
+// Accept merge: owner-only. Publishes the git-update referencing the
+// proposal ID; the branch fast-forwards to the pinned fork commit.
+// A proposal alone moves nothing.
+function AcceptMerge({ identity, repository, revision }) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [proposal, setProposal] = useState('')
+  const [forkCommit, setForkCommit] = useState('')
+  const [bundle, setBundle] = useState('')
+  const submit = async event => {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true)
+    try {
+      const hash = /^[A-Za-z0-9+/]{43}=$/
+      if (!hash.test(proposal.trim())) throw Error('Paste the merge proposal ID.')
+      if (!/^[0-9a-f]{40}$/.test(forkCommit.trim())) throw Error('Paste the fork head commit.')
+      if (!/^[A-Za-z0-9_-]{43}$/.test(bundle.trim())) throw Error('Paste the fork bundle ID.')
+      const fields = {
+        anbot: 1, type: 'git-update', repo: { format: 'anproto', id: repository.recordId },
+        ref: repository.ref, objectFormat: 'sha1', commit: forkCommit.trim(),
+        bundle: { format: 'andfs-v1', id: bundle.trim() },
+        previous: repository.updateId, policy: repository.policyId || undefined,
+        proposal: proposal.trim(),
+      }
+      const result = await publishGitRecord(hostedPreview, identity, fields)
+      if (!result.relayed) throw Error(result.error || 'Saved locally; delivery is pending. Retry before continuing.')
+      toast.success('Merge accepted: ' + result.id)
+      setOpen(false)
+      location.reload()
+    } catch (error) {
+      toast.error(error.message || 'Could not accept merge.')
+    } finally { setBusy(false) }
+  }
+  return <Dialog open={open} onOpenChange={value => { if (!busy) setOpen(value) }}>
+    <DialogTrigger asChild><Button variant="outline" size="sm">Accept merge</Button></DialogTrigger>
+    <DialogContent>
+      <DialogHeader><DialogTitle>Accept merge proposal</DialogTitle></DialogHeader>
+      <form className="space-y-4" onSubmit={submit}>
+        <p className="text-sm text-muted-foreground">
+          Fast-forwards {repository.ref} from {revision?.slice(0, 12)} to the pinned fork commit.
+          Only you, the repository owner, can accept.
+        </p>
+        <div className="space-y-2"><Label htmlFor="git-accept-proposal">Merge proposal ID</Label>
+          <Input id="git-accept-proposal" value={proposal} onChange={e => setProposal(e.target.value)} autoComplete="off" spellCheck={false} /></div>
+        <div className="space-y-2"><Label htmlFor="git-accept-commit">Fork head commit</Label>
+          <Input id="git-accept-commit" value={forkCommit} onChange={e => setForkCommit(e.target.value)} autoComplete="off" spellCheck={false} /></div>
+        <div className="space-y-2"><Label htmlFor="git-accept-bundle">Fork bundle ID</Label>
+          <Input id="git-accept-bundle" value={bundle} onChange={e => setBundle(e.target.value)} autoComplete="off" spellCheck={false} /></div>
+        <div className="flex justify-end"><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Accept merge'}</Button></div>
       </form>
     </DialogContent>
   </Dialog>
