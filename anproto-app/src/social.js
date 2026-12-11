@@ -475,7 +475,7 @@ export async function publishGitRecord(hosted, expectedKey, fields) {
     const { apds, session, store } = await openWriter(hosted)
     const author = await apds.pubkey()
     if (!author || author !== expectedKey) throw Error('The identity changed. Reload before publishing.')
-    if (!['git-repo', 'git-writers'].includes(fields?.type) || fields.anbot !== 1) {
+    if (!['git-repo', 'git-writers', 'git-merge-proposal'].includes(fields?.type) || fields.anbot !== 1) {
       throw Error('Invalid Git record.')
     }
     if ((await store.get('outbox'))?.length) throw Error('Retry the pending publication before signing another record.')
