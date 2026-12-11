@@ -13,6 +13,24 @@ import { gitHref, parseGitRoute } from './git-route.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { publishGitRecord, hostedPreview } from './social'
 
+// A repository created in this browser may not be served by the Git gateway
+// yet (fresh self-host, reader still syncing). Remember it locally so the
+// owner can still grant a writer instead of hitting a bare 404 dead end.
+const createdReposKey = 'anproto:created-repositories'
+function readCreatedRepository(repo, identity) {
+  try {
+    const stored = JSON.parse(localStorage.getItem(createdReposKey) || '{}')[repo]
+    return stored?.owner === identity ? stored : null
+  } catch { return null }
+}
+function rememberCreatedRepository(repo, repository) {
+  try {
+    const all = JSON.parse(localStorage.getItem(createdReposKey) || '{}')
+    all[repo] = repository
+    localStorage.setItem(createdReposKey, JSON.stringify(all))
+  } catch { /* storage unavailable; gateway view still works once served */ }
+}
+
 export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState(null)
@@ -59,17 +77,22 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
     ? href('compare', { base: data.base.commit, head: revision, path: data.path })
     : href(request.kind, { rev: revision, path: data.path, offset: data.offset })
   const filesActive = ['overview', 'tree', 'blob'].includes(request?.kind)
+  const createdRepo = request?.repo || parseGitRoute(hash)?.repo
+  const created = !data && createdRepo && identity
+    ? readCreatedRepository(createdRepo, identity) : null
   const cloneUrl = data && new URL('/git/' + request.repo + '.git', location.href).href
   const commitUrl = revision && new URL(pinned('commit'), location.href).href
   return (
     <Card>
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="break-all text-lg">{data?.repository.name || 'Repository'}</CardTitle>
+          <CardTitle className="break-all text-lg">{data?.repository.name || created?.name || 'Repository'}</CardTitle>
           <div className="flex flex-wrap gap-2">
             {!readOnly && identity && <RepositoryAction kind="create" identity={identity} />}
             {!readOnly && identity && data?.repository.owner === identity && data?.repository.recordId &&
               <RepositoryAction kind="writer" identity={identity} repository={data.repository} />}
+            {!readOnly && identity && created &&
+              <RepositoryAction kind="writer" identity={identity} repository={created} />}
             <Button variant="outline" size="sm" onClick={() => { if (!loading) setAttempt(n => n + 1) }} aria-disabled={loading}>
               <RefreshCw /> Refresh
             </Button>
@@ -79,7 +102,12 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
       </CardHeader>
       <CardContent className="min-w-0 space-y-4">
         {loading && <p role="status" className="text-muted-foreground">{data ? 'Refreshing repository…' : 'Loading repository…'}</p>}
-        {current?.error && <Alert variant="destructive"><AlertDescription>{current.error}</AlertDescription></Alert>}
+        {current?.error && !created && <Alert variant="destructive"><AlertDescription>{current.error}</AlertDescription></Alert>}
+        {created && <div className="space-y-2">
+          <p className="text-sm text-muted-foreground">Created. This node is not serving the repository yet; add a writer, then push with APDS using the repository hash.</p>
+          <CopyValue label="Copy repository hash" value={created.recordId} />
+          {created.writers?.length > 0 && <p className="break-all text-sm">Writers: {created.writers.join(', ')}</p>}
+        </div>}
         {current?.empty && <p className="text-muted-foreground">This node has no selected repository.</p>}
         {data && (
           <>
@@ -177,8 +205,20 @@ function RepositoryAction({ kind, identity, repository }) {
       setOpen(false)
       if (create) {
         const repo = result.id.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+        rememberCreatedRepository(repo, {
+          recordId: result.id, owner: identity, name: fields.name, ref: fields.defaultRef,
+          updateId: null, policyId: null, policyEpoch: 0, writers: [],
+        })
         location.hash = gitHref({ repo, kind: 'overview' })
-      } else location.reload()
+      } else {
+        const repo = repository.recordId.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+        if (readCreatedRepository(repo, identity)) {
+          rememberCreatedRepository(repo, {
+            ...repository, policyId: result.id, policyEpoch: fields.epoch, writers: fields.writers,
+          })
+        }
+        location.reload()
+      }
     } catch (error) {
       toast.error(error.message || (create ? 'Could not create repository.' : 'Could not add writer.'))
     } finally {
