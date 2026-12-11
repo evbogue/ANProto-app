@@ -122,7 +122,12 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
               {(request.rev || !filesActive) && <RepoLink href={href('overview')}>Latest files</RepoLink>}
               <CopyValue label="Copy repository hash" value={data.repository.recordId || request.repo} />
               {data.repository.updateId && <DownloadBundle repository={data.repository} />}
+              {!readOnly && identity && data.repository.updateId &&
+                <ForkRepository identity={identity} repository={data.repository} revision={revision} />}
+              {!readOnly && identity && data.repository.updateId &&
+                <MergeProposal identity={identity} repository={data.repository} revision={revision} />}
             </div>
+            <WritersList identity={identity} repository={data.repository} />
             <nav aria-label="Repository views" className="flex flex-wrap gap-1 border-b pb-2">
               <RepoLink current={filesActive} href={pinned('overview')}>Files</RepoLink>
               <RepoLink current={['commits', 'commit', 'diff'].includes(request.kind)}
@@ -253,6 +258,143 @@ function DownloadBundle({ repository }) {
     {progress && <progress aria-label="Bundle download progress" value={progress.done} max={progress.total} />}
     {error && <span role="alert" className="text-sm text-destructive">{error}</span>}
   </span>
+}
+
+// Fork: a new author-owned repository anchored to the exact source update.
+// The fork record names the source repo, update, and commit it forked from.
+function ForkRepository({ identity, repository, revision }) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [name, setName] = useState((repository.name || 'repository') + ' fork')
+  const submit = async event => {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true)
+    try {
+      if (!name.trim()) throw Error('Enter a repository name.')
+      const fields = {
+        anbot: 1, type: 'git-repo', name: name.trim(), defaultRef: repository.ref,
+        forkOf: { format: 'anproto', id: repository.recordId, update: repository.updateId, commit: revision },
+      }
+      const result = await publishGitRecord(hostedPreview, identity, fields)
+      if (!result.relayed) throw Error(result.error || 'Saved locally; delivery is pending. Retry before continuing.')
+      const repo = result.id.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+      rememberCreatedRepository(repo, {
+        recordId: result.id, owner: identity, name: fields.name, ref: fields.defaultRef,
+        updateId: null, policyId: null, policyEpoch: 0, writers: [],
+      })
+      toast.success('Fork created.')
+      setOpen(false)
+      location.hash = gitHref({ repo, kind: 'overview' })
+    } catch (error) {
+      toast.error(error.message || 'Could not fork repository.')
+    } finally { setBusy(false) }
+  }
+  return <Dialog open={open} onOpenChange={value => { if (!busy) setOpen(value) }}>
+    <DialogTrigger asChild><Button variant="outline" size="sm">Fork</Button></DialogTrigger>
+    <DialogContent>
+      <DialogHeader><DialogTitle>Fork repository</DialogTitle></DialogHeader>
+      <form className="space-y-4" onSubmit={submit}>
+        <p className="text-sm text-muted-foreground">
+          Your fork is anchored to update {repository.updateId?.slice(0, 12)}… at commit {revision?.slice(0, 12)}.
+          Only you can advance it; it cannot change the upstream branch.
+        </p>
+        <div className="space-y-2"><Label htmlFor="git-fork-name">Name</Label>
+          <Input id="git-fork-name" value={name} onChange={event => setName(event.target.value)} maxLength={120} autoFocus /></div>
+        <div className="flex justify-end"><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Fork'}</Button></div>
+      </form>
+    </DialogContent>
+  </Dialog>
+}
+
+// Merge proposal: pins both heads. It advances nothing by itself; only an
+// upstream-authorized signer can accept it by publishing a git-update whose
+// mergeParents include the fork head (apds publish --merge-update <id>).
+function MergeProposal({ identity, repository, revision }) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [forkRepo, setForkRepo] = useState('')
+  const [forkUpdate, setForkUpdate] = useState('')
+  const [forkCommit, setForkCommit] = useState('')
+  const submit = async event => {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true)
+    try {
+      const hash = /^[A-Za-z0-9+/]{43}=$/
+      const repoId = forkRepo.trim().replace(/-/g, '+').replace(/_/g, '/')
+      const update = forkUpdate.trim()
+      if (!hash.test(repoId.length === 43 ? repoId + '=' : repoId)) throw Error('Paste the fork repository hash.')
+      if (!hash.test(update)) throw Error('Paste the fork signed update ID.')
+      if (!/^[0-9a-f]{40}$/.test(forkCommit.trim())) throw Error('Paste the fork head commit.')
+      const fields = {
+        anbot: 1, type: 'git-merge-proposal',
+        upstream: { format: 'anproto', id: repository.recordId, update: repository.updateId, commit: revision },
+        fork: { format: 'anproto', id: repoId.length === 43 ? repoId + '=' : repoId, update, commit: forkCommit.trim() },
+        ref: repository.ref,
+      }
+      const result = await publishGitRecord(hostedPreview, identity, fields)
+      if (!result.relayed) throw Error(result.error || 'Saved locally; delivery is pending. Retry before continuing.')
+      toast.success('Merge proposal published: ' + result.id)
+      setOpen(false)
+    } catch (error) {
+      toast.error(error.message || 'Could not publish merge proposal.')
+    } finally { setBusy(false) }
+  }
+  return <Dialog open={open} onOpenChange={value => { if (!busy) setOpen(value) }}>
+    <DialogTrigger asChild><Button variant="outline" size="sm">Propose merge</Button></DialogTrigger>
+    <DialogContent>
+      <DialogHeader><DialogTitle>Propose merge</DialogTitle></DialogHeader>
+      <form className="space-y-4" onSubmit={submit}>
+        <p className="text-sm text-muted-foreground">
+          Pins upstream {repository.updateId?.slice(0, 12)}… ({revision?.slice(0, 12)}) and your fork head.
+          Only an upstream-authorized signer can accept it.
+        </p>
+        <div className="space-y-2"><Label htmlFor="git-merge-fork-repo">Fork repository hash</Label>
+          <Input id="git-merge-fork-repo" value={forkRepo} onChange={e => setForkRepo(e.target.value)} autoComplete="off" spellCheck={false} /></div>
+        <div className="space-y-2"><Label htmlFor="git-merge-fork-update">Fork signed update ID</Label>
+          <Input id="git-merge-fork-update" value={forkUpdate} onChange={e => setForkUpdate(e.target.value)} autoComplete="off" spellCheck={false} /></div>
+        <div className="space-y-2"><Label htmlFor="git-merge-fork-commit">Fork head commit</Label>
+          <Input id="git-merge-fork-commit" value={forkCommit} onChange={e => setForkCommit(e.target.value)} autoComplete="off" spellCheck={false} /></div>
+        <div className="flex justify-end"><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Publish proposal'}</Button></div>
+      </form>
+    </DialogContent>
+  </Dialog>
+}
+
+function WritersList({ identity, repository }) {
+  const [busy, setBusy] = useState('')
+  if (!repository.writers?.length) return null
+  const owner = repository.owner === identity
+  async function revoke(key) {
+    setBusy(key)
+    try {
+      const fields = {
+        anbot: 1, type: 'git-writers', repo: { format: 'anproto', id: repository.recordId },
+        ref: repository.ref, epoch: (repository.policyEpoch || 0) + 1,
+        previousPolicy: repository.policyId || null,
+        base: repository.updateId || repository.recordId,
+        writers: repository.writers.filter(writer => writer !== key),
+      }
+      const result = await publishGitRecord(hostedPreview, identity, fields)
+      if (!result.relayed) throw Error(result.error || 'Saved locally; delivery is pending. Retry before continuing.')
+      toast.success('Writer revoked.')
+      location.reload()
+    } catch (error) {
+      toast.error(error.message || 'Could not revoke writer.')
+      setBusy('')
+    }
+  }
+  return <section aria-label="Writers" className="space-y-1">
+    <h2 className="font-semibold">Writers</h2>
+    <ul className="space-y-1">
+      {repository.writers.map(key => <li key={key} className="flex flex-wrap items-center gap-2 text-sm">
+        <code className="break-all">{key}</code>
+        {owner && <Button variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => revoke(key)}>
+          {busy === key ? 'Revoking…' : 'Revoke'}</Button>}
+      </li>)}
+    </ul>
+  </section>
 }
 
 function RepositoryAction({ kind, identity, repository }) {
