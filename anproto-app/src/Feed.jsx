@@ -387,6 +387,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     return (
       <Fragment key={post.id}>
         <PostCard post={post} repoName={repoName} profile={profiles.get(post.author)} replyContext={replyContext} recipientContext={recipientContext} selected={selected} own={post.author === identity}
+          collapseBody={routeKind !== 'message'}
           versions={messages.edits.get(post.id) || []}
           replyCount={visibleReplies(post).length}
           branchExpanded={expandedBranches.has(post.id)}
