@@ -156,6 +156,7 @@ export async function createWiredoveHandler({ env = processEnv, root = cwd(), no
     relayUrl: env.NOTIFICATIONS_RELAY_URL, relayPollIntervalMs: env.NOTIFICATIONS_RELAY_POLL_MS,
     relayPollOverlapMs: env.NOTIFICATIONS_RELAY_POLL_OVERLAP_MS,
     authorProfileOrigin: env.APDS_ORIGIN,
+    authorProfileFallbackOrigin: env.NOTIFICATIONS_PROFILE_FALLBACK_URL ?? 'https://apds.anproto.com',
     readAvatar: (path, signal) => media.handleRequest(new Request('http://localhost' + path, { signal })),
     ...notificationsOptions,
   })

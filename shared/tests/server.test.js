@@ -27,7 +27,7 @@ const fixture = async ({ withAPDS = true } = {}) => {
     await fs.writeFile(join(root, name), name.endsWith('.html') ? '<!doctype html><title>Wiredove</title>' : '/* fixture */')
   }
   const apds = withAPDS ? await launchAPDS(join(root, 'apds')) : null
-  const env = { ...process.env, APDS_ORIGIN: apds?.origin, HOST: '127.0.0.1', PORT: '0', DATA_DIR: data, VAPID_CONFIG_PATH: join(data, 'vapid.json') }
+  const env = { ...process.env, NOTIFICATIONS_PROFILE_FALLBACK_URL: '', APDS_ORIGIN: apds?.origin, HOST: '127.0.0.1', PORT: '0', DATA_DIR: data, VAPID_CONFIG_PATH: join(data, 'vapid.json') }
   return { root, data, env, async close() { await apds?.stop(); await fs.rm(root, { recursive: true, force: true }) } }
 }
 
@@ -426,7 +426,7 @@ test('app notification worker shows author avatar and background-syncs verified 
     registration: { showNotification: (title, options) => sent.push({ title, icon: options.icon }) },
   }
   let recordFetchFails = false
-  runInNewContext(await fs.readFile(new URL('../../anproto-app/public/post-notifications.js', import.meta.url), 'utf8'), {
+  const workerGlobal = {
     AbortSignal, Blob, URLSearchParams, TextEncoder, TextDecoder, atob, btoa, crypto, indexedDB,
     async createImageBitmap(blob) {
       assert.equal(blob.type, 'image/png')
@@ -449,7 +449,8 @@ test('app notification worker shows author avatar and background-syncs verified 
       })
     },
     self: workerSelf,
-  })
+  }
+  runInNewContext(await fs.readFile(new URL('../../anproto-app/public/post-notifications.js', import.meta.url), 'utf8'), workerGlobal)
   async function deliver(avatarPaths, expiresAt = Date.now() + 10000) {
     let work
     listeners.get('push')({ data: { json: () => ({ hash, title: 'Old fallback', authorName: 'Named author', expiresAt, avatarPaths }) }, waitUntil: promise => { work = promise } })
@@ -470,6 +471,9 @@ test('app notification worker shows author avatar and background-syncs verified 
     [imagePath, badTypePath, legacyPath, '/media/' + 'e'.repeat(43), corruptImagePath])
   assert.deepEqual(sent, [expectedIcon, expectedIcon, ...Array(3).fill('/anproto-app-192.png?v=2')]
     .map(icon => ({ title: 'Named author', icon })))
+  delete workerGlobal.createImageBitmap
+  await deliver([legacyPath])
+  assert.deepEqual(sent.at(-1), { title: 'Named author', icon: legacyPath })
   let periodicWork
   listeners.get('periodicsync')({ tag: 'anproto-posts', waitUntil: promise => { periodicWork = promise } })
   await periodicWork
@@ -582,4 +586,83 @@ test('application push preloads verified profile attachment before notifying sub
     assert.equal(fallback?.title, 'Direct snapshot')
     assert.deepEqual(fallback.avatarPaths, [])
   } finally { await f.close() }
+})
+
+test('notification uses a verified remote profile and keeps the Git label separate from sender name', async () => {
+  const { createWiredoveHandler } = await import('../server/handler.js')
+  const f = await fixture()
+  const author = await an.gen(), repoAuthor = await an.gen(), other = await an.gen()
+  const sign = async (key, metadata, body) => {
+    const content = await yaml.create(metadata, body)
+    const signature = await an.sign(await an.hash(content), key)
+    return { id: await an.hash(signature), signature, content }
+  }
+  const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z1sAAAAASUVORK5CYII=', 'base64')
+  const dataURL = 'data:image/png;base64,' + picture.toString('base64')
+  const pictureHash = await an.hash(dataURL)
+  const profile = await sign(author, { name: 'Ev Remote', image: pictureHash }, '')
+  const forged = await sign(other, { name: 'Wrong sender', image: pictureHash }, '')
+  const repo = await sign(repoAuthor, { anbot: 1, type: 'git-repo', name: 'APDS Fixture' }, '')
+  const repoURL = repo.id.slice(0, 43).replaceAll('+', '-').replaceAll('/', '_')
+  const gitBody = 'Pushed [abcdefa](#workspace/git/' + repoURL + '/commit?rev=' + 'a'.repeat(40) + ') to main.'
+  const sent = []
+  const row = rec => ({ sig: rec.signature, text: rec.content })
+  const upstream = createServer((request, response) => {
+    const path = decodeURIComponent(new URL(request.url, 'http://fixture').pathname)
+    if (path === '/' + pictureHash) return response.end(dataURL)
+    response.setHeader('content-type', 'application/json')
+    const key = path.slice(1)
+    if (key === author.slice(0, 44)) return response.end(JSON.stringify([
+      row(profile), row(forged), { ...row(profile), text: profile.content + 'tampered' },
+    ]))
+    if (key === repoAuthor.slice(0, 44) || key === other.slice(0, 44)) return response.end(JSON.stringify([row(repo)]))
+    response.writeHead(404).end()
+  })
+  upstream.listen(0, '127.0.0.1')
+  await once(upstream, 'listening')
+  const origin = 'http://127.0.0.1:' + upstream.address().port
+  try {
+    let alternateAborted = false
+    const handler = await createWiredoveHandler({
+      root: f.root, env: { ...f.env, NOTIFICATIONS_PROFILE_FALLBACK_URL: origin,
+        NOTIFICATIONS_RELAY_POLL_MS: '0', LEGACY_BLOB_UPSTREAM: origin },
+      notificationsOptions: {
+        readAvatar(path, signal) {
+          // The wrong representation of the hash stalls in production.
+          if (path.startsWith('/media/')) return new Promise((resolve, reject) => {
+            signal.addEventListener('abort', () => { alternateAborted = true; reject(signal.reason) }, { once: true })
+          })
+          return handler(new Request('http://fixture' + path, { signal }))
+        },
+        webpush: {
+        generateVAPIDKeys: () => ({ publicKey: 'fixture', privateKey: 'fixture' }), setVapidDetails() {},
+        async sendNotification(sub, bytes) { sent.push(JSON.parse(bytes)) },
+      } },
+    })
+    // Use the app save path, which calls the same notification service as
+    // relay gossip. The photo must be readable from this app's own route.
+    const dispatch = (path, options) => handler(new Request('http://fixture' + path, options))
+    const submit = (path, value) => dispatch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) })
+    assert.ok((await submit('/api/notifications/subscribe', { endpoint: 'https://example.invalid/device', keys: { auth: 'fixture', p256dh: 'fixture' } })).ok)
+    const fresh = [await sign(author, { reply: profile.id }, 'Fresh reply'), await sign(repoAuthor, {}, gitBody), await sign(other, {}, gitBody + ' (different signer)')]
+    for (const record of fresh) assert.ok((await submit('/api/application', record)).ok)
+    for (let attempt = 0; attempt < 150 && !fresh.every(record => sent.some(x => x.hash === record.id)); attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    const [named, git, notOwner] = fresh.map(record => sent.find(x => x.hash === record.id))
+    assert.equal(named?.authorName, 'Ev Remote')
+    assert.equal(named.title, 'Ev Remote')
+    assert.deepEqual(named.avatarPaths, ['/blobs/' + encodeURIComponent(pictureHash)])
+    assert.equal(alternateAborted, true, 'the slow alternate image request did not block delivery')
+    const fetched = await dispatch(named.avatarPaths[0])
+    assert.equal(fetched.status, 200)
+    assert.deepEqual(Buffer.from(await fetched.arrayBuffer()), picture)
+    assert.equal(git?.title, 'APDS Fixture Git push')
+    assert.equal(git.authorName, undefined)
+    assert.deepEqual(git.avatarPaths, [])
+    assert.equal(notOwner?.title, other.slice(0, 10))
+  } finally {
+    await new Promise(resolve => upstream.close(resolve))
+    await f.close()
+  }
 })
