@@ -69,12 +69,13 @@ export function createWorkspaceGitGateway(value) {
       }
     }
     const gitTransport = /^\/git\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)?\.git\/(?:info\/refs|git-upload-pack|git-receive-pack|anbot-auth)$/.test(url.pathname)
+    const mergeAcceptance = /^\/api\/git\/[A-Za-z0-9_-]{43}\/accept-proposal$/.test(url.pathname)
     const peerRead = /^\/(?:gossip\/(?:heads|poll)|posts\/[A-Za-z0-9_-]{43}|blocks\/[A-Za-z0-9_-]+|media\/[A-Za-z0-9_-]{43}\/[A-Za-z0-9_-]{43})$/.test(url.pathname)
     const peerWrite = ['/gossip', '/git/records'].includes(url.pathname) ? 'POST'
       : /^\/uploads\/[A-Za-z0-9_-]{43}\/[A-Za-z0-9_-]{43}$/.test(url.pathname) ? 'PUT' : null
     const peerProfile = url.pathname === '/profiles' && request.method === 'GET'
-    if (gitTransport || peerRead || peerWrite || peerProfile) {
-      const methods = gitTransport ? ['GET', 'POST'] : peerWrite ? [peerWrite] : ['GET', 'HEAD']
+    if (gitTransport || mergeAcceptance || peerRead || peerWrite || peerProfile) {
+      const methods = gitTransport || mergeAcceptance ? ['GET', 'POST'] : peerWrite ? [peerWrite] : ['GET', 'HEAD']
       if (!methods.includes(request.method)) return new Response(null, { status: 405, headers: { allow: methods.join(', ') } })
       const headers = new Headers()
       for (const key of ['authorization', 'content-encoding', 'content-length', 'content-type', 'git-protocol', 'range', 'x-anbot-author']) {
@@ -100,17 +101,13 @@ export function createWorkspaceGitGateway(value) {
       }
     }
     const raw = workspaceGitRaw.test(url.pathname) || /^\/git\/[A-Za-z0-9_-]+\/commit\/[0-9a-f]{40}\/raw\/.+/.test(url.pathname)
-    // Browser merge acceptance: GET prepares the exact unsigned fields,
-    // POST submits the owner-signed record. The upstream revalidates both.
-    const acceptProposal = /^\/api\/git\/[A-Za-z0-9_-]{43}\/accept-proposal$/.test(url.pathname)
-    const socialWrite = url.pathname === '/posts' || url.pathname === '/profiles' ||
-      (acceptProposal && request.method === 'POST')
+    const socialWrite = url.pathname === '/posts' || url.pathname === '/profiles'
     const socialRecord = url.pathname === '/raw' && url.searchParams.has('post')
     const socialImage = url.pathname === '/wiredove/image'
     const socialBlock = /^\/blobs\/[A-Za-z0-9_-]{43}$/.test(url.pathname) && ['GET', 'HEAD'].includes(request.method)
-    if (!raw && !socialWrite && !acceptProposal && !socialRecord && !socialImage && !socialBlock && url.pathname !== '/sync/status' && !workspaceGitRead.test(url.pathname)) return null
+    if (!raw && !socialWrite && !socialRecord && !socialImage && !socialBlock && url.pathname !== '/sync/status' && !workspaceGitRead.test(url.pathname)) return null
     if (!(socialWrite ? ['POST'] : ['GET', 'HEAD']).includes(request.method)) {
-      return new Response(null, { status: 405, headers: { allow: acceptProposal ? 'GET, POST' : socialWrite ? 'POST' : 'GET, HEAD' } })
+      return new Response(null, { status: 405, headers: { allow: socialWrite ? 'POST' : 'GET, HEAD' } })
     }
     const headers = new Headers({
       'cache-control': 'no-store', 'x-content-type-options': 'nosniff',

@@ -1,3 +1,4 @@
+import { sendAcceptance } from './merge-acceptance.js'
 import { imageMime } from '../../shared/client/ui/image-source.js'
 import { createAndFSMediaClient, isAndFSPlayableMedia } from '../../shared/client/andfs.js'
 import { apdsAndFS, MAX_MANIFEST } from '../../shared/vendor/andfs/andfs.js'
@@ -484,44 +485,23 @@ export async function publishGitRecord(hosted, expectedKey, fields) {
   })
 }
 
-// Accept a pinned merge proposal as the repository owner. The gateway
-// prepares the exact unsigned git-update after verifying both heads and
-// the fork bundle; the browser signs those fields verbatim (no social
-// name/previous is added, and nothing is gossiped before the POST) and
-// submits the signed record for revalidation against fresh state.
-export async function acceptMergeProposal(hosted, expectedKey, repository, proposalId) {
+export async function acceptGitProposal(hosted, expectedKey, repository, fields) {
   return navigator.locks.request(databaseName(hosted), async () => {
-    const { apds, session, store } = await openWriter(hosted)
-    const author = await apds.pubkey()
-    if (!author || author !== expectedKey) throw Error('The identity changed. Reload before publishing.')
-    if ((await store.get('outbox'))?.length) throw Error('Retry the pending publication before signing another record.')
-    const repo = repository.recordId.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-    const gateway = '/api/git/' + repo + '/accept-proposal'
-    const preview = await fetch(gateway + '?proposal=' + encodeURIComponent(proposalId),
-      { cache: 'no-store', signal: AbortSignal.timeout(30000) })
-    const prepared = await preview.json().catch(() => null)
-    if (!preview.ok) throw Error(prepared?.error || 'Could not prepare merge acceptance.')
-    const fields = prepared?.fields
-    if (prepared.owner !== expectedKey || fields?.anbot !== 1 || fields.type !== 'git-update' ||
-      fields.repo?.format !== 'anproto' || fields.repo.id !== repository.recordId ||
-      fields.ref !== repository.ref || fields.previous !== repository.updateId ||
-      fields.proposal !== proposalId || !/^[0-9a-f]{40}$/.test(fields.commit || '') ||
-      fields.bundle?.format !== 'andfs-v1' || !/^[A-Za-z0-9_-]{43}$/.test(fields.bundle.id || '')) {
-      throw Error('Prepared acceptance does not match this repository. Refresh and retry.')
-    }
-    const content = await apds.createYaml(fields, '')
-    const signature = await an.sign(await an.hash(content), await apds.keypair())
-    const record = { id: await an.hash(signature), signature, content }
-    const submitted = await fetch(gateway, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(record), signal: AbortSignal.timeout(30000),
+    const apds = await openIdentity(hosted)
+    const keypair = await apds.keypair()
+    if (!keypair || keypair.slice(0, 44) !== expectedKey) throw Error('The identity changed. Reload before accepting.')
+    return sendAcceptance({
+      repository, identity: expectedKey, fields, store: identityStore(hosted),
+      sign: async fields => {
+        const { id, signature, content } = await protocol.compose(keypair, '', fields)
+        return { id, signature, content }
+      },
+      verify: async record => {
+        const result = await protocol.verify(record.signature, record.content)
+        if (result.id !== record.id) throw Error('Invalid pending acceptance.')
+        return result
+      }
     })
-    const result = await submitted.json().catch(() => null)
-    if (!submitted.ok || result?.id !== record.id) {
-      throw Error(result?.error || 'Merge acceptance was not confirmed.')
-    }
-    await session.ingest(record)
-    return { ...record, commit: fields.commit }
   })
 }
 

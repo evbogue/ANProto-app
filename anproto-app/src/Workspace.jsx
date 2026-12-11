@@ -11,7 +11,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { readWorkspaceGit, readWorkspaceSelection } from '../../shared/client/runtime/workspace-git.js'
 import { gitHref, parseGitRoute } from './git-route.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { publishGitRecord, acceptMergeProposal, hostedPreview } from './social'
+import { hash as blockHash, parseManifest, validHash } from '../../shared/vendor/andfs/core.js'
+import { acceptGitProposal, fetchSiteRecord, publishGitRecord, hostedPreview } from './social'
+import { prepareAcceptance } from './merge-acceptance.js'
 
 // A repository created in this browser may not be served by the Git gateway
 // yet (fresh self-host, reader still syncing). Remember it locally so the
@@ -211,31 +213,38 @@ function DownloadBundle({ repository }) {
   async function download() {
     setError('')
     try {
-      const recordResponse = await fetch('/api/record-sync?id=' + encodeURIComponent(repository.updateId))
-      const record = (await recordResponse.json())?.records?.[0]
-      const bundleId = record?.content?.match(/bundle:\s*\n\s*format: andfs-v1\s*\n\s*id: ([A-Za-z0-9_-]{43})/)?.[1]
-      if (!bundleId) throw Error('Bundle reference not found in the signed update.')
-      const manifestResponse = await fetch('/blocks/' + bundleId)
+      const update = (await fetchSiteRecord(repository.updateId, AbortSignal.timeout(10000)))?.parsed
+      if (update?.type !== 'git-update' || update.repo?.id !== repository.recordId ||
+          update.ref !== repository.ref || update.bundle?.format !== 'andfs-v1' || !validHash(update.bundle.id)) {
+        throw Error('Could not verify the selected repository update.')
+      }
+      const manifestResponse = await fetch('/blocks/' + update.bundle.id)
       if (!manifestResponse.ok) throw Error('Bundle manifest unavailable from this node.')
-      const manifest = await manifestResponse.json()
-      if (manifest.andfs !== 1 || !Array.isArray(manifest.chunks)) throw Error('Invalid bundle manifest.')
-      const cache = await caches.open('anproto-bundle-chunks').catch(() => null)
+      const manifestBytes = new Uint8Array(await manifestResponse.arrayBuffer())
+      if (await blockHash(manifestBytes) !== update.bundle.id) throw Error('Bundle manifest failed verification.')
+      const manifest = parseManifest(manifestBytes)
+      const cache = await globalThis.caches?.open('anproto-bundle-chunks').catch(() => null)
       const parts = []
       let done = 0
       setProgress({ done, total: manifest.chunks.length })
       for (const chunkId of manifest.chunks) {
         let bytes = null
         const cached = cache && await cache.match('/blocks/' + chunkId)
-        if (cached) bytes = new Uint8Array(await cached.arrayBuffer())
+        if (cached) {
+          const candidate = new Uint8Array(await cached.arrayBuffer())
+          if (await blockHash(candidate) === chunkId) bytes = candidate
+          else await cache.delete('/blocks/' + chunkId)
+        }
         if (!bytes) {
           const response = await fetch('/blocks/' + chunkId)
           if (!response.ok) throw Error(`Chunk ${done + 1} of ${manifest.chunks.length} unavailable; retry to resume.`)
           bytes = new Uint8Array(await response.arrayBuffer())
+          if (await blockHash(bytes) !== chunkId) throw Error('A bundle chunk failed verification.')
+          if (cache) await cache.put('/blocks/' + chunkId, new Response(bytes)).catch(() => {})
         }
-        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-        const actual = btoa(String.fromCharCode(...digest)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-        if (actual !== chunkId) throw Error('A bundle chunk failed verification.')
-        if (cache && !cached) await cache.put('/blocks/' + chunkId, new Response(bytes))
+        if (bytes.length !== Math.min(manifest.chunkSize, manifest.size - done * manifest.chunkSize)) {
+          throw Error('Bundle chunk size does not match its manifest.')
+        }
         parts.push(bytes)
         setProgress({ done: ++done, total: manifest.chunks.length })
       }
@@ -364,21 +373,25 @@ function MergeProposal({ identity, repository, revision }) {
   </Dialog>
 }
 
-// Accept merge: owner-only. The gateway prepares the exact git-update
-// for the pinned proposal; this browser signs it and submits it for
-// revalidation. A proposal alone moves nothing.
+// Accept merge: owner-only. Publishes the git-update referencing the
+// proposal ID; the branch fast-forwards to the pinned fork commit.
+// A proposal alone moves nothing.
 function AcceptMerge({ identity, repository, revision }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [proposal, setProposal] = useState('')
+  const [preview, setPreview] = useState(null)
   const submit = async event => {
     event.preventDefault()
     if (busy) return
     setBusy(true)
     try {
-      if (!/^[A-Za-z0-9+/]{43}=$/.test(proposal.trim())) throw Error('Paste the merge proposal ID.')
-      const result = await acceptMergeProposal(hostedPreview, identity, repository, proposal.trim())
-      toast.success('Merge accepted at ' + result.commit.slice(0, 12) + '.')
+      if (!preview) {
+        setPreview(await prepareAcceptance({ repository, identity, proposal }))
+        return
+      }
+      const result = await acceptGitProposal(hostedPreview, identity, repository, preview)
+      toast.success('Merge accepted: ' + result.id)
       setOpen(false)
       location.reload()
     } catch (error) {
@@ -390,14 +403,15 @@ function AcceptMerge({ identity, repository, revision }) {
     <DialogContent>
       <DialogHeader><DialogTitle>Accept merge proposal</DialogTitle></DialogHeader>
       <form className="space-y-4" onSubmit={submit}>
-        <p className="text-sm text-muted-foreground">
-          Fast-forwards {repository.ref} from {revision?.slice(0, 12)} to the fork commit pinned
-          by the proposal. The node verifies both heads and the fork bundle before you sign;
-          only you, the repository owner, can accept.
-        </p>
         <div className="space-y-2"><Label htmlFor="git-accept-proposal">Merge proposal ID</Label>
-          <Input id="git-accept-proposal" value={proposal} onChange={e => setProposal(e.target.value)} autoComplete="off" spellCheck={false} /></div>
-        <div className="flex justify-end"><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Accept merge'}</Button></div>
+          <Input id="git-accept-proposal" value={proposal} disabled={busy} onChange={e => { setProposal(e.target.value); setPreview(null) }} autoComplete="off" spellCheck={false} /></div>
+        {preview && <div className="space-y-1 text-sm">
+          <p>Fast-forward {repository.ref}</p>
+          <p className="break-all font-mono text-muted-foreground">{revision} → {preview.commit}</p>
+        </div>}
+        <div className="flex justify-end"><Button type="submit" disabled={busy || !proposal.trim()}>
+          {busy ? 'Checking…' : preview ? 'Accept merge' : 'Review proposal'}
+        </Button></div>
       </form>
     </DialogContent>
   </Dialog>
