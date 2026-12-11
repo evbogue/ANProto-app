@@ -70,7 +70,7 @@ export function createWorkspaceGitGateway(value) {
     }
     const gitTransport = /^\/git\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)?\.git\/(?:info\/refs|git-upload-pack|git-receive-pack|anbot-auth)$/.test(url.pathname)
     const peerRead = /^\/(?:gossip\/(?:heads|poll)|posts\/[A-Za-z0-9_-]{43}|blocks\/[A-Za-z0-9_-]+|media\/[A-Za-z0-9_-]{43}\/[A-Za-z0-9_-]{43})$/.test(url.pathname)
-    const peerWrite = url.pathname === '/gossip' ? 'POST'
+    const peerWrite = ['/gossip', '/git/records'].includes(url.pathname) ? 'POST'
       : /^\/uploads\/[A-Za-z0-9_-]{43}\/[A-Za-z0-9_-]{43}$/.test(url.pathname) ? 'PUT' : null
     const peerProfile = url.pathname === '/profiles' && request.method === 'GET'
     if (gitTransport || peerRead || peerWrite || peerProfile) {

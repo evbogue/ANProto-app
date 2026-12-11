@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Folder, File, RefreshCw } from 'lucide-react'
+import { File, Folder, Plus, RefreshCw, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -9,8 +10,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { readWorkspaceGit, readWorkspaceSelection } from '../../shared/client/runtime/workspace-git.js'
 import { gitHref, parseGitRoute } from './git-route.js'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { publishGitRecord, hostedPreview } from './social'
 
-export function Repository({ hash, onDiscuss }) {
+export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState(null)
   useEffect(() => {
@@ -63,9 +66,14 @@ export function Repository({ hash, onDiscuss }) {
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="break-all text-lg">{data?.repository.name || 'Repository'}</CardTitle>
-          <Button variant="outline" size="sm" onClick={() => { if (!loading) setAttempt(n => n + 1) }} aria-disabled={loading}>
-            <RefreshCw /> Refresh
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {!readOnly && identity && <RepositoryAction kind="create" identity={identity} />}
+            {!readOnly && identity && data?.repository.owner === identity && data?.repository.recordId &&
+              <RepositoryAction kind="writer" identity={identity} repository={data.repository} />}
+            <Button variant="outline" size="sm" onClick={() => { if (!loading) setAttempt(n => n + 1) }} aria-disabled={loading}>
+              <RefreshCw /> Refresh
+            </Button>
+          </div>
         </div>
         {data && <CardDescription className="break-all">{data.path || 'Files'}</CardDescription>}
       </CardHeader>
@@ -83,6 +91,7 @@ export function Repository({ hash, onDiscuss }) {
               </>}
               <CopyValue label="Copy clone URL" value={cloneUrl} />
               {(request.rev || !filesActive) && <RepoLink href={href('overview')}>Latest files</RepoLink>}
+              <CopyValue label="Copy repository hash" value={data.repository.recordId || request.repo} />
             </div>
             <nav aria-label="Repository views" className="flex flex-wrap gap-1 border-b pb-2">
               <RepoLink current={filesActive} href={pinned('overview')}>Files</RepoLink>
@@ -128,6 +137,74 @@ export function Repository({ hash, onDiscuss }) {
       </CardContent>
     </Card>
   )
+}
+
+function RepositoryAction({ kind, identity, repository }) {
+  const create = kind === 'create'
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [name, setName] = useState('')
+  const [branch, setBranch] = useState('master')
+  const [writer, setWriter] = useState('')
+  const submit = async event => {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true)
+    try {
+      let fields
+      if (create) {
+        const branchName = branch.trim()
+        if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(branchName) || branchName.includes('..') ||
+          branchName.includes('//') || branchName.endsWith('/') || branchName.endsWith('.lock')) {
+          throw Error('Enter a valid default branch name.')
+        }
+        if (!name.trim()) throw Error('Enter a repository name.')
+        fields = { anbot: 1, type: 'git-repo', name: name.trim(), defaultRef: 'refs/heads/' + branchName }
+      } else {
+        const key = writer.trim()
+        if (!/^[A-Za-z0-9+/]{43}=$/.test(key)) throw Error('Paste a valid ANProto public key.')
+        const writers = [...new Set([...(repository.writers || []), key])]
+        fields = {
+          anbot: 1, type: 'git-writers', repo: { format: 'anproto', id: repository.recordId },
+          ref: repository.ref, epoch: (repository.policyEpoch || 0) + 1,
+          previousPolicy: repository.policyId || null,
+          base: repository.updateId || repository.recordId, writers,
+        }
+      }
+      const result = await publishGitRecord(hostedPreview, identity, fields)
+      if (!result.relayed) throw Error(result.error || 'Saved locally; delivery is pending. Retry before continuing.')
+      toast.success(create ? 'Repository created.' : 'Writer added.')
+      setOpen(false)
+      if (create) {
+        const repo = result.id.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+        location.hash = gitHref({ repo, kind: 'overview' })
+      } else location.reload()
+    } catch (error) {
+      toast.error(error.message || (create ? 'Could not create repository.' : 'Could not add writer.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <Dialog open={open} onOpenChange={value => { if (!busy) setOpen(value) }}>
+    <DialogTrigger asChild>
+      <Button variant="outline" size="sm">{create ? <><Plus /> New repository</> : <><UserPlus /> Add writer</>}</Button>
+    </DialogTrigger>
+    <DialogContent>
+      <DialogHeader><DialogTitle>{create ? 'New repository' : 'Add writer'}</DialogTitle></DialogHeader>
+      <form className="space-y-4" onSubmit={submit}>
+        {create ? <>
+          <div className="space-y-2"><Label htmlFor="git-repo-name">Name</Label>
+            <Input id="git-repo-name" value={name} onChange={event => setName(event.target.value)} maxLength={120} autoFocus /></div>
+          <div className="space-y-2"><Label htmlFor="git-repo-branch">Default branch</Label>
+            <Input id="git-repo-branch" value={branch} onChange={event => setBranch(event.target.value)} /></div>
+        </> : <div className="space-y-2"><Label htmlFor="git-writer-key">Writer public key</Label>
+          <Input id="git-writer-key" value={writer} onChange={event => setWriter(event.target.value)} autoComplete="off" spellCheck={false} /></div>}
+        <div className="flex justify-end"><Button type="submit" disabled={busy}>
+          {busy ? 'Saving…' : create ? 'Create' : 'Grant access'}
+        </Button></div>
+      </form>
+    </DialogContent>
+  </Dialog>
 }
 
 function RepoLink({ href, current, children }) {

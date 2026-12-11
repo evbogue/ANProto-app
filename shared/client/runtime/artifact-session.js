@@ -2,7 +2,7 @@ import { an } from '../../vendor/anproto/an.js'
 
 // Transport and storage contracts contain exact signed artifacts. All untrusted
 // backend records are checked before reaching APDS or a renderer.
-export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial = false, legacyImageURL = null, fetchImpl = fetch, receive = async () => {}, beforeDeliver = async () => {} }) => {
+export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial = false, gitRecords = false, legacyImageURL = null, fetchImpl = fetch, receive = async () => {}, beforeDeliver = async () => {} }) => {
   const listeners = new Set()
   const changed = () => { for (const listener of listeners) listener() }
   const missingImages = new Map()
@@ -87,12 +87,16 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
     await ingest(record)
     await beforeDeliver(record)
     let destination = endpoint
-    if (anbotSocial) {
-      const { body } = await protocol.parseYaml(record.content)
-      destination = new URL(body.trim() ? '/posts' : '/profiles', endpoint)
+    const parsed = await protocol.parseYaml(record.content)
+    const gitRecord = gitRecords && parsed.type?.startsWith?.('git-')
+    if (gitRecord && anbotSocial) destination = new URL('/git/records', endpoint)
+    else if (anbotSocial) {
+      destination = new URL(parsed.body.trim() ? '/posts' : '/profiles', endpoint)
     }
     const saved = await request(destination, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(record) })
-    if (!(anbotSocial ? saved.status === 'published' : saved.saved) || saved.id !== record.id) throw Error('Backend did not confirm the exact artifact')
+    const confirmed = gitRecord && !anbotSocial ? saved.saved
+      : (anbotSocial || gitRecord) ? saved.status === 'published' : saved.saved
+    if (!confirmed || saved.id !== record.id) throw Error('Backend did not confirm the exact artifact')
     if (saved.relayed === false) throw Error(saved.relayError || 'Saved on this backend; relay confirmation pending. Retry pending publication.')
     await store.set('outbox', (await pending()).filter(item => item.id !== record.id))
     return { ...record, saved: true, relayed: true }

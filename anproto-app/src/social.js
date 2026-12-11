@@ -210,7 +210,13 @@ export async function readGitFeed(signal, previous = { cursor: null, records: ne
     if (!response.ok) throw new Error(`Git activity request failed (${response.status})`)
     const page = await response.json()
     if (!Array.isArray(page.records)) return previous
-    if (!page.records.length) return cursor === previous.cursor ? previous : { cursor, records, posts: withGitActivity(records) }
+    if (!page.records.length) {
+      await Promise.all([...records.values()].filter(post => post.parsed.type === 'git-update' && post.gitAvailable !== true).slice(-32)
+        .map(post => refreshGitAvailability(post, signal)))
+      return cursor === previous.cursor && records.size === previous.records.size
+        ? { ...previous, records, posts: withGitActivity(records) }
+        : { cursor, records, posts: withGitActivity(records) }
+    }
     if (typeof page.nextSince !== 'string' || !page.nextSince || page.nextSince === cursor) {
       throw new Error('Invalid Git activity cursor')
     }
@@ -218,6 +224,7 @@ export async function readGitFeed(signal, previous = { cursor: null, records: ne
       signal.throwIfAborted()
       const post = await readLocalPost(record).catch(() => null)
       if (post?.parsed.anbot !== 1) continue
+      if (post.parsed.type === 'git-update') await refreshGitAvailability(post, signal)
       if (gitCardType(post.parsed) || post.parsed.type === 'git-update') records.set(post.id, post)
       if (post.parsed.type !== 'git-push-receipt') continue
       const push = await readLocalPost(post.parsed.announcement).catch(() => null)
@@ -231,6 +238,21 @@ export async function readGitFeed(signal, previous = { cursor: null, records: ne
     }
     cursor = page.nextSince
   }
+}
+
+async function refreshGitAvailability(post, signal) {
+  if (post.parsed.repo?.format !== 'anproto' || !/^[a-f0-9]{40}$/.test(post.parsed.commit)) {
+    post.gitAvailable = false
+    return
+  }
+  const repo = post.parsed.repo.id.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  try {
+    const url = new URL('/api/git/' + repo + '/commit', location.origin)
+    url.searchParams.set('rev', post.parsed.commit)
+    const available = await fetch(url, { signal, cache: 'no-store' })
+    post.gitAvailable = available.ok
+    await available.body?.cancel()
+  } catch { post.gitAvailable = false }
 }
 
 export async function readLocalPost(record) {
@@ -323,7 +345,7 @@ async function openWriter(hosted) {
     const apds = await openIdentity(hosted)
     const store = identityStore(hosted)
     const session = createArtifactSession({
-      protocol: apds, store, endpoint, anbotSocial: hosted,
+      protocol: apds, store, endpoint, anbotSocial: hosted, gitRecords: true,
       beforeDeliver: record => deliverMedia(record, store, apds),
     })
     await session.recover()
@@ -445,6 +467,20 @@ export async function publishProfile(hosted, author, metadata, photo) {
       }
     }
     return session.publish('', await withProfilePhoto(metadata, photo, store, author))
+  })
+}
+
+export async function publishGitRecord(hosted, expectedKey, fields) {
+  return navigator.locks.request(databaseName(hosted), async () => {
+    const { apds, session, store } = await openWriter(hosted)
+    const author = await apds.pubkey()
+    if (!author || author !== expectedKey) throw Error('The identity changed. Reload before publishing.')
+    if (!['git-repo', 'git-writers'].includes(fields?.type) || fields.anbot !== 1) {
+      throw Error('Invalid Git record.')
+    }
+    if ((await store.get('outbox'))?.length) throw Error('Retry the pending publication before signing another record.')
+    await restorePublishingHead(hosted, author, { apds, session, store })
+    return session.publish('', fields)
   })
 }
 

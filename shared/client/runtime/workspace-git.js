@@ -83,7 +83,8 @@ export async function readWorkspaceSelection({ signal } = {}) {
   const { selection } = await response.json()
   if (selection === null) return null
   const { repoId, ref, updateId } = selection
-  if (!/^[A-Za-z0-9+/_-]{43}=?$/.test(repoId) || typeof ref !== 'string' || typeof updateId !== 'string') {
+  if (!/^[A-Za-z0-9+/_-]{43}=?$/.test(repoId) || typeof ref !== 'string' ||
+    (updateId !== null && typeof updateId !== 'string')) {
     throw new Error('Invalid Git selection')
   }
   return { repo: repoId.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), ref, updateId }

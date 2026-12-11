@@ -282,7 +282,8 @@ export default function App() {
             {repository && (
               <section aria-label="Repository" className="mx-auto w-full min-w-0 max-w-7xl space-y-4 p-4 sm:p-6">
                 <Button asChild variant="outline" size="sm"><a href="#"><MessagesSquare /> Feed</a></Button>
-                <Repository hash={hash} onDiscuss={readOnly ? undefined : discussCommit} />
+                <Repository hash={hash} onDiscuss={readOnly ? undefined : discussCommit}
+                  identity={identity} readOnly={readOnly} />
               </section>
             )}
           </SidebarInset>

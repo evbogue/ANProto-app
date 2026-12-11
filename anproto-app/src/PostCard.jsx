@@ -177,6 +177,7 @@ function GitCardBody({ post, links, repoName }) {
         <GitBranch aria-hidden="true" className="size-3 shrink-0" />
         <span className="truncate">{ref.slice('refs/heads/'.length)}</span>
       </span>}
+      {post.gitPending && <span role="status" className="text-xs text-muted-foreground">Revision pending recovery</span>}
     </div>
     {!commit && repoDescription && <p className="line-clamp-1 break-words text-sm">{repoDescription}</p>}
     {commit && <GitCommitList repo={repo} commit={commit}
