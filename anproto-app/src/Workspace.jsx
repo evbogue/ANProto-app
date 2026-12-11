@@ -11,7 +11,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { readWorkspaceGit, readWorkspaceSelection } from '../../shared/client/runtime/workspace-git.js'
 import { gitHref, parseGitRoute } from './git-route.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { publishGitRecord, hostedPreview } from './social'
+import { acceptGitProposal, publishGitRecord, hostedPreview } from './social'
+import { prepareAcceptance } from './merge-acceptance.js'
 
 // A repository created in this browser may not be served by the Git gateway
 // yet (fresh self-host, reader still syncing). Remember it locally so the
@@ -371,26 +372,17 @@ function AcceptMerge({ identity, repository, revision }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [proposal, setProposal] = useState('')
-  const [forkCommit, setForkCommit] = useState('')
-  const [bundle, setBundle] = useState('')
+  const [preview, setPreview] = useState(null)
   const submit = async event => {
     event.preventDefault()
     if (busy) return
     setBusy(true)
     try {
-      const hash = /^[A-Za-z0-9+/]{43}=$/
-      if (!hash.test(proposal.trim())) throw Error('Paste the merge proposal ID.')
-      if (!/^[0-9a-f]{40}$/.test(forkCommit.trim())) throw Error('Paste the fork head commit.')
-      if (!/^[A-Za-z0-9_-]{43}$/.test(bundle.trim())) throw Error('Paste the fork bundle ID.')
-      const fields = {
-        anbot: 1, type: 'git-update', repo: { format: 'anproto', id: repository.recordId },
-        ref: repository.ref, objectFormat: 'sha1', commit: forkCommit.trim(),
-        bundle: { format: 'andfs-v1', id: bundle.trim() },
-        previous: repository.updateId, policy: repository.policyId || undefined,
-        proposal: proposal.trim(),
+      if (!preview) {
+        setPreview(await prepareAcceptance({ repository, identity, proposal }))
+        return
       }
-      const result = await publishGitRecord(hostedPreview, identity, fields)
-      if (!result.relayed) throw Error(result.error || 'Saved locally; delivery is pending. Retry before continuing.')
+      const result = await acceptGitProposal(hostedPreview, identity, repository, preview)
       toast.success('Merge accepted: ' + result.id)
       setOpen(false)
       location.reload()
@@ -403,17 +395,15 @@ function AcceptMerge({ identity, repository, revision }) {
     <DialogContent>
       <DialogHeader><DialogTitle>Accept merge proposal</DialogTitle></DialogHeader>
       <form className="space-y-4" onSubmit={submit}>
-        <p className="text-sm text-muted-foreground">
-          Fast-forwards {repository.ref} from {revision?.slice(0, 12)} to the pinned fork commit.
-          Only you, the repository owner, can accept.
-        </p>
         <div className="space-y-2"><Label htmlFor="git-accept-proposal">Merge proposal ID</Label>
-          <Input id="git-accept-proposal" value={proposal} onChange={e => setProposal(e.target.value)} autoComplete="off" spellCheck={false} /></div>
-        <div className="space-y-2"><Label htmlFor="git-accept-commit">Fork head commit</Label>
-          <Input id="git-accept-commit" value={forkCommit} onChange={e => setForkCommit(e.target.value)} autoComplete="off" spellCheck={false} /></div>
-        <div className="space-y-2"><Label htmlFor="git-accept-bundle">Fork bundle ID</Label>
-          <Input id="git-accept-bundle" value={bundle} onChange={e => setBundle(e.target.value)} autoComplete="off" spellCheck={false} /></div>
-        <div className="flex justify-end"><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Accept merge'}</Button></div>
+          <Input id="git-accept-proposal" value={proposal} disabled={busy} onChange={e => { setProposal(e.target.value); setPreview(null) }} autoComplete="off" spellCheck={false} /></div>
+        {preview && <div className="space-y-1 text-sm">
+          <p>Fast-forward {repository.ref}</p>
+          <p className="break-all font-mono text-muted-foreground">{revision} → {preview.commit}</p>
+        </div>}
+        <div className="flex justify-end"><Button type="submit" disabled={busy || !proposal.trim()}>
+          {busy ? 'Checking…' : preview ? 'Accept merge' : 'Review proposal'}
+        </Button></div>
       </form>
     </DialogContent>
   </Dialog>

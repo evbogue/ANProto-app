@@ -69,12 +69,13 @@ export function createWorkspaceGitGateway(value) {
       }
     }
     const gitTransport = /^\/git\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)?\.git\/(?:info\/refs|git-upload-pack|git-receive-pack|anbot-auth)$/.test(url.pathname)
+    const mergeAcceptance = /^\/api\/git\/[A-Za-z0-9_-]{43}\/accept-proposal$/.test(url.pathname)
     const peerRead = /^\/(?:gossip\/(?:heads|poll)|posts\/[A-Za-z0-9_-]{43}|blocks\/[A-Za-z0-9_-]+|media\/[A-Za-z0-9_-]{43}\/[A-Za-z0-9_-]{43})$/.test(url.pathname)
     const peerWrite = ['/gossip', '/git/records'].includes(url.pathname) ? 'POST'
       : /^\/uploads\/[A-Za-z0-9_-]{43}\/[A-Za-z0-9_-]{43}$/.test(url.pathname) ? 'PUT' : null
     const peerProfile = url.pathname === '/profiles' && request.method === 'GET'
-    if (gitTransport || peerRead || peerWrite || peerProfile) {
-      const methods = gitTransport ? ['GET', 'POST'] : peerWrite ? [peerWrite] : ['GET', 'HEAD']
+    if (gitTransport || mergeAcceptance || peerRead || peerWrite || peerProfile) {
+      const methods = gitTransport || mergeAcceptance ? ['GET', 'POST'] : peerWrite ? [peerWrite] : ['GET', 'HEAD']
       if (!methods.includes(request.method)) return new Response(null, { status: 405, headers: { allow: methods.join(', ') } })
       const headers = new Headers()
       for (const key of ['authorization', 'content-encoding', 'content-length', 'content-type', 'git-protocol', 'range', 'x-anbot-author']) {

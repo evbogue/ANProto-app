@@ -128,7 +128,10 @@ const server = createNodeServer(async request => {
     return await sourceGateway(request) || new Response(null, { status: 404 })
   }
   if (shareAssetPaths.has(pathname)) return shareAssets(request)
-  if ((request.method === 'POST' && notificationWrites.has(pathname)) || apiPaths.has(pathname) || (read && readPaths.test(pathname))
+  const acceptanceWrite = request.method === 'POST' &&
+    /^\/api\/git\/[A-Za-z0-9_-]{43}\/accept-proposal$/.test(pathname) &&
+    Boolean(process.env.WORKSPACE_GIT_UPSTREAM)
+  if (acceptanceWrite || (request.method === 'POST' && notificationWrites.has(pathname)) || apiPaths.has(pathname) || (read && readPaths.test(pathname))
       || (read && (previewFiles.has(pathname) || pathname.startsWith('/assets/')))) {
     return backend(request)
   }
