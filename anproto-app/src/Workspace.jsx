@@ -59,7 +59,8 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
       } catch (error) {
         if (!controller.signal.aborted) setResult(previous => ({
           ...(previous?.hash === hash ? previous : null), hash, attempt,
-          error: error.status === 404 ? 'Repository, revision, or path not found.'
+          error: error.conflictingTips ? 'Conflicting signed branch updates: ' + error.conflictingTips.join(', ')
+            : error.status === 404 ? 'Repository, revision, or path not found.'
             : error.status === 400 ? 'This repository link is invalid.'
             : 'Git status is unavailable. Check the Wiredove Git gateway.',
         }))
@@ -82,6 +83,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
   const createdRepo = request?.repo || parseGitRoute(hash)?.repo
   const created = !data && createdRepo && identity
     ? readCreatedRepository(createdRepo, identity) : null
+  const editableRepository = data?.repository ?? created
   const cloneUrl = data && new URL('/git/' + request.repo + '.git', location.href).href
   const commitUrl = revision && new URL(pinned('commit'), location.href).href
   return (
@@ -92,10 +94,8 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
           <div className="flex flex-wrap gap-2">
             <OpenByHash />
             {!readOnly && identity && <RepositoryAction kind="create" identity={identity} />}
-            {!readOnly && identity && data?.repository.owner === identity && data?.repository.recordId &&
-              <RepositoryAction kind="writer" identity={identity} repository={data.repository} />}
-            {!readOnly && identity && created &&
-              <RepositoryAction kind="writer" identity={identity} repository={created} />}
+            {!readOnly && identity && editableRepository?.owner === identity && editableRepository.recordId &&
+              <RepositoryAction key={editableRepository.recordId} kind="writer" identity={identity} repository={editableRepository} />}
             <Button variant="outline" size="sm" onClick={() => { if (!loading) setAttempt(n => n + 1) }} aria-disabled={loading}>
               <RefreshCw /> Refresh
             </Button>

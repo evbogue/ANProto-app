@@ -84,6 +84,7 @@ const sourceGateway = createWorkspaceGitGateway(process.env.ANPROTO_GIT_UPSTREAM
 if ((sourceRepo || sourceGateway) && (!sourceGateway || !/^[A-Za-z0-9_-]{43}$/.test(sourceRepo || ''))) {
   throw Error('Set ANPROTO_GIT_REPO and ANPROTO_GIT_UPSTREAM for the source gateway')
 }
+const workspaceGateway = createWorkspaceGitGateway(process.env.WORKSPACE_GIT_UPSTREAM)
 const repositoryGateways = new Map(sourceGateway ? [[sourceRepo, sourceGateway]] : [])
 if (process.env.ANPROTO_GIT_REPOSITORIES) {
   const repositories = JSON.parse(process.env.ANPROTO_GIT_REPOSITORIES)
@@ -97,6 +98,10 @@ if (process.env.ANPROTO_GIT_REPOSITORIES) {
     repositoryGateways.set(id, createWorkspaceGitGateway(origin))
   }
 }
+
+// The APDS reader resolves full IDs from signed records. Explicit mappings
+// override that reader for repositories served by a dedicated upstream.
+const defaultGitGateway = workspaceGateway || sourceGateway || repositoryGateways.values().next().value
 
 const server = createNodeServer(async request => {
   const { pathname, search } = new URL(request.url)
@@ -113,13 +118,18 @@ const server = createNodeServer(async request => {
       'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', 'vary': 'Cookie',
     } })
   }
+  if (workspaceGateway && request.method === 'POST' && pathname === '/git/records' && !search) {
+    return await workspaceGateway(request) || new Response(null, { status: 404 })
+  }
   const transport = /^\/git\/([A-Za-z0-9_-]{43})\.git\/(.*)$/.exec(pathname)
   const browse = /^\/(?:api\/)?git\/([A-Za-z0-9_-]{43})\//.exec(pathname)
-  if (repositoryGateways.size && (transport || browse)) {
-    const gateway = repositoryGateways.get((transport || browse)[1])
+  if (defaultGitGateway && (transport || browse)) {
+    const gateway = repositoryGateways.get((transport || browse)[1]) || defaultGitGateway
     const advertise = request.method === 'GET' && transport?.[2] === 'info/refs' && search === '?service=git-upload-pack'
     const fetchPack = request.method === 'POST' && transport?.[2] === 'git-upload-pack' && !search
-    if (gateway && (advertise || fetchPack || (read && browse))) {
+    const acceptance = request.method === 'POST' && /^\/api\/git\/[A-Za-z0-9_-]{43}\/accept-proposal$/.test(pathname)
+    if (acceptance && workspaceGateway) return await workspaceGateway(request) || new Response(null, { status: 404 })
+    if (advertise || fetchPack || (read && browse)) {
       return await gateway(request) || new Response(null, { status: 404 })
     }
     return new Response(null, { status: 404 })
@@ -128,10 +138,7 @@ const server = createNodeServer(async request => {
     return await sourceGateway(request) || new Response(null, { status: 404 })
   }
   if (shareAssetPaths.has(pathname)) return shareAssets(request)
-  const acceptanceWrite = request.method === 'POST' &&
-    /^\/api\/git\/[A-Za-z0-9_-]{43}\/accept-proposal$/.test(pathname) &&
-    Boolean(process.env.WORKSPACE_GIT_UPSTREAM)
-  if (acceptanceWrite || (request.method === 'POST' && notificationWrites.has(pathname)) || apiPaths.has(pathname) || (read && readPaths.test(pathname))
+  if ((request.method === 'POST' && notificationWrites.has(pathname)) || apiPaths.has(pathname) || (read && readPaths.test(pathname))
       || (read && (previewFiles.has(pathname) || pathname.startsWith('/assets/')))) {
     return backend(request)
   }

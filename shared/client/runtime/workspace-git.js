@@ -58,7 +58,9 @@ export async function readWorkspaceGit({ repo, kind, path, rev, offset, base, he
     signal, cache: 'no-store', headers: { Accept: 'application/json' },
   })
   if (!response.ok) {
-    throw Object.assign(new Error('Repository request failed'), { status: response.status })
+    const failure = response.status === 409 ? await response.json().catch(() => null) : null
+    throw Object.assign(new Error('Repository request failed'), { status: response.status,
+      conflictingTips: failure?.error === 'conflict' && Array.isArray(failure.tips) ? failure.tips : null })
   }
   const data = await response.json()
   const viewValid = {
