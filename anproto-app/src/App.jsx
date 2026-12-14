@@ -3,7 +3,7 @@ import { AnprotoMark } from './AnprotoMark'
 import { About } from './About'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowLeft, FolderGit2, Menu, MessagesSquare, PanelLeft, Radio, Search, Settings as SettingsIcon, SquarePen, X } from 'lucide-react'
+import { ArrowLeft, FolderGit2, Info, Menu, MessagesSquare, PanelLeft, Radio, Search, Settings as SettingsIcon, SquarePen, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
@@ -188,8 +188,8 @@ export default function App() {
               </Button>
             )}
             <WorkspaceToggle />
-            <Button asChild variant={about ? "secondary" : "ghost"} size="sm" className="shrink-0">
-              <a href="#about" aria-current={about ? 'page' : undefined}>About</a>
+            <Button asChild variant={about ? "secondary" : "ghost"} size="icon" className="size-8 shrink-0 sm:size-10">
+              <a href="#about" aria-label="About" title="About" aria-current={about ? 'page' : undefined}><Info aria-hidden="true" /></a>
             </Button>
           </div>
           <div className="flex min-w-0 items-center gap-1 sm:gap-2">
