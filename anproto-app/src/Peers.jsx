@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { HelpPopover } from './HelpPopover'
-import { alternateRelay, defaultRelay, localRelay, presetRelays, setRelayEnabled, setRoomEnabled, useLocalRelayFirst } from './peer-connections'
+import { alternateRelay, defaultRelay, localRelay, presetRelays, setRelayEnabled, setRoomEnabled, isLocalRelayPreferred } from './peer-connections'
 import { usePreference } from './hooks/use-preview-state'
 
 function relayAddress(value) {
@@ -97,7 +97,7 @@ export default function Peers() {
                     <div className="text-sm text-muted-foreground">
                       {state.connected ? 'Connected' : state.enabled ? 'Connecting or reconnecting' : 'Disconnected'}
                       {!state.connected && state.polling === 'Active' && ' · HTTP polling active'}
-                      {local && useLocalRelayFirst() && ' · First for record lookup'}
+                      {local && isLocalRelayPreferred() && ' · First for record lookup'}
                     </div>
                   </div>
                   <Button size="sm" variant="outline" disabled={pending}

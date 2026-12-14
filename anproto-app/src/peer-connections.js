@@ -35,10 +35,10 @@ export function additionalTipSources() {
   })
 }
 
-export const useLocalRelayFirst = () => Boolean(localRelay && defaultEnabled(relayPreference))
+export const isLocalRelayPreferred = () => Boolean(localRelay && defaultEnabled(relayPreference))
 setRecordSources(additionalTipSources, {
   localConfigured: Boolean(localRelay),
-  localEnabled: useLocalRelayFirst,
+  localEnabled: isLocalRelayPreferred,
   // Hosted apps usually configure only a primary public relay.
   profileHistorySources: () => !localRelay && configuredURL('apds-relay') && defaultEnabled(relayPreference)
     ? [new URL(defaultRelay.replace(/^ws/, 'http')).origin] : [],
@@ -78,7 +78,7 @@ function configuredRelays() {
   return [...new Set(sources)].filter(relay => relay !== defaultRelay)
 }
 
-async function updateRelay(url, enabled, beforePoll) {
+async function updateRelay(url, enabled) {
   if (!enabled) {
     stopHeadDiscovery.get(url)?.()
     stopHeadDiscovery.delete(url)
@@ -92,11 +92,12 @@ async function updateRelay(url, enabled, beforePoll) {
   try {
     await preparePeerStorage()
     resumeQueue()
-    await makeWs(url, { waitForReady: false, catchUp: false, startNow: true, beforePoll, acceptBlob: acceptPeerBlob })
+    const connecting = makeWs(url, { waitForReady: false, catchUp: false, startNow: true, acceptBlob: acceptPeerBlob })
+    stopHeadDiscovery.set(url, primePeerFeed(url))
+    await connecting
     setMediaRelay(url, true)
-    const prioritized = document.querySelector('meta[name="anproto-bootstrap-author"]')
-    if (!prioritized) stopHeadDiscovery.set(url, await primePeerFeed(url))
   } catch (error) {
+    stopHeadDiscovery.get(url)?.()
     stopHeadDiscovery.delete(url)
     stopWs(url)
     throw error
@@ -126,10 +127,9 @@ async function updateRoom(enabled) {
 export function startDefaultPeers() {
   if (startup) return startup
   const enabled = defaultEnabled(relayPreference)
-  const recent = Promise.resolve()
   startup = Promise.allSettled([
-    enabled ? updateRelay(defaultRelay, true, recent) : recent,
-    ...configuredRelays().map(relay => updateRelay(relay, true, recent)),
+    enabled ? updateRelay(defaultRelay, true) : undefined,
+    ...configuredRelays().map(relay => updateRelay(relay, true)),
     defaultEnabled(roomPreference) ? updateRoom(true) : undefined,
   ]).then(results => {
     for (const result of results) {
