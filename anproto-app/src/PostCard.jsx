@@ -1,8 +1,8 @@
 import { human } from '../../shared/client/ui/format.js'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { readWorkspaceGit } from '../../shared/client/runtime/workspace-git.js'
 import { gitHref } from './git-route.js'
-import { ChevronDown, ChevronRight, Ellipsis, FolderGit2, GitBranch, GitCommitHorizontal, MessageSquare, ShieldCheck } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronUp, Ellipsis, FolderGit2, GitBranch, GitCommitHorizontal, MessageSquare, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -12,12 +12,13 @@ import { gitCardLinks, gitCardType } from './git-records'
 import { MessageAuthorHeader } from './MessageAuthorHeader'
 import { PostBody } from './PostBody'
 import { ReplyContext } from './ReplyContext'
+import { feedPostExcerpt } from './feed-post-excerpt'
 import { ShareLink } from './ShareLink'
 
 const actionClass = 'max-sm:px-1.5 text-muted-foreground hover:bg-accent focus-visible:bg-accent dark:hover:bg-accent'
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function PostCard({ post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly }) {
+export function PostCard({ post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, collapseBody = false }) {
   const [dialog, setDialog] = useState(null)
   const historyTrigger = useRef(null)
   const author = profile?.name?.value || authorName(post)
@@ -65,7 +66,8 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
         {concealed
           ? (blocked ? 'Author blocked.' : muted ? 'Author muted.' : 'Message hidden.')
           : gitLinks ? <GitCardBody key={post.id + ':' + (gitLinks.commit || '')} post={post} links={gitLinks} repoName={repoName} />
-            : <PostBody body={latest.parsed.body} attachment={post.parsed} />}
+            : collapseBody ? <FeedPostBody body={latest.parsed.body} attachment={post.parsed} />
+              : <PostBody body={latest.parsed.body} attachment={post.parsed} />}
       </CardContent>
       <CardFooter className="flex flex-wrap gap-0.5 bg-transparent px-2 py-0.5">
         {!concealed && (
@@ -130,6 +132,26 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
         </DialogContent>
       </Dialog>
     </Card>
+  )
+}
+
+function FeedPostBody({ body, attachment }) {
+  const id = useId()
+  const [expanded, setExpanded] = useState(false)
+  const excerpt = useMemo(() => feedPostExcerpt(body), [body])
+  if (!excerpt) return <PostBody body={body} attachment={attachment} />
+  return (
+    <>
+      <div id={id}>
+        {expanded ? <PostBody body={body} attachment={attachment} />
+          : <p className="[overflow-wrap:anywhere]">{excerpt}</p>}
+      </div>
+      <Button type="button" size="icon" variant="ghost" className="mt-1 text-muted-foreground"
+        aria-label={expanded ? 'Collapse post' : 'Expand post'} aria-expanded={expanded} aria-controls={id}
+        onClick={() => setExpanded(previous => !previous)}>
+        {expanded ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
+      </Button>
+    </>
   )
 }
 
