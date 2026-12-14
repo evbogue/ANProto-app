@@ -107,6 +107,9 @@ const server = createNodeServer(async request => {
   const { pathname, search } = new URL(request.url)
   const read = request.method === 'GET' || request.method === 'HEAD'
   const returning = (request.headers.get('cookie') || '').split(';').some(part => part.trim() === 'anproto-app=1')
+  if (read && pathname === '/about') {
+    return new Response(null, { status: 302, headers: { Location: (SITE_FEED_AUTHOR ? '/app' : '/') + '#about' } })
+  }
   if (read && SITE_FEED_AUTHOR && (pathname === '/' || pathname === '/index.html') && !returning) {
     const response = await backend(request)
     response.headers.set('Cache-Control', 'private, no-store')

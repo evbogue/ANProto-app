@@ -1,8 +1,9 @@
 import { gitHref } from './git-route.js'
 import { AnprotoMark } from './AnprotoMark'
+import { About } from './About'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowLeft, FolderGit2, Menu, MessagesSquare, PanelLeft, Radio, Search, Settings as SettingsIcon, SquarePen, X } from 'lucide-react'
+import { ArrowLeft, FolderGit2, Info, Menu, MessagesSquare, PanelLeft, Radio, Search, Settings as SettingsIcon, SquarePen, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
@@ -26,7 +27,7 @@ const sourceHref = sourceRepo && gitHref({ repo: sourceRepo, kind: 'tree', path:
 
 const Peers = lazy(() => import('./Peers'))
 
-function WorkspaceSidebar({ repository, profile }) {
+function WorkspaceSidebar({ active, profile }) {
   const { setOpenMobile } = useSidebar()
   const closeDrawer = () => setOpenMobile(false)
   return (
@@ -38,7 +39,7 @@ function WorkspaceSidebar({ repository, profile }) {
       <SidebarContent>
         <SidebarGroup>
           <SidebarMenu>
-            <SidebarMenuItem><SidebarMenuButton asChild isActive={!repository}><a href="#" onClick={closeDrawer}><MessagesSquare /> Feed</a></SidebarMenuButton></SidebarMenuItem>
+            <SidebarMenuItem><SidebarMenuButton asChild isActive={active}><a href="#" onClick={closeDrawer}><MessagesSquare /> Feed</a></SidebarMenuButton></SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroup>
       </SidebarContent>
@@ -100,6 +101,7 @@ export default function App() {
   const [theme, setTheme] = usePreference('theme', 'system')
   const repository = hash === 'git' || hash.startsWith('git/')
   const peers = hash === 'peers'
+  const about = hash === 'about'
   const [identity, setIdentity] = useState(undefined)
   const readOnly = remotePreviewFeed && !identity
   const [identityError, setIdentityError] = useState(false)
@@ -180,12 +182,15 @@ export default function App() {
             <Button asChild variant="ghost" size="icon" className="size-8 sm:size-10">
               <a href={siteApp ? "/" : "#"} aria-label="Home" title="Home"><AnprotoMark /></a>
             </Button>
-            {(socialTarget(hash) || peers) && (
+            {(socialTarget(hash) || peers || about) && (
               <Button variant="ghost" size="icon" className="size-8 sm:size-10" onClick={goBack} aria-label="Back" title="Back">
                 <ArrowLeft aria-hidden="true" />
               </Button>
             )}
             <WorkspaceToggle />
+            <Button asChild variant={about ? "secondary" : "ghost"} size="icon" className="size-8 shrink-0 sm:size-10">
+              <a href="#about" aria-label="About" title="About" aria-current={about ? 'page' : undefined}><Info aria-hidden="true" /></a>
+            </Button>
           </div>
           <div className="flex min-w-0 items-center gap-1 sm:gap-2">
             <div className="hidden min-w-0 items-center gap-1 sm:flex sm:gap-2">
@@ -265,15 +270,20 @@ export default function App() {
           </div>
         </header>
         <div className="flex min-h-[calc(100svh-3rem)] w-full">
-          <WorkspaceSidebar repository={repository} profile={profile} />
+          <WorkspaceSidebar active={!repository && !peers && !about} profile={profile} />
           <SidebarInset className="min-w-0">
-            <section aria-label="Social feed" hidden={repository || peers} className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">
+            <section aria-label="Social feed" hidden={repository || peers || about} className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">
               <Feed key={String(readOnly)} siteApp={siteApp} readOnly={readOnly} waitingForIdentity={remotePreviewFeed && identity === undefined && !identityError}
-                active={!repository && !peers} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile}
+                active={!repository && !peers && !about} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile}
                 draft={draft} setDraft={setDraft} composer={composer} profileSetup={profileSetup}
                 composerOpen={composerOpen} setComposerOpen={setComposerOpen} composeTrigger={composeTrigger}
                 onChooseKey={identity === undefined && !identityError ? undefined : () => setChoosingKey(true)} />
             </section>
+            {about && (
+              <section className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">
+                <About identity={identity} onChooseKey={identity === undefined && !identityError ? undefined : () => setChoosingKey(true)} />
+              </section>
+            )}
             {peers && (
               <section className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">
                 <Suspense fallback={<p role="status">Loading peers…</p>}><Peers /></Suspense>
@@ -288,7 +298,7 @@ export default function App() {
             )}
           </SidebarInset>
         </div>
-        {!readOnly && (
+        {!readOnly && !about && (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button size="icon" aria-label="New post" aria-haspopup="dialog"
