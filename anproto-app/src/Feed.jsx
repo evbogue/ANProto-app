@@ -176,7 +176,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const moderation = useMemo(() => JSON.parse(policy), [policy])
   const blocked = useCallback(author => moderation.blocked?.includes(author), [moderation])
   const bootstrapping = Boolean(bootstrapAuthor && !hash && !following && !blocked(bootstrapAuthor))
-  const bootstrap = useBootstrapTimeline({ active: active && bootstrapping, blocked, muted: moderation.muted })
+  const bootstrap = useBootstrapTimeline({ active: active && bootstrapping, blocked, muted: moderation.muted, peerPosts })
   const messages = useMemo(() => {
     const byId = new Map(feed.posts.map(post => [post.id, post]))
     for (const post of gitPosts) byId.set(post.id, post)

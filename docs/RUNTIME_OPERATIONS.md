@@ -102,6 +102,11 @@ An optional `WORKSPACE_GIT_UPSTREAM` supplies read-only Workspace Git views.
 
 ### Site feed sync
 
+At startup, the app connects to enabled relays and requests their heads as
+soon as the browser's APDS storage is ready. Browser history replay continues
+in parallel. The author-first timeline checks enabled relays for the configured
+author and shows newer verified records as they arrive.
+
 To test the head-based reader on a standalone app, set `ANPROTO_RECORD_SYNC=heads`.
 It walks verified author histories from advertised heads and fetches reply
 parents by ID, including parents by unfollowed authors. It reconstructs
