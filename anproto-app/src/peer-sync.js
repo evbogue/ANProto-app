@@ -9,7 +9,7 @@ import { fetchLegacyPeerImage, legacyImage, maxLegacyImageBytes } from './peer-m
 const maxRecordBytes = 2 * 1024 * 1024
 const maxPending = 1800
 const historyDepth = 32
-const authorFirst = Boolean(document.querySelector('meta[name="anproto-bootstrap-author"]'))
+const bootstrapAuthor = document.querySelector('meta[name="anproto-bootstrap-author"]')?.content
 const replaySliceMs = 8
 const initialFeedSize = 5
 const firstPageLimit = 50
@@ -26,6 +26,7 @@ const signaturesByBody = new Map()
 const requested = new Map()
 const lookupListeners = new Map()
 let startup
+let storageOpening
 let storageReady
 let publishQueued = false
 let initializing = true
@@ -125,28 +126,53 @@ export function peerPostsSnapshot() {
 export const recentPeerFeedReady = () => publishedRecentReady
 
 export function primePeerFeed(relay) {
-  if (!relay) return Promise.resolve()
   const origin = relay.replace(/^ws/, 'http')
+  const controller = new AbortController()
+  let refreshing = false
   const refresh = async () => {
+    if (refreshing || controller.signal.aborted) return
+    refreshing = true
     try {
-      const response = await fetch(new URL('/gossip/heads', origin), {
-        signal: AbortSignal.timeout(10000), cache: 'no-store',
-      })
-      if (!response.ok) throw Error(`Head discovery failed (${response.status})`)
-      const { heads } = await response.json()
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
+      async function read(url) {
+        const response = await fetch(url, { signal, cache: 'no-store' })
+        if (!response.ok) throw Error(`Head discovery failed (${response.status})`)
+        return response.json()
+      }
+      let heads
+      if (bootstrapAuthor) {
+        const url = new URL('/gossip/heads/v2', origin)
+        url.searchParams.set('author', bootstrapAuthor)
+        const data = await read(url).catch(() => null)
+        if (data?.version === 2 && Array.isArray(data.authors)) {
+          heads = data.authors.find(row => row?.author === bootstrapAuthor)?.heads ?? []
+        }
+      }
+      heads ??= (await read(new URL('/gossip/heads', origin))).heads
       if (!Array.isArray(heads)) throw Error('Invalid feed heads')
+      signal.throwIfAborted()
       for (const head of heads) {
-        if (isMessageHash(head?.author) && isMessageHash(head?.id) && !blocked(head.author)) {
-          void requestHash(head.id, { priority: 'normal', author: head.author, exact: true }).catch(() => {})
+        if (isMessageHash(head?.author) && isMessageHash(head?.id) && !blocked(head.author)
+            && (!bootstrapAuthor || head.author === bootstrapAuthor)) {
+          void requestHash(head.id, {
+            priority: bootstrapAuthor ? 'high' : 'normal',
+            depth: bootstrapAuthor ? 0 : historyDepth,
+            author: head.author, exact: true,
+          }).catch(() => {})
         }
       }
     } catch (error) {
-      console.warn('Could not discover feed heads', error)
+      if (!controller.signal.aborted) console.warn('Could not discover feed heads', error)
+    } finally {
+      refreshing = false
     }
   }
   void refresh()
   const timer = setInterval(refresh, 30000)
-  return Promise.resolve(() => clearInterval(timer))
+  return () => {
+    clearInterval(timer)
+    controller.abort()
+  }
 }
 
 export function olderPeerPostIds(author) {
@@ -293,17 +319,23 @@ async function accept(apds, signature, proof, { cached, verified, retry = false,
   requested.delete(id)
   requested.delete(proof.author)
   signaturesByBody.get(proof.contentHash)?.delete(id)
+  if (source && !recentReady && isFeedPost(post.parsed) && !post.parsed.edit) {
+    initializing = false
+    recentReady = true
+  }
   changed()
   if (!cached && !verified) {
     await cache.set(id, { signature, content }).catch(() => {})
+  }
+  if (!cached && (!verified || source === 'http' || source === 'local')) {
     const previous = post.parsed.previous
-    const depth = request?.depth ?? (authorFirst ? 0 : historyDepth)
+    const depth = request?.depth ?? (bootstrapAuthor || verified ? 0 : historyDepth)
     if (depth > 0 && isMessageHash(previous) && previous !== id) {
       void requestHash(previous, { priority: 'low', depth: depth - 1, author: post.author, exact: true }).catch(() => {})
     }
   }
   if (source === 'http' || source === 'local') {
-    void startPeerSync().then(async storage => {
+    void openPeerStorage().then(async storage => {
       if (!await storage.get(post.contentHash)) await storage.make(post.content)
       if (!await storage.get(id)) await storage.add(post.signature)
     }).catch(() => {})
@@ -348,6 +380,18 @@ async function replayRecord(apds, id, signature, content) {
 
 const allAuthors = () => null
 
+export function openPeerStorage() {
+  storageOpening ||= openIdentity(hostedPreview).then(apds => {
+    subscribeRenderer({
+      shouldWe() {},
+      blob: (blob, source) => received(apds, blob, source).catch(error => console.warn('Peer record processing failed', error)),
+    })
+    storageReady = apds
+    return apds
+  }).catch(error => { storageOpening = undefined; throw error })
+  return storageOpening
+}
+
 export function startPeerSync(feedAuthors = allAuthors) {
   startup ||= (async () => {
     initializing = !recentReady
@@ -369,12 +413,7 @@ export function startPeerSync(feedAuthors = allAuthors) {
         await yieldToPaint()
       }
     }
-    const apds = await openIdentity(hostedPreview)
-    storageReady = apds
-    subscribeRenderer({
-      shouldWe() {},
-      blob: (blob, source) => received(apds, blob, source).catch(error => console.warn('Peer record processing failed', error)),
-    })
+    const apds = await openPeerStorage()
     // APDS appends new rows before its periodic sort. Order a copy by the
     // stored timestamp and still verify each record before accepting it.
     const rows = [...(await apds.getOpenedLog() || [])]
@@ -464,13 +503,14 @@ export function startPeerSync(feedAuthors = allAuthors) {
     if (!migrated) await cache.set('local-feed-migrated', true).catch(() => {})
     changed()
     return apds
-  })().catch(error => { initializing = false; startup = undefined; storageReady = undefined; throw error })
+  })().catch(error => { initializing = false; startup = undefined; throw error })
   return startup
 }
 
 export async function requestHash(id, { priority = 'high', retry = false, depth = historyDepth, author, exact = false } = {}) {
   if (!isMessageHash(id) || posts.has(id)) return
-  const storage = startPeerSync()
+  void startPeerSync().catch(() => {})
+  const storage = openPeerStorage()
   const prior = requested.get(id)
   if (!prior || priority === 'high' || (priority === 'normal' && prior.priority === 'low')) {
     remember(requested, id, { priority, depth, author: author ?? prior?.author, body: prior?.body })

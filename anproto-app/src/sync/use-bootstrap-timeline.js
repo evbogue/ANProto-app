@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isMessageHash } from '../../../shared/client/protocol.js'
 import { replyParentId } from '../messages'
-import { additionalTipSources, localRelay, useLocalRelayFirst } from '../peer-connections'
+import { additionalTipSources, localRelay, isLocalRelayPreferred } from '../peer-connections'
 import { loadVerifiedAuthor, loadVerifiedRecord } from '../peer-sync'
 import { isFeedPost } from '../social'
 
@@ -48,7 +48,7 @@ async function firstVerifiedHead(ids, author, options) {
 async function readAuthorHead(author, signal, priority, retry) {
   const options = { signal, priority, retry }
   const primary = '/api/record-sync/tips'
-  if (useLocalRelayFirst()) {
+  if (isLocalRelayPreferred()) {
     const localSignal = AbortSignal.any([signal, AbortSignal.timeout(3000)])
     const ids = await readHeads(primary, author, localSignal).catch(() => [])
     const post = await firstVerifiedHead([...new Set(ids)].slice(0, maxHeadCandidates), author, {
@@ -77,8 +77,9 @@ function previousOf(post, seen) {
   return isMessageHash(id) && !seen.has(id) ? id : null
 }
 
-export function useBootstrapTimeline({ active, blocked, muted }) {
+export function useBootstrapTimeline({ active, blocked, muted, peerPosts }) {
   const [records, setRecords] = useState(() => new Map())
+  const [initialHeadTime, setInitialHeadTime] = useState(null)
   const [cursor, setCursor] = useState(undefined)
   const [nearEnd, setNearEnd] = useState(false)
   const [failure, setFailure] = useState(false)
@@ -87,6 +88,7 @@ export function useBootstrapTimeline({ active, blocked, muted }) {
   const [relatedRevision, setRelatedRevision] = useState(0)
   const [sentinel, setSentinel] = useState(null)
   const seen = useRef(new Set())
+  const started = useRef(false)
   const relatedJobs = useRef(new Map())
   const discovered = useRef(new Set())
   const candidates = useRef(new Map())
@@ -98,6 +100,33 @@ export function useBootstrapTimeline({ active, blocked, muted }) {
     setRecords(previous => previous.has(post.id) ? previous : new Map(previous).set(post.id, post))
   }, [])
 
+  const seed = useCallback(post => {
+    if (started.current) return
+    started.current = true
+    seen.current.add(post.id)
+    add(post)
+    setInitialHeadTime(post.timestamp)
+    setCursor(previousOf(post, seen.current))
+    setFailure(false)
+  }, [add])
+
+  useEffect(() => {
+    if (!active || started.current) return
+    // The peer snapshot is sorted newest first and contains verified records.
+    const next = peerPosts.find(post => post.author === bootstrapAuthor)
+    if (next) seed(next)
+  }, [active, peerPosts, seed])
+
+  const timeline = useMemo(() => {
+    if (!active || initialHeadTime === null) return records
+    const merged = new Map(records)
+    for (const post of peerPosts) {
+      if (post.timestamp < initialHeadTime) break
+      if (post.author === bootstrapAuthor) merged.set(post.id, post)
+    }
+    return merged
+  }, [active, initialHeadTime, peerPosts, records])
+
   useEffect(() => {
     if (!active || !sentinel || failure) { setNearEnd(false); return }
     const observer = new IntersectionObserver(([entry]) => setNearEnd(entry.isIntersecting))
@@ -106,16 +135,20 @@ export function useBootstrapTimeline({ active, blocked, muted }) {
   }, [active, sentinel, failure])
 
   useEffect(() => {
-    if (!active || failure || cursor === null || (cursor !== undefined && !nearEnd)) return
+    if (!active || failure || cursor === null || (cursor === undefined ? started.current : !nearEnd)) return
     const controller = new AbortController()
     const { signal } = controller
     async function advance() {
       const post = cursor === undefined
         ? await readAuthorHead(bootstrapAuthor, signal, 'high', retry > 0)
         : await loadVerifiedRecord(cursor, { signal, priority: 'high', author: bootstrapAuthor, retry: retry > 0 })
-      if (signal.aborted) return
+      if (signal.aborted || (cursor === undefined && started.current)) return
       if (post?.author !== bootstrapAuthor) {
         setFailure(true)
+        return
+      }
+      if (cursor === undefined) {
+        seed(post)
         return
       }
       seen.current.add(post.id)
@@ -124,7 +157,7 @@ export function useBootstrapTimeline({ active, blocked, muted }) {
     }
     void advance().catch(() => { if (!signal.aborted) setFailure(true) })
     return () => controller.abort()
-  }, [active, add, cursor, failure, nearEnd, retry])
+  }, [active, add, cursor, failure, nearEnd, retry, seed])
 
   const onVisible = useCallback(post => {
     if (post.author !== bootstrapAuthor || !replyParentId(post) || seenReplies.current.has(post.id)) return
@@ -182,5 +215,5 @@ export function useBootstrapTimeline({ active, blocked, muted }) {
   }, [active])
 
   const retryLoad = () => { setRetry(value => value + 1); setFailure(false) }
-  return { records, sentinel: setSentinel, onVisible, retryLoad, failure, more: cursor !== null }
+  return { records: timeline, sentinel: setSentinel, onVisible, retryLoad, failure, more: cursor !== null }
 }

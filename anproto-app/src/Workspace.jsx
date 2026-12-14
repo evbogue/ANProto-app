@@ -11,7 +11,27 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { readWorkspaceGit, readWorkspaceSelection } from '../../shared/client/runtime/workspace-git.js'
 import { gitHref, parseGitRoute } from './git-route.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { publishGitRecord, hostedPreview } from './social'
+import { hash as blockHash, parseManifest, validHash } from '../../shared/vendor/andfs/core.js'
+import { acceptGitProposal, fetchSiteRecord, publishGitRecord, hostedPreview } from './social'
+import { canAccept, prepareAcceptance } from './merge-acceptance.js'
+
+// A repository created in this browser may not be served by the Git gateway
+// yet (fresh self-host, reader still syncing). Remember it locally so the
+// owner can still grant a writer instead of hitting a bare 404 dead end.
+const createdReposKey = 'anproto:created-repositories'
+function readCreatedRepository(repo, identity) {
+  try {
+    const stored = JSON.parse(localStorage.getItem(createdReposKey) || '{}')[repo]
+    return stored?.owner === identity ? stored : null
+  } catch { return null }
+}
+function rememberCreatedRepository(repo, repository) {
+  try {
+    const all = JSON.parse(localStorage.getItem(createdReposKey) || '{}')
+    all[repo] = repository
+    localStorage.setItem(createdReposKey, JSON.stringify(all))
+  } catch { /* storage unavailable; gateway view still works once served */ }
+}
 
 export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
   const [attempt, setAttempt] = useState(0)
@@ -39,7 +59,8 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
       } catch (error) {
         if (!controller.signal.aborted) setResult(previous => ({
           ...(previous?.hash === hash ? previous : null), hash, attempt,
-          error: error.status === 404 ? 'Repository, revision, or path not found.'
+          error: error.conflictingTips ? 'Conflicting signed branch updates: ' + error.conflictingTips.join(', ')
+            : error.status === 404 ? 'Repository, revision, or path not found.'
             : error.status === 400 ? 'This repository link is invalid.'
             : 'Git status is unavailable. Check the Wiredove Git gateway.',
         }))
@@ -54,22 +75,27 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
   const { data, request } = current || {}
   const revision = data?.revision.commit
   const href = (kind, options = {}) => gitHref({ repo: request.repo, kind, ...options })
-  const pinned = (kind, path = '') => href(kind, { rev: revision, path })
+  const pinned = (kind, path = '') => href(kind, { rev: data?.pinnedUpdate ? request.rev : revision, path })
   const pinnedView = () => request.kind === 'compare'
     ? href('compare', { base: data.base.commit, head: revision, path: data.path })
-    : href(request.kind, { rev: revision, path: data.path, offset: data.offset })
+    : href(request.kind, { rev: data.pinnedUpdate ? request.rev : revision, path: data.path, offset: data.offset })
   const filesActive = ['overview', 'tree', 'blob'].includes(request?.kind)
+  const createdRepo = request?.repo || parseGitRoute(hash)?.repo
+  const created = !data && createdRepo && identity
+    ? readCreatedRepository(createdRepo, identity) : null
+  const editableRepository = data?.repository ?? created
   const cloneUrl = data && new URL('/git/' + request.repo + '.git', location.href).href
   const commitUrl = revision && new URL(pinned('commit'), location.href).href
   return (
     <Card>
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="break-all text-lg">{data?.repository.name || 'Repository'}</CardTitle>
+          <CardTitle className="break-all text-lg">{data?.repository.name || created?.name || 'Repository'}</CardTitle>
           <div className="flex flex-wrap gap-2">
+            <OpenByHash />
             {!readOnly && identity && <RepositoryAction kind="create" identity={identity} />}
-            {!readOnly && identity && data?.repository.owner === identity && data?.repository.recordId &&
-              <RepositoryAction kind="writer" identity={identity} repository={data.repository} />}
+            {!readOnly && identity && editableRepository?.owner === identity && editableRepository.recordId &&
+              <RepositoryAction key={editableRepository.recordId} kind="writer" identity={identity} repository={editableRepository} />}
             <Button variant="outline" size="sm" onClick={() => { if (!loading) setAttempt(n => n + 1) }} aria-disabled={loading}>
               <RefreshCw /> Refresh
             </Button>
@@ -79,7 +105,12 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
       </CardHeader>
       <CardContent className="min-w-0 space-y-4">
         {loading && <p role="status" className="text-muted-foreground">{data ? 'Refreshing repository…' : 'Loading repository…'}</p>}
-        {current?.error && <Alert variant="destructive"><AlertDescription>{current.error}</AlertDescription></Alert>}
+        {current?.error && !created && <Alert variant="destructive"><AlertDescription>{current.error}</AlertDescription></Alert>}
+        {created && <div className="space-y-2">
+          <p className="text-sm text-muted-foreground">Created. This node is not serving the repository yet; add a writer, then push with APDS using the repository hash.</p>
+          <CopyValue label="Copy repository hash" value={created.recordId} />
+          {created.writers?.length > 0 && <p className="break-all text-sm">Writers: {created.writers.join(', ')}</p>}
+        </div>}
         {current?.empty && <p className="text-muted-foreground">This node has no selected repository.</p>}
         {data && (
           <>
@@ -92,7 +123,15 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
               <CopyValue label="Copy clone URL" value={cloneUrl} />
               {(request.rev || !filesActive) && <RepoLink href={href('overview')}>Latest files</RepoLink>}
               <CopyValue label="Copy repository hash" value={data.repository.recordId || request.repo} />
+              {data.repository.updateId && <DownloadBundle repository={data.repository} updateId={data.pinnedUpdate || data.repository.updateId} />}
+              {!data.pinnedUpdate && !readOnly && identity && data.repository.updateId &&
+                <ForkRepository identity={identity} repository={data.repository} revision={revision} />}
+              {!data.pinnedUpdate && !readOnly && identity && data.repository.updateId &&
+                <MergeProposal identity={identity} repository={data.repository} revision={revision} />}
+              {!data.pinnedUpdate && !readOnly && identity && data.repository.updateId && canAccept(data.repository, identity) &&
+                <AcceptMerge identity={identity} repository={data.repository} revision={revision} />}
             </div>
+            <WritersList identity={identity} repository={data.repository} />
             <nav aria-label="Repository views" className="flex flex-wrap gap-1 border-b pb-2">
               <RepoLink current={filesActive} href={pinned('overview')}>Files</RepoLink>
               <RepoLink current={['commits', 'commit', 'diff'].includes(request.kind)}
@@ -139,6 +178,312 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
   )
 }
 
+async function findGitRecord(id) {
+  const local = await fetchSiteRecord(id, AbortSignal.timeout(5000)).catch(() => null)
+  if (local) return local
+  const { bundlePeerOrigins } = await import('./peer-connections')
+  for (const origin of bundlePeerOrigins()) {
+    const record = await fetchSiteRecord(id, AbortSignal.timeout(5000), origin + '/records/sync').catch(() => null)
+    if (record) return record
+  }
+  return null
+}
+
+function OpenByHash() {
+  const [open, setOpen] = useState(false)
+  const [value, setValue] = useState('')
+  const [error, setError] = useState('')
+  const submit = async event => {
+    event.preventDefault()
+    const repo = value.trim().replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+    if (!/^(?:[A-Za-z0-9+/]{43}=|[A-Za-z0-9_-]{43})$/.test(value.trim())) { setError('Paste a repository or update hash.'); return }
+    try {
+      const id = repo.replace(/-/g, '+').replace(/_/g, '/') + '='
+      const post = await findGitRecord(id)
+      if (post?.parsed.type === 'git-update' && post.parsed.repo?.format === 'anproto') {
+        const parent = post.parsed.repo.id.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+        location.hash = gitHref({ repo: parent, kind: 'overview', rev: 'update:' + repo })
+      } else if (!post || post.parsed.type === 'git-repo') {
+        location.hash = gitHref({ repo, kind: 'overview' })
+      } else throw Error('This hash identifies neither a repository nor a Git update.')
+      setOpen(false)
+    } catch (err) { setError(err.message) }
+  }
+  return <Dialog open={open} onOpenChange={setOpen}>
+    <DialogTrigger asChild><Button variant="outline" size="sm">Open by hash</Button></DialogTrigger>
+    <DialogContent>
+      <DialogHeader><DialogTitle>Open repository or update by hash</DialogTitle></DialogHeader>
+      <form className="space-y-4" onSubmit={submit}>
+        <div className="space-y-2"><Label htmlFor="git-open-hash">Repository or update hash</Label>
+          <Input id="git-open-hash" value={value} onChange={event => setValue(event.target.value)}
+            autoComplete="off" spellCheck={false} autoFocus /></div>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <div className="flex justify-end"><Button type="submit">Open</Button></div>
+      </form>
+    </DialogContent>
+  </Dialog>
+}
+
+// Download the signed update's AndFS bundle chunk by chunk. Verified chunks
+// are kept in the Cache API, so an interrupted download resumes instead of
+// restarting; every chunk is checked against its hash before use.
+async function verifiedBundleBlock(id, unavailable, invalid) {
+  const read = async url => {
+    const response = await fetch(url, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(5000) })
+    if (!response.ok) throw Error(unavailable)
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    if (await blockHash(bytes) !== id) throw Error(invalid)
+    return bytes
+  }
+  try { return await read('/blocks/' + id) } catch (localError) {
+    const { bundlePeerOrigins } = await import('./peer-connections')
+    for (const origin of bundlePeerOrigins()) {
+      try { return await read(origin + '/andfs/blocks/' + id) } catch { /* Try the next configured peer. */ }
+    }
+    throw localError
+  }
+}
+
+function DownloadBundle({ repository, updateId }) {
+  const [progress, setProgress] = useState(null)
+  const [error, setError] = useState('')
+  async function download() {
+    setError('')
+    try {
+      const update = (await findGitRecord(updateId))?.parsed
+      if (update?.type !== 'git-update' || update.repo?.id !== repository.recordId ||
+          update.ref !== repository.ref || update.bundle?.format !== 'andfs-v1' || !validHash(update.bundle.id)) {
+        throw Error('Could not verify the selected repository update.')
+      }
+      const manifestBytes = await verifiedBundleBlock(update.bundle.id, 'Bundle manifest unavailable.', 'Bundle manifest failed verification.')
+      const manifest = parseManifest(manifestBytes)
+      const cache = await globalThis.caches?.open('anproto-bundle-chunks').catch(() => null)
+      const parts = []
+      let done = 0
+      setProgress({ done, total: manifest.chunks.length })
+      for (const chunkId of manifest.chunks) {
+        let bytes = null
+        const cached = cache && await cache.match('/blocks/' + chunkId)
+        if (cached) {
+          const candidate = new Uint8Array(await cached.arrayBuffer())
+          if (await blockHash(candidate) === chunkId) bytes = candidate
+          else await cache.delete('/blocks/' + chunkId)
+        }
+        if (!bytes) {
+          bytes = await verifiedBundleBlock(chunkId, `Chunk ${done + 1} of ${manifest.chunks.length} unavailable; retry to resume.`,
+            'A bundle chunk failed verification.')
+          if (cache) await cache.put('/blocks/' + chunkId, new Response(bytes)).catch(() => {})
+        }
+        if (bytes.length !== Math.min(manifest.chunkSize, manifest.size - done * manifest.chunkSize)) {
+          throw Error('Bundle chunk size does not match its manifest.')
+        }
+        parts.push(bytes)
+        setProgress({ done: ++done, total: manifest.chunks.length })
+      }
+      const blob = new Blob(parts, { type: 'application/octet-stream' })
+      if (blob.size !== manifest.size) throw Error('Bundle size does not match its manifest.')
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(blob)
+      link.download = (repository.name || 'repository') + '.bundle'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+      toast.success('Bundle downloaded and verified.')
+    } catch (err) {
+      setError(err.message || 'Bundle download failed.')
+    } finally {
+      setProgress(null)
+    }
+  }
+  return <span className="inline-flex items-center gap-2">
+    <Button variant="outline" size="sm" onClick={download} disabled={Boolean(progress)}>
+      {progress ? `Downloading ${progress.done}/${progress.total}…` : 'Download bundle'}
+    </Button>
+    {progress && <progress aria-label="Bundle download progress" value={progress.done} max={progress.total} />}
+    {error && <span role="alert" className="text-sm text-destructive">{error}</span>}
+  </span>
+}
+
+// Fork: a new author-owned repository anchored to the exact source update.
+// The fork record names the source repo, update, and commit it forked from.
+function ForkRepository({ identity, repository, revision }) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [name, setName] = useState((repository.name || 'repository') + ' fork')
+  const submit = async event => {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true)
+    try {
+      if (!name.trim()) throw Error('Enter a repository name.')
+      const fields = {
+        anbot: 1, type: 'git-repo', name: name.trim(), defaultRef: repository.ref,
+        forkOf: { format: 'anproto', id: repository.recordId, update: repository.updateId, commit: revision },
+      }
+      const result = await publishGitRecord(hostedPreview, identity, fields)
+      if (!result.relayed) throw Error(result.error || 'Saved locally; delivery is pending. Retry before continuing.')
+      const repo = result.id.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+      rememberCreatedRepository(repo, {
+        recordId: result.id, owner: identity, name: fields.name, ref: fields.defaultRef,
+        updateId: null, policyId: null, policyEpoch: 0, writers: [],
+      })
+      toast.success('Fork created.')
+      setOpen(false)
+      location.hash = gitHref({ repo, kind: 'overview' })
+    } catch (error) {
+      toast.error(error.message || 'Could not fork repository.')
+    } finally { setBusy(false) }
+  }
+  return <Dialog open={open} onOpenChange={value => { if (!busy) setOpen(value) }}>
+    <DialogTrigger asChild><Button variant="outline" size="sm">Fork</Button></DialogTrigger>
+    <DialogContent>
+      <DialogHeader><DialogTitle>Fork repository</DialogTitle></DialogHeader>
+      <form className="space-y-4" onSubmit={submit}>
+        <p className="text-sm text-muted-foreground">
+          Your fork is anchored to update {repository.updateId?.slice(0, 12)}… at commit {revision?.slice(0, 12)}.
+          Only you can advance it; it cannot change the upstream branch.
+        </p>
+        <div className="space-y-2"><Label htmlFor="git-fork-name">Name</Label>
+          <Input id="git-fork-name" value={name} onChange={event => setName(event.target.value)} maxLength={120} autoFocus /></div>
+        <div className="flex justify-end"><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Fork'}</Button></div>
+      </form>
+    </DialogContent>
+  </Dialog>
+}
+
+// Merge proposal: pins both heads. It advances nothing by itself; only an
+// repository owner can accept it by publishing a git-update referencing
+// the proposal ID (apds publish --accept-proposal=<id>).
+function MergeProposal({ identity, repository, revision }) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [forkRepo, setForkRepo] = useState('')
+  const [forkUpdate, setForkUpdate] = useState('')
+  const [forkCommit, setForkCommit] = useState('')
+  const submit = async event => {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true)
+    try {
+      const hash = /^[A-Za-z0-9+/]{43}=$/
+      const repoId = forkRepo.trim().replace(/-/g, '+').replace(/_/g, '/')
+      const update = forkUpdate.trim()
+      if (!hash.test(repoId.length === 43 ? repoId + '=' : repoId)) throw Error('Paste the fork repository hash.')
+      if (!hash.test(update)) throw Error('Paste the fork signed update ID.')
+      if (!/^[0-9a-f]{40}$/.test(forkCommit.trim())) throw Error('Paste the fork head commit.')
+      const fields = {
+        anbot: 1, type: 'git-merge-proposal',
+        upstream: { format: 'anproto', id: repository.recordId, update: repository.updateId, commit: revision },
+        fork: { format: 'anproto', id: repoId.length === 43 ? repoId + '=' : repoId, update, commit: forkCommit.trim() },
+        ref: repository.ref,
+      }
+      const result = await publishGitRecord(hostedPreview, identity, fields)
+      if (!result.relayed) throw Error(result.error || 'Saved locally; delivery is pending. Retry before continuing.')
+      toast.success('Merge proposal published: ' + result.id)
+      setOpen(false)
+    } catch (error) {
+      toast.error(error.message || 'Could not publish merge proposal.')
+    } finally { setBusy(false) }
+  }
+  return <Dialog open={open} onOpenChange={value => { if (!busy) setOpen(value) }}>
+    <DialogTrigger asChild><Button variant="outline" size="sm">Propose merge</Button></DialogTrigger>
+    <DialogContent>
+      <DialogHeader><DialogTitle>Propose merge</DialogTitle></DialogHeader>
+      <form className="space-y-4" onSubmit={submit}>
+        <p className="text-sm text-muted-foreground">
+          Pins upstream {repository.updateId?.slice(0, 12)}… ({revision?.slice(0, 12)}) and your fork head.
+          Only an upstream-authorized signer can accept it.
+        </p>
+        <div className="space-y-2"><Label htmlFor="git-merge-fork-repo">Fork repository hash</Label>
+          <Input id="git-merge-fork-repo" value={forkRepo} onChange={e => setForkRepo(e.target.value)} autoComplete="off" spellCheck={false} /></div>
+        <div className="space-y-2"><Label htmlFor="git-merge-fork-update">Fork signed update ID</Label>
+          <Input id="git-merge-fork-update" value={forkUpdate} onChange={e => setForkUpdate(e.target.value)} autoComplete="off" spellCheck={false} /></div>
+        <div className="space-y-2"><Label htmlFor="git-merge-fork-commit">Fork head commit</Label>
+          <Input id="git-merge-fork-commit" value={forkCommit} onChange={e => setForkCommit(e.target.value)} autoComplete="off" spellCheck={false} /></div>
+        <div className="flex justify-end"><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Publish proposal'}</Button></div>
+      </form>
+    </DialogContent>
+  </Dialog>
+}
+
+// Accept a merge as an authorized writer. Publishes the git-update referencing the
+// proposal ID; the branch fast-forwards to the pinned fork commit.
+// A proposal alone moves nothing.
+function AcceptMerge({ identity, repository, revision }) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [proposal, setProposal] = useState('')
+  const [preview, setPreview] = useState(null)
+  const submit = async event => {
+    event.preventDefault()
+    if (busy) return
+    setBusy(true)
+    try {
+      if (!preview) {
+        setPreview(await prepareAcceptance({ repository, identity, proposal }))
+        return
+      }
+      const result = await acceptGitProposal(hostedPreview, identity, repository, preview)
+      toast.success('Merge accepted: ' + result.id)
+      setOpen(false)
+      location.reload()
+    } catch (error) {
+      toast.error(error.message || 'Could not accept merge.')
+    } finally { setBusy(false) }
+  }
+  return <Dialog open={open} onOpenChange={value => { if (!busy) setOpen(value) }}>
+    <DialogTrigger asChild><Button variant="outline" size="sm">Accept merge</Button></DialogTrigger>
+    <DialogContent>
+      <DialogHeader><DialogTitle>Accept merge proposal</DialogTitle></DialogHeader>
+      <form className="space-y-4" onSubmit={submit}>
+        <div className="space-y-2"><Label htmlFor="git-accept-proposal">Merge proposal ID</Label>
+          <Input id="git-accept-proposal" value={proposal} disabled={busy} onChange={e => { setProposal(e.target.value); setPreview(null) }} autoComplete="off" spellCheck={false} /></div>
+        {preview && <div className="space-y-1 text-sm">
+          <p>Fast-forward {repository.ref}</p>
+          <p className="break-all font-mono text-muted-foreground">{revision} → {preview.commit}</p>
+        </div>}
+        <div className="flex justify-end"><Button type="submit" disabled={busy || !proposal.trim()}>
+          {busy ? 'Checking…' : preview ? 'Accept merge' : 'Review proposal'}
+        </Button></div>
+      </form>
+    </DialogContent>
+  </Dialog>
+}
+
+function WritersList({ identity, repository }) {
+  const [busy, setBusy] = useState('')
+  if (!repository.writers?.length) return null
+  const owner = repository.owner === identity
+  async function revoke(key) {
+    setBusy(key)
+    try {
+      const fields = {
+        anbot: 1, type: 'git-writers', repo: { format: 'anproto', id: repository.recordId },
+        ref: repository.ref, epoch: (repository.policyEpoch || 0) + 1,
+        previousPolicy: repository.policyId || null,
+        base: repository.updateId || repository.recordId,
+        writers: repository.writers.filter(writer => writer !== key),
+      }
+      const result = await publishGitRecord(hostedPreview, identity, fields)
+      if (!result.relayed) throw Error(result.error || 'Saved locally; delivery is pending. Retry before continuing.')
+      toast.success('Writer revoked.')
+      location.reload()
+    } catch (error) {
+      toast.error(error.message || 'Could not revoke writer.')
+      setBusy('')
+    }
+  }
+  return <section aria-label="Writers" className="space-y-1">
+    <h2 className="font-semibold">Writers</h2>
+    <ul className="space-y-1">
+      {repository.writers.map(key => <li key={key} className="flex flex-wrap items-center gap-2 text-sm">
+        <code className="break-all">{key}</code>
+        {owner && <Button variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => revoke(key)}>
+          {busy === key ? 'Revoking…' : 'Revoke'}</Button>}
+      </li>)}
+    </ul>
+  </section>
+}
+
 function RepositoryAction({ kind, identity, repository }) {
   const create = kind === 'create'
   const [open, setOpen] = useState(false)
@@ -177,8 +522,20 @@ function RepositoryAction({ kind, identity, repository }) {
       setOpen(false)
       if (create) {
         const repo = result.id.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+        rememberCreatedRepository(repo, {
+          recordId: result.id, owner: identity, name: fields.name, ref: fields.defaultRef,
+          updateId: null, policyId: null, policyEpoch: 0, writers: [],
+        })
         location.hash = gitHref({ repo, kind: 'overview' })
-      } else location.reload()
+      } else {
+        const repo = repository.recordId.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+        if (readCreatedRepository(repo, identity)) {
+          rememberCreatedRepository(repo, {
+            ...repository, policyId: result.id, policyEpoch: fields.epoch, writers: fields.writers,
+          })
+        }
+        location.reload()
+      }
     } catch (error) {
       toast.error(error.message || (create ? 'Could not create repository.' : 'Could not add writer.'))
     } finally {

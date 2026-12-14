@@ -84,11 +84,12 @@ try {
   await once(socket, 'listening')
   const port = socket.address().port
   await new Promise(done => socket.close(done))
-  async function startApp(relay, syncMode = '1') {
+  async function startApp(relay, syncMode = '1', settings = {}) {
     const process = launch(app, 'serve-app-node.js', {
       HOST: '127.0.0.1', PORT: String(port), DATA_DIR: join(temp, 'app'),
       APDS_ORIGIN: relay, ANPROTO_RECORD_SYNC: syncMode,
       APDS_RELAY_URL: relay.replace('http:', 'ws:'),
+      ...settings,
     })
     const origin = await listening(process, /ANProto App listening on 127\.0\.0\.1:(\d+)/)
     return { ...process, origin }
@@ -359,7 +360,57 @@ try {
   await page.reload()
   await page.getByText('Unfollowed thread root', { exact: true }).waitFor()
 
-  console.log('Browser and Node sync passed: gossip-first rendering, separate forks, late predecessor, warm poll, reconnect retries, persistent outage, relay replacement, incremental publication, head-only reply traversal, and offline reload')
+  await stop(nextHeadsApp.child)
+  const startupPeer = startRelay('startup-peer')
+  const d = await listening(startupPeer, /APDS Node listening on 127\.0\.0\.1:(\d+)/)
+  const startupPost = await signed('Newer head on startup peer', reply.id)
+  await publish(d, [startupPost])
+  const startupApp = await startApp(a, '', {
+    ANPROTO_BOOTSTRAP_AUTHOR: publicKey,
+    APDS_ALTERNATE_RELAY_URL: d.replace('http:', 'ws:'),
+  })
+  const cold = await browser.newContext({ serviceWorkers: 'block' })
+  await cold.route('**/*', route => [startupApp.origin, a, d].includes(new URL(route.request().url()).origin)
+    ? route.continue() : route.abort())
+  // Deliberately never finish replay. Both the newer head and live delivery
+  // must reach the author-first timeline while this startup work is pending.
+  await cold.route('https://esm.sh/gh/evbogue/apds@4934fac/apds.js', route => route.fulfill({
+    contentType: 'application/javascript',
+    headers: { 'access-control-allow-origin': '*' },
+    body: `const records = new Map()
+    export const apds = {
+      start: async () => {}, pubkey: async () => null,
+      getOpenedLog: () => new Promise(() => {}),
+      getLatest: async () => null, getPubkeys: async () => [],
+      get: async id => records.get(id),
+      make: async value => {
+        const bytes = new TextEncoder().encode(value)
+        const digest = await crypto.subtle.digest('SHA-256', bytes)
+        records.set(btoa(String.fromCharCode(...new Uint8Array(digest))), value)
+      },
+      add: async value => apds.make(value),
+    }`,
+  }))
+  const startupPage = await cold.newPage()
+  let releaseHeads
+  const primaryVisible = new Promise(resolve => { releaseHeads = resolve })
+  await startupPage.route(d + '/gossip/heads/v2?*', async route => {
+    await primaryVisible
+    await route.continue()
+  })
+  await startupPage.goto(startupApp.origin)
+  try {
+    await startupPage.getByText('Reply from followed chain head', { exact: true }).waitFor({ timeout: 10000 })
+  } finally {
+    releaseHeads()
+  }
+  await startupPage.getByText('Newer head on startup peer', { exact: true }).waitFor({ timeout: 10000 })
+  const startupLive = await signed('Live post during startup replay', startupPost.id)
+  await publish(d, [startupLive])
+  await startupPage.getByText('Live post during startup replay', { exact: true }).waitFor({ timeout: 10000 })
+  await cold.close()
+
+  console.log('Browser and Node sync passed: gossip-first rendering, separate forks, late predecessor, warm poll, reconnect retries, persistent outage, relay replacement, incremental publication, head-only reply traversal, offline reload, and newer head and live delivery during startup replay')
 } finally {
   await browser?.close()
   await Promise.all(children.map(stop))

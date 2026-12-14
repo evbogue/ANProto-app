@@ -1,3 +1,4 @@
+import { sendAcceptance } from './merge-acceptance.js'
 import { imageMime } from '../../shared/client/ui/image-source.js'
 import { createAndFSMediaClient, isAndFSPlayableMedia } from '../../shared/client/andfs.js'
 import { apdsAndFS, MAX_MANIFEST } from '../../shared/vendor/andfs/andfs.js'
@@ -475,12 +476,32 @@ export async function publishGitRecord(hosted, expectedKey, fields) {
     const { apds, session, store } = await openWriter(hosted)
     const author = await apds.pubkey()
     if (!author || author !== expectedKey) throw Error('The identity changed. Reload before publishing.')
-    if (!['git-repo', 'git-writers'].includes(fields?.type) || fields.anbot !== 1) {
+    if (!['git-repo', 'git-writers', 'git-merge-proposal'].includes(fields?.type) || fields.anbot !== 1) {
       throw Error('Invalid Git record.')
     }
     if ((await store.get('outbox'))?.length) throw Error('Retry the pending publication before signing another record.')
     await restorePublishingHead(hosted, author, { apds, session, store })
     return session.publish('', fields)
+  })
+}
+
+export async function acceptGitProposal(hosted, expectedKey, repository, fields) {
+  return navigator.locks.request(databaseName(hosted), async () => {
+    const apds = await openIdentity(hosted)
+    const keypair = await apds.keypair()
+    if (!keypair || keypair.slice(0, 44) !== expectedKey) throw Error('The identity changed. Reload before accepting.')
+    return sendAcceptance({
+      repository, identity: expectedKey, fields, store: identityStore(hosted),
+      sign: async fields => {
+        const { id, signature, content } = await protocol.compose(keypair, '', fields)
+        return { id, signature, content }
+      },
+      verify: async record => {
+        const result = await protocol.verify(record.signature, record.content)
+        if (result.id !== record.id) throw Error('Invalid pending acceptance.')
+        return result
+      }
+    })
   })
 }
 

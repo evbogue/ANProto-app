@@ -31,7 +31,7 @@ test('application archive verifies, deduplicates concurrent retries and survives
 test('artifact retry preserves exact bytes across restart, blocks another signature and rejects corrupt reads', async () => {
   const keypair = await an.gen(), state = new Map(), blobs = new Map(), received = []
   const store = { get: key => state.get(key), set: (key, value) => state.set(key, structuredClone(value)) }
-  const protocol = { keypair: () => keypair, pubkey: () => keypair.slice(0,44), get: key => blobs.get(key), put: (key,value) => blobs.set(key,value), make: async value => blobs.set(await an.hash(value),value), add: async signature => blobs.set(await an.hash(signature),signature), getHashLog: () => [], getOpenedLog: () => [], createYaml: (metadata,body) => JSON.stringify({ ...metadata, body }) }
+  const protocol = { keypair: () => keypair, pubkey: () => keypair.slice(0,44), get: key => blobs.get(key), put: (key,value) => blobs.set(key,value), make: async value => blobs.set(await an.hash(value),value), add: async signature => blobs.set(await an.hash(signature),signature), getHashLog: () => [], getOpenedLog: () => [], parseYaml: JSON.parse, createYaml: (metadata,body) => JSON.stringify({ ...metadata, body }) }
   let available = false, failStorage = false
   const writes = [], attempts = []
   const fetchImpl = async (_url, options) => {
@@ -80,7 +80,7 @@ test('artifact retry preserves exact bytes across restart, blocks another signat
 test('a staged artifact can render before delivery and remains retryable', async () => {
   const keypair = await an.gen(), state = new Map(), blobs = new Map()
   const store = { get: key => state.get(key), set: (key, value) => state.set(key, structuredClone(value)) }
-  const protocol = { keypair: () => keypair, pubkey: () => keypair.slice(0,44), get: key => blobs.get(key), put: (key,value) => blobs.set(key,value), make: async value => blobs.set(await an.hash(value),value), add: async signature => blobs.set(await an.hash(signature),signature), getHashLog: () => [], getOpenedLog: () => [], createYaml: (meta,body) => JSON.stringify({ ...meta, body }) }
+  const protocol = { keypair: () => keypair, pubkey: () => keypair.slice(0,44), get: key => blobs.get(key), put: (key,value) => blobs.set(key,value), make: async value => blobs.set(await an.hash(value),value), add: async signature => blobs.set(await an.hash(signature),signature), getHashLog: () => [], getOpenedLog: () => [], parseYaml: JSON.parse, createYaml: (meta,body) => JSON.stringify({ ...meta, body }) }
   let release, started
   const barrier = new Promise(resolve => { release = resolve })
   const delivering = new Promise(resolve => { started = resolve })
@@ -117,7 +117,7 @@ test('a staged artifact can render before delivery and remains retryable', async
 test('backend local save without relay confirmation retains exact outbox bytes', async () => {
   const keypair = await an.gen(), state = new Map(), blobs = new Map()
   const store = { get: key => state.get(key), set: (key, value) => state.set(key, value) }
-  const protocol = { keypair: () => keypair, pubkey: () => keypair.slice(0,44), get: key => blobs.get(key), put: (key,value) => blobs.set(key,value), make: async value => blobs.set(await an.hash(value),value), add: async signature => blobs.set(await an.hash(signature),signature), getHashLog: () => [], getOpenedLog: () => [], createYaml: (meta,body) => JSON.stringify({ ...meta, body }) }
+  const protocol = { keypair: () => keypair, pubkey: () => keypair.slice(0,44), get: key => blobs.get(key), put: (key,value) => blobs.set(key,value), make: async value => blobs.set(await an.hash(value),value), add: async signature => blobs.set(await an.hash(signature),signature), getHashLog: () => [], getOpenedLog: () => [], parseYaml: JSON.parse, createYaml: (meta,body) => JSON.stringify({ ...meta, body }) }
   let relayed = false
   const delivered = []
   const session = createArtifactSession({ protocol, store, endpoint: 'http://local/api/application', fetchImpl: async (_url, options) => {
