@@ -102,7 +102,8 @@ try {
   await publish(author, 'Scrollable content below the link. '.repeat(150), { name: 'Parent Author', reply: deepLink })
   // A fresh reader can see this message before receiving anything from its recipient.
   const undiscoveredRecipient = (await an.gen()).slice(0, 44)
-  const longPost = await publish(replier, 'A longer story. '.repeat(30) + '\n\nEnd of the long story.', { name: 'Replier' })
+  const longPostImage = 'a'.repeat(43) + '='
+  const longPost = await publish(replier, 'A longer story. '.repeat(30) + '\n\nEnd of the long story.\n\n![Long post fixture](' + longPostImage + ')', { name: 'Replier' })
   const publicMessage = await publish(replier, 'Public message to an undiscovered recipient', {
     name: 'Replier', image: '', replyto: undiscoveredRecipient,
   })
@@ -179,6 +180,9 @@ try {
       assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
       assert.equal(await longCard.getByText('End of the long story.', { exact: true }).count(), 0)
       assert.equal(await toggle.innerText(), 'Show more')
+      const image = longCard.getByRole('group', { name: '1 image', exact: true })
+      await image.waitFor()
+      assert.equal(await image.locator('img').getAttribute('alt'), 'Long post fixture')
       await toggle.focus()
       await toggle.press('Enter')
       await longCard.getByText('End of the long story.', { exact: true }).waitFor()
@@ -187,6 +191,7 @@ try {
       assert.equal(await collapse.innerText(), 'Show less')
       await collapse.click()
       await toggle.waitFor()
+      await image.waitFor()
       assert.equal(await longCard.getByText('End of the long story.', { exact: true }).count(), 0)
       await longCard.locator('a[href="#' + longPost + '"] > time').click()
       await page.getByRole('list', { name: 'Thread' }).getByText('End of the long story.', { exact: true }).waitFor()
