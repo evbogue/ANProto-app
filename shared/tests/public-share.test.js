@@ -76,7 +76,7 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert.ok(homeHTML.includes('name="apds-browser-database" content="wiredove-shadcn-preview-archive"'))
   assert.ok(homeHTML.includes('src="/client/ui/share-home.js"'))
   assert.ok(homeHTML.includes('Open ANProto App'))
-  const homeMark = homeHTML.match(/<a class="bar-brand" href="\/" aria-label="Home">(<svg[\s\S]*?<\/svg>)<\/a>/)?.[1]
+  const homeMark = homeHTML.match(/<a class="bar-brand" href="\/" aria-label="[^"]+ home">(<svg[\s\S]*?<\/svg>)/)?.[1]
   assert.ok(homeMark?.includes('<path d="' + anprotoMark.path + '"'))
   assert.ok(homeMark.includes('stroke="currentColor"'))
   assert.ok(homeMark.includes('<circle cx="' + anprotoMark.eye.cx + '"'))
@@ -134,8 +134,9 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert(!noPhotoHTML.includes('<img src="/media/' + 'C'.repeat(43) + '"'))
   assert(html.includes(homeMark))
   assert(!html.includes('M16 7h.01'))
-  assert(html.includes('aria-label="App" title="App"'))
-  assert(html.includes('M5 12h14'))
+  assert(html.includes('class="bar-signin"'))
+  assert(html.includes('<span>Sign in</span>'))
+  assert(html.includes('aria-label="About" title="About"'))
   assert(!html.includes('/dove_sm.png'))
   assert(html.includes('href="/?enter=shared#' + reply.id + '"'))
   assert(html.includes('class="date" href="/' + pathID + '"'))
@@ -178,10 +179,10 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   const appOrigin = 'http://127.0.0.1:5176'
   share = await createPublicShare({ ...options, appOrigin })
   const prototypeHTML = await (await request('/' + pathID)).text()
-  assert(prototypeHTML.includes('href="' + appOrigin + '/#' + reply.id + '" aria-label="App"'))
+  assert(prototypeHTML.includes('class="bar-signin" href="' + appOrigin + '/#' + reply.id + '"'))
   assert(prototypeHTML.includes('class="date" href="/' + webID(parent.id) + '"'))
   const prototypeProfile = await (await request(new URL(profile.url).pathname)).text()
-  assert(prototypeProfile.includes('href="' + appOrigin + '/#' + reply.author + '" aria-label="App"'))
+  assert(prototypeProfile.includes('class="bar-signin" href="' + appOrigin + '/#' + reply.author + '"'))
 })
 
 test('static profile cursors include every post with a shared timestamp', async t => {

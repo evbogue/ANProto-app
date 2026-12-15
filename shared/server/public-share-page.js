@@ -14,6 +14,10 @@ const appIcon = icon(['M5 12h14', 'm12 5 7 7-7 7'])
 const replyIcon = icon(['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'])
 const shareIcon = icon(['M9 17H7A5 5 0 0 1 7 7h2', 'M15 7h2a5 5 0 1 1 0 10h-2', 'M8 12h8'])
 const themeIcon = icon(['M12 8a2.83 2.83 0 0 0 4 4 4 4 0 1 1-4-4', 'M12 2v2', 'M12 20v2', 'm4.9 4.9 1.4 1.4', 'm17.7 17.7 1.4 1.4', 'M2 12h2', 'M20 12h2', 'm6.3 17.7-1.4 1.4', 'm19.1 4.9-1.4 1.4'])
+// Lucide Info, Search, LogIn — same symbols as the shadcn app header.
+const infoIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`
+const searchIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>`
+const signInIcon = icon(['m10 17 5-5-5-5', 'M15 12H3', 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4'])
 // Lucide CircleHelp, matching the in-app HelpPopover.
 const helpIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>`
 
@@ -154,24 +158,27 @@ function threadItem(post, depth, ctx) {
 }
 
 function bar(ctx, id) {
-  const { appHref, appRoot, homepage } = ctx
+  const { appHref, appRoot, homepage, canonicalOrigin } = ctx
+  const siteName = siteNameOf(canonicalOrigin)
   return `<header class="bar"><div>
-<a class="bar-brand" href="/" aria-label="Home">${mark}</a>
+<a class="bar-brand" href="/" aria-label="${escape(siteName)} home">${mark}<span>${escape(siteName)}</span></a>
 <nav class="bar-nav" aria-label="Static navigation">
-<a href="${escape(appRoot)}">Feed</a>
+<a class="bar-link" href="${escape(appRoot)}">Feed</a>
+<a class="bar-icon" href="${escape(appRoot + '#about')}" aria-label="About" title="About">${infoIcon}</a>
 <form class="bar-search" data-search-form data-app-root="${escape(appRoot)}" role="search">
 <label class="sr-only" for="share-search">Search</label>
 <input id="share-search" type="search" name="q" placeholder="Search" autocomplete="off">
 </form>
+<a class="bar-icon bar-search-link" href="${escape(appRoot)}" aria-label="Search" title="Search">${searchIcon}</a>
 <button class="bar-icon" type="button" data-theme-toggle aria-label="Toggle theme" title="Toggle theme">${themeIcon}</button>
-<a class="button" href="${escape(homepage ? '/app' : appHref(id))}" aria-label="App" title="App">${appIcon}</a>
+<a class="bar-signin" href="${escape(homepage ? '/app' : appHref(id))}">${signInIcon}<span>Sign in</span></a>
 </nav></div></header>`
 }
 
 export function renderShareNotFound({ canonicalOrigin, appHref, homepageAuthor }) {
   const siteName = siteNameOf(canonicalOrigin)
   const appRoot = homepageAuthor ? '/app' : '/'
-  const ctx = { appHref, appRoot, homepage: Boolean(homepageAuthor) }
+  const ctx = { appHref, appRoot, canonicalOrigin, homepage: Boolean(homepageAuthor) }
   return `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
