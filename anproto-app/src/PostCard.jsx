@@ -146,9 +146,10 @@ function FeedPostBody({ body, attachment }) {
         {expanded ? <PostBody body={body} attachment={attachment} />
           : <p className="[overflow-wrap:anywhere]">{excerpt}</p>}
       </div>
-      <Button type="button" size="icon" variant="ghost" className="mt-1 text-muted-foreground"
-        aria-label={expanded ? 'Collapse post' : 'Expand post'} aria-expanded={expanded} aria-controls={id}
+      <Button type="button" variant="link" className="mt-1 px-0"
+        aria-expanded={expanded} aria-controls={id}
         onClick={() => setExpanded(previous => !previous)}>
+        {expanded ? 'Show less' : 'Show more'}
         {expanded ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
       </Button>
     </>
