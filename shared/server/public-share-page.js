@@ -14,6 +14,10 @@ const appIcon = icon(['M5 12h14', 'm12 5 7 7-7 7'])
 const replyIcon = icon(['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'])
 const shareIcon = icon(['M9 17H7A5 5 0 0 1 7 7h2', 'M15 7h2a5 5 0 1 1 0 10h-2', 'M8 12h8'])
 const themeIcon = icon(['M12 8a2.83 2.83 0 0 0 4 4 4 4 0 1 1-4-4', 'M12 2v2', 'M12 20v2', 'm4.9 4.9 1.4 1.4', 'm17.7 17.7 1.4 1.4', 'M2 12h2', 'M20 12h2', 'm6.3 17.7-1.4 1.4', 'm19.1 4.9-1.4 1.4'])
+// Lucide Info, Search, LogIn — same symbols as the shadcn app header.
+const infoIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`
+const searchIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>`
+const signInIcon = icon(['m10 17 5-5-5-5', 'M15 12H3', 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4'])
 // Lucide CircleHelp, matching the in-app HelpPopover.
 const helpIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>`
 
@@ -111,15 +115,7 @@ function markdownHTML(blocks, ctx) {
   }).join('')
 }
 
-function replyContextCard(context, { webID, avatarPaths }) {
-  const avatarPath = avatarPaths?.get(context.id)
-  const avatar = context.author ? `<span class="reply-context-avatar" aria-hidden="true">${avatarPath
-    ? `<img src="${escape(avatarPath)}" alt="" loading="lazy">`
-    : `<span class="reply-context-initials">${escape(Array.from(context.author).slice(0, 2).join('').toUpperCase())}</span>`}</span>` : ''
-  return `<a class="reply-context" href="/${webID(context.id)}">${avatar}<span class="reply-context-copy"><span class="reply-context-head"><span class="reply-context-name">${context.author ? 'Replying to ' + escape(context.author) : 'Replying to a message'}</span>${context.parentEdited ? '<span>Parent edited</span>' : ''}${context.parentChanged ? '<span>Changed since this reply</span>' : ''}</span>${context.excerpt ? `<span class="reply-context-excerpt">${escape(context.excerpt)}</span>` : ''}</span></a>`
-}
-
-function card(post, ctx, depth = null) {
+function card(post, ctx, depth = 0) {
   const { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, avatarPaths, authorProfiles, sitePage } = ctx
   const author = nameOf(post, authorProfiles)
   const initials = Array.from(author).slice(0, 2).join('').toUpperCase()
@@ -148,7 +144,7 @@ function card(post, ctx, depth = null) {
     <a class="avatar" href="/${webID(post.author)}" tabindex="-1" aria-hidden="true">${avatar}</a>
     <div class="card-byline"><a class="author" href="/${webID(post.author)}">${escape(author)}</a>
     <span class="card-meta"><a class="date" href="${escape(staticHref)}" aria-label="Posted ${escape(date.toUTCString())}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a>${post.edited ? ' · Edited' : ''}${post.recipient ? ` · <a class="recipient" href="/${webID(post.recipient.id)}">To ${escape(post.recipient.name)}</a>` : ''}</span></div>
-  </header>${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx) : ''}<div class="body">${markdownHTML(parseMessageBody(body), ctx)}${player}</div><footer class="card-actions">
+  </header>${context && depth > 1 ? `<a class="reply-context" href="/${webID(context.id)}"><span class="reply-context-head"><strong>${context.author ? 'Replying to ' + escape(context.author) : 'Replying to a message'}</strong>${context.parentEdited ? '<span>Parent edited</span>' : ''}</span>${context.excerpt ? `<span class="reply-context-excerpt">${escape(context.excerpt)}</span>` : ''}</a>` : ''}<div class="body">${markdownHTML(parseMessageBody(body), ctx)}${player}</div><footer class="card-actions">
     <a class="card-action" href="${escape(replyHref)}">${replyIcon} Reply</a>
     <a class="card-action" href="${escape(staticHref)}">${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}</a>
     <button class="card-action" type="button" data-copy="${escape(shareURL)}" data-copy-label="Share">${shareIcon} Share</button>
@@ -162,24 +158,27 @@ function threadItem(post, depth, ctx) {
 }
 
 function bar(ctx, id) {
-  const { appHref, appRoot, homepage } = ctx
+  const { appHref, appRoot, homepage, canonicalOrigin } = ctx
+  const siteName = siteNameOf(canonicalOrigin)
   return `<header class="bar"><div>
-<a class="bar-brand" href="/" aria-label="Home">${mark}</a>
+<a class="bar-brand" href="/" aria-label="${escape(siteName)} home">${mark}<span>${escape(siteName)}</span></a>
 <nav class="bar-nav" aria-label="Static navigation">
-<a href="${escape(appRoot)}">Feed</a>
+<a class="bar-link" href="${escape(appRoot)}">Feed</a>
+<a class="bar-icon" href="${escape(appRoot + '#about')}" aria-label="About" title="About">${infoIcon}</a>
 <form class="bar-search" data-search-form data-app-root="${escape(appRoot)}" role="search">
 <label class="sr-only" for="share-search">Search</label>
 <input id="share-search" type="search" name="q" placeholder="Search" autocomplete="off">
 </form>
+<a class="bar-icon bar-search-link" href="${escape(appRoot)}" aria-label="Search" title="Search">${searchIcon}</a>
 <button class="bar-icon" type="button" data-theme-toggle aria-label="Toggle theme" title="Toggle theme">${themeIcon}</button>
-<a class="button" href="${escape(homepage ? '/app' : appHref(id))}" aria-label="App" title="App">${appIcon}</a>
+<a class="bar-signin" href="${escape(homepage ? '/app' : appHref(id))}">${signInIcon}<span>Sign in</span></a>
 </nav></div></header>`
 }
 
 export function renderShareNotFound({ canonicalOrigin, appHref, homepageAuthor }) {
   const siteName = siteNameOf(canonicalOrigin)
   const appRoot = homepageAuthor ? '/app' : '/'
-  const ctx = { appHref, appRoot, homepage: Boolean(homepageAuthor) }
+  const ctx = { appHref, appRoot, canonicalOrigin, homepage: Boolean(homepageAuthor) }
   return `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -237,7 +236,7 @@ ${olderHref ? '<script type="module" src="/client/ui/share-pagination.js"></scri
 </head><body>
 ${bar(ctx, id)}
 <main>
-${post ? `<h1 class="sr-only">Thread</h1><ol aria-label="Thread" class="thread-replies">${missingParent ? '<li class="muted"><a href="/' + webID(post.replyContext.id) + '">Parent message unavailable</a></li>' : ''}${ancestors.map((ancestor, index) => threadItem(ancestor, index, ctx)).join('')}${threadItem(post, ancestors.length, ctx)}${replies.map(reply => threadItem(reply, ancestors.length + (reply.depth || 1), ctx)).join('')}</ol>${repliesTotal > replies.length ? `<p class="muted">Showing the first ${replies.length} of ${repliesTotal} replies. <a href="${escape(appHref(id))}">Open in app</a> for the full thread.</p>` : ''}`
+${post ? `<h1 class="sr-only">Thread</h1><ol aria-label="Thread" class="thread-replies">${missingParent ? '<li class="muted">Parent message isn’t in this server’s public archive.</li>' : ''}${ancestors.map((ancestor, index) => threadItem(ancestor, index, ctx)).join('')}${threadItem(post, ancestors.length, ctx)}${replies.map(reply => threadItem(reply, ancestors.length + (reply.depth || 1), ctx)).join('')}</ol>${repliesTotal > replies.length ? `<p class="muted">Showing the first ${replies.length} of ${repliesTotal} replies. <a href="${escape(appHref(id))}">Open in app</a> for the full thread.</p>` : ''}`
       : `<section class="card profile"><header class="profile-header"><a class="avatar profile-avatar" href="/${webID(profile.author)}" tabindex="-1" aria-hidden="true">${profileAvatarImage}</a><div class="profile-heading"><h1>${escape(name)}</h1><code class="key" title="${escape(id)}">${escape(shortKey)}</code><div class="profile-actions"><button class="card-action" type="button" data-copy="${escape(id)}" data-copy-label="Copy public key">Copy public key</button><button class="card-action" type="button" data-copy="${escape(canonical)}" data-copy-label="Share">${shareIcon} Share</button></div></div><a class="profile-follow" href="${escape(followHref)}">Follow</a></header>
       ${typeof profile.parsed.bio === 'string' ? '<div class="body">' + markdownHTML(parseMessageBody(profile.parsed.bio), ctx) + '</div>' : ''}
       ${(profile.parsed.links || []).length ? `<ul class="profile-links" aria-label="Profile links">${profile.parsed.links.map(({ url, label }) =>

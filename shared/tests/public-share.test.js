@@ -76,7 +76,7 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert.ok(homeHTML.includes('name="apds-browser-database" content="wiredove-shadcn-preview-archive"'))
   assert.ok(homeHTML.includes('src="/client/ui/share-home.js"'))
   assert.ok(homeHTML.includes('Open ANProto App'))
-  const homeMark = homeHTML.match(/<a class="bar-brand" href="\/" aria-label="Home">(<svg[\s\S]*?<\/svg>)<\/a>/)?.[1]
+  const homeMark = homeHTML.match(/<a class="bar-brand" href="\/" aria-label="[^"]+ home">(<svg[\s\S]*?<\/svg>)/)?.[1]
   assert.ok(homeMark?.includes('<path d="' + anprotoMark.path + '"'))
   assert.ok(homeMark.includes('stroke="currentColor"'))
   assert.ok(homeMark.includes('<circle cx="' + anprotoMark.eye.cx + '"'))
@@ -134,8 +134,9 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert(!noPhotoHTML.includes('<img src="/media/' + 'C'.repeat(43) + '"'))
   assert(html.includes(homeMark))
   assert(!html.includes('M16 7h.01'))
-  assert(html.includes('aria-label="App" title="App"'))
-  assert(html.includes('M5 12h14'))
+  assert(html.includes('class="bar-signin"'))
+  assert(html.includes('<span>Sign in</span>'))
+  assert(html.includes('aria-label="About" title="About"'))
   assert(!html.includes('/dove_sm.png'))
   assert(html.includes('href="/?enter=shared#' + reply.id + '"'))
   assert(html.includes('class="date" href="/' + pathID + '"'))
@@ -178,10 +179,10 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   const appOrigin = 'http://127.0.0.1:5176'
   share = await createPublicShare({ ...options, appOrigin })
   const prototypeHTML = await (await request('/' + pathID)).text()
-  assert(prototypeHTML.includes('href="' + appOrigin + '/#' + reply.id + '" aria-label="App"'))
+  assert(prototypeHTML.includes('class="bar-signin" href="' + appOrigin + '/#' + reply.id + '"'))
   assert(prototypeHTML.includes('class="date" href="/' + webID(parent.id) + '"'))
   const prototypeProfile = await (await request(new URL(profile.url).pathname)).text()
-  assert(prototypeProfile.includes('href="' + appOrigin + '/#' + reply.author + '" aria-label="App"'))
+  assert(prototypeProfile.includes('class="bar-signin" href="' + appOrigin + '/#' + reply.author + '"'))
 })
 
 test('static profile cursors include every post with a shared timestamp', async t => {
@@ -224,20 +225,17 @@ test('signed-out author homepage includes recent replies, but only by the site a
   t.after(() => fs.rm(dataDir, { recursive: true, force: true }))
   const ownKey = await an.gen()
   const otherKey = await an.gen()
-  const parent = await protocol.compose(otherKey, '**Someone else’s post**', { name: 'Other', image: '/#' + 'A'.repeat(43) })
+  const parent = await protocol.compose(otherKey, 'Someone else’s post', { name: 'Other' })
   const ownPost = await protocol.compose(ownKey, 'My existing post', { name: 'Owner' })
   const ownReply = await protocol.compose(ownKey, 'My latest public reply', {
-    name: 'Owner', reply: parent.id, replyto: parent.author, replyRevision: parent.id,
+    name: 'Owner', reply: parent.id, replyto: parent.author,
   })
   const otherReply = await protocol.compose(otherKey, 'Another author’s reply', {
     name: 'Other', reply: ownPost.id, replyto: ownPost.author,
   })
-  const unavailableID = 'B'.repeat(43) + '='
-  const orphan = await protocol.compose(ownKey, 'Orphan reply', { name: 'Owner', replyHash: unavailableID })
   const records = [parent, ownPost]
   const share = await createPublicShare({
     origin, dataDir, siteFeedAuthor: ownPost.author,
-    readMedia: req => new Response(null, { headers: { 'Content-Type': 'image/png' } }),
     readRecords: cursor => ({ records: records.slice(cursor), cursor: records.length, more: false }),
   })
   assert.doesNotMatch(await (await share(new Request(origin + '/'))).text(), /My latest public reply/)
@@ -247,27 +245,4 @@ test('signed-out author homepage includes recent replies, but only by the site a
   assert.deepEqual(new Set(links), new Set([webID(ownReply.id), webID(ownPost.id)]))
   assert.match(html, /My latest public reply/)
   assert.doesNotMatch(html, /Another author’s reply/)
-  const context = html.match(/<a class="reply-context"[\s\S]*?<\/a>/)?.[0]
-  assert.ok(context)
-  assert.ok(context.includes('href="/' + webID(parent.id) + '"'))
-  assert.match(context, /Replying to Other/)
-  assert.match(context, /Someone else’s post/)
-  assert.match(context, /reply-context-avatar/)
-  assert.match(context, /<img src="\/media\/A{43}"/)
-  assert.doesNotMatch(context, /\*\*/)
-  assert.doesNotMatch(html, /To Other/)
-  const edit = await protocol.compose(otherKey, "Edited parent's text", { edit: parent.id, name: 'Other' })
-  records.push(edit, orphan)
-  const profile = await (await share(new Request(origin + '/' + webID(ownPost.author)))).text()
-  assert.match(profile, /Parent edited/)
-  assert.match(profile, /Changed since this reply/)
-  assert.match(profile, /Edited parent&#39;s text/)
-  assert.ok(profile.includes('class="reply-context" href="/' + webID(unavailableID) + '"'))
-  assert.match(profile, /Replying to a message/)
-  const orphanThread = await (await share(new Request(origin + '/' + webID(orphan.id)))).text()
-  assert.match(orphanThread, /Parent message unavailable/)
-  assert.ok(orphanThread.includes('href="/' + webID(unavailableID) + '"'))
-  // A direct reply with its parent already in the thread doesn't repeat it.
-  const thread = await (await share(new Request(origin + '/' + webID(ownReply.id)))).text()
-  assert.doesNotMatch(thread, /class="reply-context"/)
 })

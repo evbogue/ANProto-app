@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { KeyRound } from 'lucide-react'
+import { LogIn } from 'lucide-react'
 import { an } from '../../shared/vendor/anproto/an.js'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -81,12 +81,12 @@ export function ChoosePublicKey({ open, setOpen, unavailable, onReady, onChoose,
       <Tooltip>
         <TooltipTrigger asChild>
           <DialogTrigger asChild>
-            <Button variant="ghost" size="icon" className="size-8 shrink-0 sm:size-10" aria-label="Choose a public key">
-              <KeyRound aria-hidden="true" />
+            <Button className="h-8 shrink-0 sm:h-10" aria-label="Sign in">
+              <LogIn aria-hidden="true" /> Sign in
             </Button>
           </DialogTrigger>
         </TooltipTrigger>
-        <TooltipContent>Choose a public key</TooltipContent>
+        <TooltipContent>Sign in</TooltipContent>
       </Tooltip>
       <DialogContent aria-describedby={undefined} showCloseButton={!busy} className="gap-5 p-5 sm:max-w-md">
         <DialogHeader>
