@@ -1,18 +1,22 @@
 import { socialHref } from './messages'
+import { AuthorAvatar } from './AuthorAvatar'
 
 export function ReplyContext({ context }) {
   if (!context) return null
   return (
-    <a className="block min-w-0 rounded-r-md border-l-2 border-muted-foreground/40 bg-muted/50 px-2 py-1 text-xs text-muted-foreground underline-offset-2 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-      href={socialHref(context.id)}>
-      <span className="flex flex-wrap items-baseline gap-x-2">
-        <span className="min-w-0 truncate font-medium">
-          {context.author ? 'Replying to ' + context.author : 'Replying to a message'}
+    <a className="reply-context" href={socialHref(context.id)}>
+      {context.author && <AuthorAvatar name={context.author} image={context.image}
+        className="reply-context-avatar" fallbackClassName="reply-context-initials" />}
+      <span className="reply-context-copy">
+        <span className="reply-context-head">
+          <span className="reply-context-name">
+            {context.author ? 'Replying to ' + context.author : 'Replying to a message'}
+          </span>
+          {context.parentEdited && <span>Parent edited</span>}
+          {context.parentChanged && <span>Changed since this reply</span>}
         </span>
-        {context.parentEdited && <span className="shrink-0">Parent edited</span>}
-        {context.parentChanged && <span>Changed since this reply</span>}
+        {context.excerpt && <span className="reply-context-excerpt">{context.excerpt}</span>}
       </span>
-      {context.excerpt && <span className="block truncate">{context.excerpt}</span>}
     </a>
   )
 }

@@ -369,6 +369,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     return {
       id,
       author: visibleParent ? profiles.get(parentPost.author)?.name?.value || authorName(parentPost) : null,
+      image: visibleParent ? profiles.get(parentPost.author)?.image?.value ?? parentPost.parsed.image : null,
       excerpt: visibleParent ? replyExcerpt(parentPost, parentEdit || parentPost) : '',
       parentEdited: Boolean(parentEdit),
       parentChanged: visibleParent && parentChangedSinceReply(revision, parentPost, parentEdits),

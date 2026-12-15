@@ -65,7 +65,7 @@ const backend = await createWiredoveHandler({
 const shareAssets = createStaticHandler({ root: resolve(project, 'shared') })
 const shareAssetPaths = new Set([
   '/public-share.css', '/wiredove-share-bird.png',
-  '/client/ui/share-palette.css', '/vendor/source-sans-3/source-sans-3-latin-wght-normal.woff2',
+  '/client/ui/share-palette.css', '/client/ui/reply-context.css', '/vendor/source-sans-3/source-sans-3-latin-wght-normal.woff2',
   '/client/ui/share-gallery.js', '/client/ui/image-gallery.js', '/client/ui/image-popover.js',
   '/client/ui/share-home.js', '/client/ui/share-actions.js', '/client/ui/share-pagination.js',
   '/client/ui/image-source.js', '/client/ui/styles.js', '/client/ui/image-gallery.css',

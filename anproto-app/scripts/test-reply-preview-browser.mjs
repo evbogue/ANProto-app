@@ -107,6 +107,25 @@ try {
     name: 'Replier', image: '', replyto: undiscoveredRecipient,
   })
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
+  // Signed-out static profile uses the same reply card, before client sync.
+  const staticContext = await browser.newContext({ viewport: { width: 390, height: 844 },
+    isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block', javaScriptEnabled: false })
+  await staticContext.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
+  const staticPage = await staticContext.newPage()
+  const staticID = id => id.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  await staticPage.goto(origin + '/' + staticID(replier.slice(0, 44)))
+  const staticReply = staticPage.locator('article.card').filter({ hasText: 'Reply with a visible parent' })
+  const staticParent = staticReply.locator('.reply-context')
+  await staticParent.getByText('Original parent text', { exact: true }).waitFor()
+  assert.equal(await staticParent.getAttribute('href'), '/' + staticID(parent))
+  assert.equal(await staticParent.locator('.reply-context-avatar').count(), 1)
+  assert.equal(await staticParent.evaluate(el => getComputedStyle(el).display), 'flex')
+  assert.equal(await staticPage.locator('article.card').filter({ hasText: 'Reply with an unavailable parent' })
+    .locator('.reply-context').getAttribute('href'), '/' + 'a'.repeat(43))
+  await staticParent.click()
+  assert.equal(new URL(staticPage.url()).pathname, '/' + staticID(parent))
+  await staticPage.getByText('Original parent text', { exact: true }).first().waitFor()
+  await staticContext.close()
   for (const hidden of [false, true]) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' })
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())

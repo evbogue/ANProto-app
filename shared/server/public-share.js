@@ -2,9 +2,10 @@ import * as fs from 'node:fs/promises'
 import { join } from 'node:path'
 import { andfsImageMetadata, isAndFSPlayableMedia } from '../client/andfs.js'
 import { parseMessageBody } from '../client/ui/body.js'
-import { createProtocol } from '../client/protocol.js'
+import { createProtocol, isMessageHash } from '../client/protocol.js'
 import { an } from '../vendor/anproto/an.js'
 import { yaml } from '../vendor/apds/yaml.js'
+import { replyExcerpt, parentChangedSinceReply } from '../client/ui/reply-preview.js'
 import { mergeAuthorProfile } from '../client/author-profiles.js'
 import { renderShareNotFound, renderSharePage } from './public-share-page.js'
 
@@ -238,13 +239,14 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
     }
     const canonical = canonicalOrigin + '/' + (homepage ? '' : id)
     const sitePage = homepage || Boolean(homepageAuthor && post && webID(post.author) === homepageAuthor)
-    const ref = post && (post.parsed.replyHash || post.parsed.reply)
+    const replyParentId = item => [item?.parsed.replyHash, item?.parsed.reply].find(isMessageHash)
+    const ref = replyParentId(post)
     const parent = typeof ref === 'string' ? posts.get(webID(ref)) : null
     const missingParent = Boolean(post && typeof ref === 'string' && !parent)
     // Reply index for thread shape, reply counts, and reply context.
     const byParent = new Map()
     for (const candidate of posts.values()) {
-      const target = candidate.parsed.replyHash || candidate.parsed.reply
+      const target = replyParentId(candidate)
       if (typeof target !== 'string') continue
       const key = webID(target)
       if (!byParent.has(key)) byParent.set(key, [])
@@ -262,7 +264,7 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
       while (current && !seen.has(webID(current.id))) {
         seen.add(webID(current.id))
         ancestors.unshift(current)
-        const target = current.parsed.replyHash || current.parsed.reply
+        const target = replyParentId(current)
         current = typeof target === 'string' ? posts.get(webID(target)) : null
       }
     }
@@ -312,16 +314,11 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
     const displayName = item => profileOf(item).name?.value
       || (typeof item?.parsed?.name === 'string' && item.parsed.name.trim())
       || item?.author?.slice(0, 12) || ''
-    const excerptOf = item => {
-      const edit = editOf(item)
-      const body = edit ? edit.parsed.body : item?.parsed?.body
-      return typeof body === 'string' ? body.replace(/\s+/g, ' ').trim().slice(0, 140) : ''
-    }
     function present(item) {
       if (!item) return item
       const versions = versionsOf(item)
       const edit = versions[0] || null
-      const target = item.parsed.replyHash || item.parsed.reply
+      const target = replyParentId(item)
       const contextParent = typeof target === 'string' ? posts.get(webID(target)) : null
       const recipientKey = typeof item.parsed.replyto === 'string' ? item.parsed.replyto
         : typeof item.parsed.replyTo === 'string' ? item.parsed.replyTo : null
@@ -336,10 +333,11 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
         replyContext: contextParent ? {
           id: contextParent.id,
           author: displayName(contextParent),
-          excerpt: excerptOf(contextParent),
+          excerpt: replyExcerpt(contextParent, editOf(contextParent) || contextParent),
           parentEdited: Boolean(editOf(contextParent)),
+          parentChanged: parentChangedSinceReply(item.parsed.replyRevision, contextParent, versionsOf(contextParent)),
         } : typeof target === 'string' ? { id: target, author: '', excerpt: '', parentEdited: false } : null,
-        recipient: recipientKey ? {
+        recipient: !target && recipientKey ? {
           id: recipientKey,
           name: authorProfiles.get(recipientKey)?.name?.value || recipientKey.slice(0, 12),
         } : null,
@@ -361,7 +359,13 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
     const imagePaths = new Map(await Promise.all([...paths].map(async ([src, path]) => [src, await path])))
     const firstImage = displayed && imageReferences(parseMessageBody(displayed.parsed.body)).find(image => imagePaths.get(image.src))
     const previewImage = firstImage && { path: imagePaths.get(firstImage.src), alt: firstImage.alt }
-    const avatarPaths = new Map(await Promise.all(cards.map(async item =>
+    const avatarItems = new Map(cards.map(item => [item.id, item]))
+    for (const item of cards) {
+      const parentID = item.replyContext?.id
+      const parent = parentID && posts.get(webID(parentID))
+      if (parent) avatarItems.set(parent.id, parent)
+    }
+    const avatarPaths = new Map(await Promise.all([...avatarItems.values()].map(async item =>
       [item.id, await resolveAvatarPath(profileOf(item).image?.value) || await resolveAvatarPath(item.parsed.image)])))
     const profileAvatar = profile ? await resolveAvatarPath(profile.parsed.image) : null
     const authorProfilesPlain = Object.fromEntries([...authorProfiles].map(([author, profile]) => [author, {

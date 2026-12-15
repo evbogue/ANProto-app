@@ -224,17 +224,20 @@ test('signed-out author homepage includes recent replies, but only by the site a
   t.after(() => fs.rm(dataDir, { recursive: true, force: true }))
   const ownKey = await an.gen()
   const otherKey = await an.gen()
-  const parent = await protocol.compose(otherKey, 'Someone else’s post', { name: 'Other' })
+  const parent = await protocol.compose(otherKey, '**Someone else’s post**', { name: 'Other', image: '/#' + 'A'.repeat(43) })
   const ownPost = await protocol.compose(ownKey, 'My existing post', { name: 'Owner' })
   const ownReply = await protocol.compose(ownKey, 'My latest public reply', {
-    name: 'Owner', reply: parent.id, replyto: parent.author,
+    name: 'Owner', reply: parent.id, replyto: parent.author, replyRevision: parent.id,
   })
   const otherReply = await protocol.compose(otherKey, 'Another author’s reply', {
     name: 'Other', reply: ownPost.id, replyto: ownPost.author,
   })
+  const unavailableID = 'B'.repeat(43) + '='
+  const orphan = await protocol.compose(ownKey, 'Orphan reply', { name: 'Owner', replyHash: unavailableID })
   const records = [parent, ownPost]
   const share = await createPublicShare({
     origin, dataDir, siteFeedAuthor: ownPost.author,
+    readMedia: req => new Response(null, { headers: { 'Content-Type': 'image/png' } }),
     readRecords: cursor => ({ records: records.slice(cursor), cursor: records.length, more: false }),
   })
   assert.doesNotMatch(await (await share(new Request(origin + '/'))).text(), /My latest public reply/)
@@ -244,4 +247,27 @@ test('signed-out author homepage includes recent replies, but only by the site a
   assert.deepEqual(new Set(links), new Set([webID(ownReply.id), webID(ownPost.id)]))
   assert.match(html, /My latest public reply/)
   assert.doesNotMatch(html, /Another author’s reply/)
+  const context = html.match(/<a class="reply-context"[\s\S]*?<\/a>/)?.[0]
+  assert.ok(context)
+  assert.ok(context.includes('href="/' + webID(parent.id) + '"'))
+  assert.match(context, /Replying to Other/)
+  assert.match(context, /Someone else’s post/)
+  assert.match(context, /reply-context-avatar/)
+  assert.match(context, /<img src="\/media\/A{43}"/)
+  assert.doesNotMatch(context, /\*\*/)
+  assert.doesNotMatch(html, /To Other/)
+  const edit = await protocol.compose(otherKey, "Edited parent's text", { edit: parent.id, name: 'Other' })
+  records.push(edit, orphan)
+  const profile = await (await share(new Request(origin + '/' + webID(ownPost.author)))).text()
+  assert.match(profile, /Parent edited/)
+  assert.match(profile, /Changed since this reply/)
+  assert.match(profile, /Edited parent&#39;s text/)
+  assert.ok(profile.includes('class="reply-context" href="/' + webID(unavailableID) + '"'))
+  assert.match(profile, /Replying to a message/)
+  const orphanThread = await (await share(new Request(origin + '/' + webID(orphan.id)))).text()
+  assert.match(orphanThread, /Parent message unavailable/)
+  assert.ok(orphanThread.includes('href="/' + webID(unavailableID) + '"'))
+  // A direct reply with its parent already in the thread doesn't repeat it.
+  const thread = await (await share(new Request(origin + '/' + webID(ownReply.id)))).text()
+  assert.doesNotMatch(thread, /class="reply-context"/)
 })
