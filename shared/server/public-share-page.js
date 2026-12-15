@@ -115,7 +115,15 @@ function markdownHTML(blocks, ctx) {
   }).join('')
 }
 
-function card(post, ctx, depth = 0) {
+function replyContextCard(context, { webID, avatarPaths }) {
+  const avatarPath = avatarPaths?.get(context.id)
+  const avatar = context.author ? `<span class="reply-context-avatar" aria-hidden="true">${avatarPath
+    ? `<img src="${escape(avatarPath)}" alt="" loading="lazy">`
+    : `<span class="reply-context-initials">${escape(Array.from(context.author).slice(0, 2).join('').toUpperCase())}</span>`}</span>` : ''
+  return `<a class="reply-context" href="/${webID(context.id)}">${avatar}<span class="reply-context-copy"><span class="reply-context-head"><span class="reply-context-name">${context.author ? 'Replying to ' + escape(context.author) : 'Replying to a message'}</span>${context.parentEdited ? '<span>Parent edited</span>' : ''}${context.parentChanged ? '<span>Changed since this reply</span>' : ''}</span>${context.excerpt ? `<span class="reply-context-excerpt">${escape(context.excerpt)}</span>` : ''}</span></a>`
+}
+
+function card(post, ctx, depth = null) {
   const { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, avatarPaths, authorProfiles, sitePage } = ctx
   const author = nameOf(post, authorProfiles)
   const initials = Array.from(author).slice(0, 2).join('').toUpperCase()
@@ -144,7 +152,7 @@ function card(post, ctx, depth = 0) {
     <a class="avatar" href="/${webID(post.author)}" tabindex="-1" aria-hidden="true">${avatar}</a>
     <div class="card-byline"><a class="author" href="/${webID(post.author)}">${escape(author)}</a>
     <span class="card-meta"><a class="date" href="${escape(staticHref)}" aria-label="Posted ${escape(date.toUTCString())}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a>${post.edited ? ' · Edited' : ''}${post.recipient ? ` · <a class="recipient" href="/${webID(post.recipient.id)}">To ${escape(post.recipient.name)}</a>` : ''}</span></div>
-  </header>${context && depth > 1 ? `<a class="reply-context" href="/${webID(context.id)}"><span class="reply-context-head"><strong>${context.author ? 'Replying to ' + escape(context.author) : 'Replying to a message'}</strong>${context.parentEdited ? '<span>Parent edited</span>' : ''}</span>${context.excerpt ? `<span class="reply-context-excerpt">${escape(context.excerpt)}</span>` : ''}</a>` : ''}<div class="body">${markdownHTML(parseMessageBody(body), ctx)}${player}</div><footer class="card-actions">
+  </header>${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx) : ''}<div class="body">${markdownHTML(parseMessageBody(body), ctx)}${player}</div><footer class="card-actions">
     <a class="card-action" href="${escape(replyHref)}">${replyIcon} Reply</a>
     <a class="card-action" href="${escape(staticHref)}">${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}</a>
     <button class="card-action" type="button" data-copy="${escape(shareURL)}" data-copy-label="Share">${shareIcon} Share</button>
@@ -236,7 +244,7 @@ ${olderHref ? '<script type="module" src="/client/ui/share-pagination.js"></scri
 </head><body>
 ${bar(ctx, id)}
 <main>
-${post ? `<h1 class="sr-only">Thread</h1><ol aria-label="Thread" class="thread-replies">${missingParent ? '<li class="muted">Parent message isn’t in this server’s public archive.</li>' : ''}${ancestors.map((ancestor, index) => threadItem(ancestor, index, ctx)).join('')}${threadItem(post, ancestors.length, ctx)}${replies.map(reply => threadItem(reply, ancestors.length + (reply.depth || 1), ctx)).join('')}</ol>${repliesTotal > replies.length ? `<p class="muted">Showing the first ${replies.length} of ${repliesTotal} replies. <a href="${escape(appHref(id))}">Open in app</a> for the full thread.</p>` : ''}`
+${post ? `<h1 class="sr-only">Thread</h1><ol aria-label="Thread" class="thread-replies">${missingParent ? '<li class="muted"><a href="/' + webID(post.replyContext.id) + '">Parent message unavailable</a></li>' : ''}${ancestors.map((ancestor, index) => threadItem(ancestor, index, ctx)).join('')}${threadItem(post, ancestors.length, ctx)}${replies.map(reply => threadItem(reply, ancestors.length + (reply.depth || 1), ctx)).join('')}</ol>${repliesTotal > replies.length ? `<p class="muted">Showing the first ${replies.length} of ${repliesTotal} replies. <a href="${escape(appHref(id))}">Open in app</a> for the full thread.</p>` : ''}`
       : `<section class="card profile"><header class="profile-header"><a class="avatar profile-avatar" href="/${webID(profile.author)}" tabindex="-1" aria-hidden="true">${profileAvatarImage}</a><div class="profile-heading"><h1>${escape(name)}</h1><code class="key" title="${escape(id)}">${escape(shortKey)}</code><div class="profile-actions"><button class="card-action" type="button" data-copy="${escape(id)}" data-copy-label="Copy public key">Copy public key</button><button class="card-action" type="button" data-copy="${escape(canonical)}" data-copy-label="Share">${shareIcon} Share</button></div></div><a class="profile-follow" href="${escape(followHref)}">Follow</a></header>
       ${typeof profile.parsed.bio === 'string' ? '<div class="body">' + markdownHTML(parseMessageBody(profile.parsed.bio), ctx) + '</div>' : ''}
       ${(profile.parsed.links || []).length ? `<ul class="profile-links" aria-label="Profile links">${profile.parsed.links.map(({ url, label }) =>
