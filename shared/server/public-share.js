@@ -1,3 +1,4 @@
+import { createHash, createPublicKey, verify } from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import { join } from 'node:path'
 import { andfsImageMetadata, isAndFSPlayableMedia } from '../client/andfs.js'
@@ -13,6 +14,24 @@ const webID = value => value.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+
 const signedID = value => value.replace(/-/g, '+').replace(/_/g, '/') + '='
 const fullID = /^[\w-]{43}$/
 const aliasPattern = /^[\w-]{8,42}$/
+
+// Verify the existing ANProto signed-message format with Node's native Ed25519.
+const serverAN = {
+  ...an,
+  hash: async text => createHash('sha256').update(text).digest('base64'),
+  open: async record => {
+    const publicKey = Buffer.from(record.slice(0, 44), 'base64')
+    const signed = Buffer.from(record.slice(44), 'base64')
+    if (publicKey.length !== 32 || signed.length !== 121) throw new Error('Invalid signed message')
+    const key = createPublicKey({
+      key: { kty: 'OKP', crv: 'Ed25519', x: publicKey.toString('base64url') },
+      format: 'jwk',
+    })
+    const message = signed.subarray(64)
+    if (!verify(null, message, key, signed.subarray(0, 64))) throw new Error('Invalid signature')
+    return message.toString('utf8')
+  },
+}
 
 function publicOrigin(value) {
   const url = new URL(value)
@@ -47,7 +66,7 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
   catch (error) { if (error.code !== 'ENOENT') throw error; aliases = new Map() }
   const reverse = new Map([...aliases].map(([alias, id]) => [id, alias]))
   let aliasQueue = Promise.resolve()
-  const protocols = createProtocol({ an, yaml })
+  const protocols = createProtocol({ an: serverAN, yaml })
   const posts = new Map()
   const profiles = new Map()
   const edits = new Map()
