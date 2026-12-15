@@ -23,3 +23,18 @@ export function feedPostExcerpt(body) {
   const split = clipped.lastIndexOf(' ')
   return (split >= clipped.length * .8 && units[feedPostLimit] !== ' ' ? clipped.slice(0, split) : clipped).trimEnd() + '…'
 }
+
+// Media-only Markdown for a collapsed post: Show more/less truncates text,
+// never hides photos. Attachment media is rendered by PostBody separately.
+export function feedPostMedia(body) {
+  if (!body) return ''
+  const images = []
+  function collect(block) {
+    if (block.images) images.push(...block.images)
+    for (const child of block.children ?? []) collect(child)
+  }
+  for (const block of parseMessageBody(body)) collect(block)
+  return images.filter(image => image.src)
+    .map(image => `![${String(image.alt || '').replace(/[\[\]]/g, '')}](<${String(image.src).replace(/>/g, '%3E')}>)`)
+    .join('\n\n')
+}
