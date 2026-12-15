@@ -149,7 +149,7 @@ const server = createNodeServer(async request => {
 })
 
 server.listen(Number(PORT), HOST, () => {
-  console.log(`ANProto App listening on ${HOST}:${PORT}`)
+  console.log(`ANProto App listening on ${HOST}:${server.address().port}`)
 })
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => {
   server.close(error => { process.exitCode = error ? 1 : 0 })

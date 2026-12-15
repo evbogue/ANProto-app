@@ -60,6 +60,7 @@ export async function readWorkspaceGit({ repo, kind, path, rev, offset, base, he
   if (!response.ok) {
     const failure = response.status === 409 ? await response.json().catch(() => null) : null
     throw Object.assign(new Error('Repository request failed'), { status: response.status,
+      pending: response.status === 409 && failure?.error === 'pending',
       conflictingTips: failure?.error === 'conflict' && Array.isArray(failure.tips) ? failure.tips : null })
   }
   const data = await response.json()
@@ -75,6 +76,10 @@ export async function readWorkspaceGit({ repo, kind, path, rev, offset, base, he
     || !data.revision || (data.revision.commit !== null && !/^[a-f0-9]{40}$/.test(data.revision.commit))
     || typeof data.path !== 'string' || !(viewValid[kind]?.() ?? Array.isArray(data.entries))) {
     throw new Error('Invalid repository response')
+  }
+  // Full commit pins must never render a different, possibly older, revision.
+  if (/^[a-f0-9]{40}$/.test(rev ?? '') && data.revision.commit !== rev) {
+    throw new Error('Git response did not match the pinned revision')
   }
   return data
 }

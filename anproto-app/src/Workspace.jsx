@@ -40,8 +40,8 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
     async function load() {
+      let request = parseGitRoute(hash)
       try {
-        let request = parseGitRoute(hash)
         if (hash !== 'git' && !request) {
           setResult({ hash, attempt, error: 'This repository link is invalid.' })
           return
@@ -57,8 +57,14 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
         const data = await readWorkspaceGit(request, { signal })
         if (!controller.signal.aborted) setResult({ hash, attempt, data, request })
       } catch (error) {
-        if (!controller.signal.aborted) setResult(previous => ({
-          ...(previous?.hash === hash ? previous : null), hash, attempt,
+        if (controller.signal.aborted) return
+        if (error.pending) {
+          // Never substitute the old served tip for an explicitly pinned revision.
+          setResult({ hash, attempt, request, pending: true })
+          return
+        }
+        setResult(previous => ({
+          ...(previous?.hash === hash && !previous.pending ? previous : null), hash, attempt,
           error: error.conflictingTips ? 'Conflicting signed branch updates: ' + error.conflictingTips.join(', ')
             : error.status === 404 ? 'Repository, revision, or path not found.'
             : error.status === 400 ? 'This repository link is invalid.'
@@ -73,6 +79,12 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
   const current = result?.hash === hash ? result : null
   const loading = current?.attempt !== attempt
   const { data, request } = current || {}
+  const pending = current?.pending === true
+  useEffect(() => {
+    if (!pending || loading) return
+    const timer = setTimeout(() => setAttempt(n => n + 1), 3000)
+    return () => clearTimeout(timer)
+  }, [hash, attempt, pending, loading])
   const revision = data?.revision.commit
   const href = (kind, options = {}) => gitHref({ repo: request.repo, kind, ...options })
   const pinned = (kind, path = '') => href(kind, { rev: data?.pinnedUpdate ? request.rev : revision, path })
@@ -104,9 +116,13 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
         {data && <CardDescription className="break-all">{data.path || 'Files'}</CardDescription>}
       </CardHeader>
       <CardContent className="min-w-0 space-y-4">
-        {loading && <p role="status" className="text-muted-foreground">{data ? 'Refreshing repository…' : 'Loading repository…'}</p>}
+        {loading && !pending && <p role="status" className="text-muted-foreground">{data ? 'Refreshing repository…' : 'Loading repository…'}</p>}
+        {pending && <div role="status" className="space-y-1 rounded-lg border p-3 text-sm">
+          <p className="font-medium">Waiting for Git bundle verification</p>
+          {request?.rev && <p className="break-all font-mono text-xs text-muted-foreground">{request.rev}</p>}
+        </div>}
         {current?.error && !created && <Alert variant="destructive"><AlertDescription>{current.error}</AlertDescription></Alert>}
-        {created && <div className="space-y-2">
+        {created && !pending && <div className="space-y-2">
           <p className="text-sm text-muted-foreground">Created. This node is not serving the repository yet; add a writer, then push with APDS using the repository hash.</p>
           <CopyValue label="Copy repository hash" value={created.recordId} />
           {created.writers?.length > 0 && <p className="break-all text-sm">Writers: {created.writers.join(', ')}</p>}
