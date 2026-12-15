@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { FlaskConical } from 'lucide-react'
 import { an } from '../../shared/vendor/anproto/an.js'
+import recordSource from '../../shared/vendor/anproto/lib/record.js?raw'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -18,6 +19,11 @@ export function TryAnproto() {
             See how ANProto signs and verifies a message. Your demo key and message stay in this dialog.
           </DialogDescription>
         </DialogHeader>
+        <details className="min-w-0 rounded-lg border p-3">
+          <summary className="cursor-pointer font-medium">Show source code</summary>
+          <p className="my-2 text-muted-foreground">The demo uses these functions from <code>lib/record.js</code>.</p>
+          <pre className="whitespace-pre-wrap [overflow-wrap:anywhere] rounded-md bg-muted p-3 text-xs"><code>{recordSource}</code></pre>
+        </details>
         <Demo />
       </DialogContent>
     </Dialog>

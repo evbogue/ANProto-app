@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -15,6 +15,7 @@ import nacl from '../../shared/vendor/anproto/lib/nacl-fast-es.js'
 nacl.setPRNG(bytes => crypto.getRandomValues(bytes))
 process.env.APDS_TEST_CHECKOUT ||= resolve('../apds')
 const dir = await mkdtemp(join(tmpdir(), 'anproto-about-'))
+const recordSource = await readFile(new URL('../../shared/vendor/anproto/lib/record.js', import.meta.url), 'utf8')
 const author = (await an.gen()).slice(0, 44)
 let relay, app, browser
 const stopApp = async () => {
@@ -88,6 +89,15 @@ try {
       await page.getByRole('button', { name: 'Try ANProto' }).click()
       const demo = page.getByRole('dialog', { name: 'Try ANProto' })
       await demo.getByRole('button', { name: 'Generate keypair' }).click()
+      const sourceToggle = demo.getByText('Show source code', { exact: true })
+      const source = demo.locator('pre code')
+      assert.ok(await source.isHidden())
+      await sourceToggle.click()
+      await source.waitFor()
+      assert.equal(await source.textContent(), recordSource)
+      assert.ok(await demo.evaluate(element => element.scrollWidth <= element.clientWidth))
+      await sourceToggle.click()
+      assert.ok(await source.isHidden())
       await demo.getByRole('textbox', { name: 'Demo message' }).fill('Hello, ANProto!')
       for (const name of ['Generate hash', 'Sign message', 'Open signed record', 'Retrieve message']) {
         await demo.getByRole('button', { name, exact: true }).click()
