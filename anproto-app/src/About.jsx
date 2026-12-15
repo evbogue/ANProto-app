@@ -1,4 +1,5 @@
 import { BookOpen, KeyRound, MessagesSquare, Users } from 'lucide-react'
+import { TryAnproto } from './TryAnproto'
 import { AnprotoMark } from './AnprotoMark'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -17,9 +18,10 @@ export function About({ identity, onChooseKey }) {
         </p>
         <div className="flex flex-wrap gap-2">
           {!identity && onChooseKey && (
-            <Button onClick={onChooseKey}><KeyRound aria-hidden="true" /> Try ANProto</Button>
+            <Button onClick={onChooseKey}><KeyRound aria-hidden="true" /> Choose a key</Button>
           )}
           <Button asChild variant="outline"><a href="#"><MessagesSquare aria-hidden="true" /> Explore the feed</a></Button>
+          <TryAnproto />
         </div>
       </div>
 
