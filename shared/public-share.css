@@ -141,3 +141,11 @@ main { gap: 1.25rem; }
 a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible { outline: 3px solid #796afd; outline-offset: 2px; }
 
 .card > .reply-context { margin-bottom: 0.5rem; }
+
+.profile-qr { position: relative; }
+.profile-qr > summary { list-style: none; }
+.profile-qr > summary::-webkit-details-marker { display: none; }
+.profile-qr-body { position: absolute; left: 50%; transform: translateX(-50%); z-index: 30; margin-top: .25rem; padding: .75rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--card); box-shadow: 0 12px 32px #0004; }
+.profile-qr-body svg { display: block; width: min(14rem, calc(100vw - 6rem)); height: auto; aspect-ratio: 1; }
+.profile-qr-body .qr-bg { fill: var(--card); }
+.profile-qr-body .qr-fg { fill: var(--foreground); }

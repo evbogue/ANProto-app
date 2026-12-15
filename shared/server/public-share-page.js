@@ -4,6 +4,7 @@ import { anprotoMark } from '../client/ui/anproto-mark.js'
 import { human } from '../client/ui/format.js'
 import { parseMessageBody } from '../client/ui/body.js'
 import { safeLinkURL } from '../client/ui/image-source.js'
+import qrcode from 'qrcode-generator'
 
 const icon = paths => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
   stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths.map(d => `<path d="${d}"/>`).join('')}</svg>`
@@ -19,6 +20,8 @@ const infoIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fi
 const searchIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>`
 const signInIcon = icon(['m10 17 5-5-5-5', 'M15 12H3', 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4'])
 // Lucide CircleHelp, matching the in-app HelpPopover.
+// Lucide QrCode, matching the in-app profile Share QR button.
+const qrIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>`
 const helpIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>`
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -183,6 +186,25 @@ function bar(ctx, id) {
 </nav></div></header>`
 }
 
+// Same encoding as the app ShareQr: byte mode, error correction M,
+// four-module quiet zone. Server-rendered so signed-out pages need no JS.
+function qrSVG(link) {
+  try {
+    const code = qrcode(0, 'M')
+    code.addData(link, 'Byte')
+    code.make()
+    const count = code.getModuleCount()
+    let path = ''
+    for (let row = 0; row < count; row++) {
+      for (let col = 0; col < count; col++) {
+        if (code.isDark(row, col)) path += `M${col + 4} ${row + 4}h1v1h-1z`
+      }
+    }
+    const size = count + 8
+    return `<svg role="img" aria-label="QR code for the profile link" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges"><rect width="${size}" height="${size}" class="qr-bg"/><path d="${path}" class="qr-fg"/></svg>`
+  } catch { return '' }
+}
+
 export function renderShareNotFound({ canonicalOrigin, appHref, homepageAuthor }) {
   const siteName = siteNameOf(canonicalOrigin)
   const appRoot = homepageAuthor ? '/app' : '/'
@@ -245,7 +267,7 @@ ${olderHref ? '<script type="module" src="/client/ui/share-pagination.js"></scri
 ${bar(ctx, id)}
 <main>
 ${post ? `<h1 class="sr-only">Thread</h1><ol aria-label="Thread" class="thread-replies">${missingParent ? '<li class="muted"><a href="/' + webID(post.replyContext.id) + '">Parent message unavailable</a></li>' : ''}${ancestors.map((ancestor, index) => threadItem(ancestor, index, ctx)).join('')}${threadItem(post, ancestors.length, ctx)}${replies.map(reply => threadItem(reply, ancestors.length + (reply.depth || 1), ctx)).join('')}</ol>${repliesTotal > replies.length ? `<p class="muted">Showing the first ${replies.length} of ${repliesTotal} replies. <a href="${escape(appHref(id))}">Open in app</a> for the full thread.</p>` : ''}`
-      : `<section class="card profile"><header class="profile-header"><a class="avatar profile-avatar" href="/${webID(profile.author)}" tabindex="-1" aria-hidden="true">${profileAvatarImage}</a><div class="profile-heading"><h1>${escape(name)}</h1><code class="key" title="${escape(id)}">${escape(shortKey)}</code><div class="profile-actions"><button class="card-action" type="button" data-copy="${escape(id)}" data-copy-label="Copy public key">Copy public key</button><button class="card-action" type="button" data-copy="${escape(canonical)}" data-copy-label="Share">${shareIcon} Share</button></div></div><a class="profile-follow" href="${escape(followHref)}">Follow</a></header>
+      : `<section class="card profile"><header class="profile-header"><a class="avatar profile-avatar" href="/${webID(profile.author)}" tabindex="-1" aria-hidden="true">${profileAvatarImage}</a><div class="profile-heading"><h1>${escape(name)}</h1><code class="key" title="${escape(id)}">${escape(shortKey)}</code><div class="profile-actions"><button class="card-action" type="button" data-copy="${escape(id)}" data-copy-label="Copy public key">Copy public key</button><button class="card-action" type="button" data-copy="${escape(canonical)}" data-copy-label="Share">${shareIcon} Share</button><details class="profile-qr"><summary class="card-action" aria-label="Profile QR code" title="Profile QR code">${qrIcon}</summary><div class="profile-qr-body">${qrSVG(canonical)}</div></details></div></div><a class="profile-follow" href="${escape(followHref)}">Follow</a></header>
       ${typeof profile.parsed.bio === 'string' ? '<div class="body">' + markdownHTML(parseMessageBody(profile.parsed.bio), ctx) + '</div>' : ''}
       ${(profile.parsed.links || []).length ? `<ul class="profile-links" aria-label="Profile links">${profile.parsed.links.map(({ url, label }) =>
         `<li><a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(label)} ↗</a></li>`).join('')}</ul>` : ''}
