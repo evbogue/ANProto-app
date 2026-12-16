@@ -101,7 +101,7 @@ export default function ImageSlideshow({ request, onClose }) {
 
   return (
     <Dialog open onOpenChange={value => { if (!value) onClose() }}>
-      <DialogContent aria-describedby={undefined}
+      <DialogContent aria-describedby={undefined} data-image-viewer
         className="top-1/2 left-1/2 max-h-[calc(100dvh-1rem)] min-w-0 gap-3 p-3 sm:max-w-[min(56rem,calc(100vw-2rem))]"
         onKeyDown={event => {
           if (event.defaultPrevented || !api) return

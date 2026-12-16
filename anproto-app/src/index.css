@@ -215,3 +215,14 @@
     max-height: calc(var(--preview-viewport-height, 100dvh) - 1.5rem);
   }
 }
+
+/* Image viewer: no fade/zoom or backdrop blur. On Android Chrome the
+   enter animation over a blurred overlay can stick half-faded while a
+   large photo decodes, leaving the gallery translucent. */
+[data-slot="dialog-overlay"]:has(+ [data-image-viewer]) {
+  animation: none;
+  backdrop-filter: none;
+}
+[data-slot="dialog-content"][data-image-viewer] {
+  animation: none !important;
+}
