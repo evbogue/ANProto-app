@@ -1,3 +1,5 @@
+import { offerFirstPostNotifications } from './PostNotifications'
+import { isFirstConfirmedPost } from './first-post-notifications.js'
 import { additionalTipSources } from './peer-connections'
 import { useFollows } from './hooks/use-follows'
 import { ChoosePeople, FollowButton } from './Following'
@@ -647,6 +649,9 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           else toast.success('Published', {
             action: { label: 'View post', onClick: () => { location.hash = socialHref(target) } },
           })
+          if (isFirstConfirmedPost(result, local, messages.byId, isProfileUpdate)) {
+            void offerFirstPostNotifications()
+          }
         }
       }
     } catch (error) {
