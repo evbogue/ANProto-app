@@ -3,6 +3,7 @@ import { isMessageHash } from '../client/protocol.js'
 import { anprotoMark } from '../client/ui/anproto-mark.js'
 import { human } from '../client/ui/format.js'
 import { parseMessageBody } from '../client/ui/body.js'
+import { thumbnailReference } from '../client/ui/image-thumbnail.js'
 import { safeLinkURL } from '../client/ui/image-source.js'
 import qrcode from 'qrcode-generator'
 
@@ -70,21 +71,27 @@ function linkifyHashtags(value, appRoot) {
   return html + escape(value.slice(cursor))
 }
 
-function markdownHTML(blocks, ctx) {
+function markdownHTML(blocks, ctx, thumbnails) {
   const { webID, imagePaths, appRoot } = ctx
   return blocks.map(block => {
     if (block.images) return '<div data-share-gallery>' + block.images.map(image => {
       const path = imagePaths.get(image.src)
       const alt = altText(image.alt)
-      if (!path) {
+      const ref = thumbnailReference(image.src, thumbnails)
+      const preview = ref && ctx.thumbnailPaths.get(ref)
+      if (!path && !preview) {
         return '<figure class="image-missing"><span>Image hasn’t arrived</span>'
           + (alt ? '<figcaption>' + escape(alt) + '</figcaption>' : '') + '</figure>'
       }
       const title = altText(image.title || '')
       const link = safeLinkURL(altText(image.link || ''))
-      return '<img src="' + escape(path) + '" alt="' + escape(alt) + '" loading="lazy"'
+      const img = '<img src="' + escape(preview || path) + '" alt="' + escape(alt) + '" loading="lazy" decoding="async"'
         + (title ? ' title="' + escape(title) + '" data-title="' + escape(title) + '"' : '')
         + (link ? ' data-link="' + escape(link) + '"' : '') + '>'
+      if (!preview) return img
+      // If only the preview has replicated, the gallery can still display it.
+      const original = path || '/media/' + image.src.slice(2)
+      return '<a href="' + escape(original) + '" data-share-original>' + img + '</a>'
     }).join('') + '</div>'
     if (block.tag === 'hr') return '<hr>'
     if (block.code !== undefined) return '<pre><code>' + escape(block.code) + '</code></pre>'
@@ -112,7 +119,7 @@ function markdownHTML(blocks, ctx) {
       }
       return text
     }).join('')
-    const children = block.children ? markdownHTML(block.children, ctx) : ''
+    const children = block.children ? markdownHTML(block.children, ctx, thumbnails) : ''
     const start = block.tag === 'ol' && Number.isSafeInteger(block.start) ? ' start="' + block.start + '"' : ''
     return '<' + block.tag + start + '>' + inline + children + '</' + block.tag + '>'
   }).join('')
@@ -150,12 +157,12 @@ function card(post, ctx, depth = null) {
   const replyCount = post.replyCount || 0
   const context = post.replyContext
   const versions = post.versions || []
-  const history = versions.length ? `<details class="card-menu-item"><summary>Edit history</summary><ol class="edit-history">${[...versions, post].map(version => `<li><p class="muted"><time datetime="${new Date(version.timestamp).toISOString()}">${human(version.timestamp)}</time>${version === post ? ' · Original' : ''}</p><div class="body">${markdownHTML(parseMessageBody(version.parsed.body || ''), ctx)}</div></li>`).join('')}</ol></details>` : ''
+  const history = versions.length ? `<details class="card-menu-item"><summary>Edit history</summary><ol class="edit-history">${[...versions, post].map(version => `<li><p class="muted"><time datetime="${new Date(version.timestamp).toISOString()}">${human(version.timestamp)}</time>${version === post ? ' · Original' : ''}</p><div class="body">${markdownHTML(parseMessageBody(version.parsed.body || ''), ctx, version.parsed.media_thumbnails)}</div></li>`).join('')}</ol></details>` : ''
   return `<article class="card"><header class="card-header">
     <a class="avatar" href="/${webID(post.author)}" tabindex="-1" aria-hidden="true">${avatar}</a>
     <div class="card-byline"><a class="author" href="/${webID(post.author)}">${escape(author)}</a>
     <span class="card-meta"><a class="date" href="${escape(staticHref)}" aria-label="Posted ${escape(date.toUTCString())}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a>${post.edited ? ' · Edited' : ''}${post.recipient ? ` · <a class="recipient" href="/${webID(post.recipient.id)}">To ${escape(post.recipient.name)}</a>` : ''}</span></div>
-  </header>${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx) : ''}<div class="body">${markdownHTML(parseMessageBody(body), ctx)}${player}</div><footer class="card-actions">
+  </header>${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx) : ''}<div class="body">${markdownHTML(parseMessageBody(body), ctx, post.parsed.media_thumbnails)}${player}</div><footer class="card-actions">
     <a class="card-action" href="${escape(replyHref)}">${replyIcon} Reply</a>
     <a class="card-action" href="${escape(staticHref)}">${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}</a>
     <button class="card-action" type="button" data-copy="${escape(shareURL)}" data-copy-label="Share">${shareIcon} Share</button>
@@ -224,10 +231,10 @@ ${bar(ctx, '')}
 </body></html>`
 }
 
-export function renderSharePage({ canonicalOrigin, canonical, id, post, profile, ancestors = [], replies = [], repliesTotal = replies.length, missingParent = false, items, nextBefore = null, authorProfiles = {}, webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar }) {
+export function renderSharePage({ canonicalOrigin, canonical, id, post, profile, ancestors = [], replies = [], repliesTotal = replies.length, missingParent = false, items, nextBefore = null, authorProfiles = {}, webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, thumbnailPaths = new Map(), playbackPaths, avatarPaths, profileAvatar }) {
   const siteName = siteNameOf(canonicalOrigin)
   const appRoot = homepage || sitePage ? '/app' : '/'
-  const ctx = { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, avatarPaths, authorProfiles, sitePage }
+  const ctx = { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, avatarPaths, authorProfiles, sitePage, thumbnailPaths }
   const name = nameOf(post || profile, authorProfiles)
   const parsed = (post || profile).parsed
   const body = !post ? parsed.bio : isAndFSPlayableMedia(parsed) ? attachmentDisplayBody(parsed) : parsed.body

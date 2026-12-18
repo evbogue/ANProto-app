@@ -13,6 +13,10 @@ const store = memoryStore()
 const files = createAndFS({ store })
 const portraitID = (await files.add(portrait)).manifestHash
 const landscapeID = (await files.add(landscape)).manifestHash
+const largeID = (await files.add(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAIAAAA8r+mnAAAAFElEQVR4nGNcEHqJARtgwipKlgQAr/ABz2YsIO0AAAAASUVORK5CYII=', 'base64'))).manifestHash
+const smallID = (await files.add(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAIAAADwyuo0AAAAEklEQVR4nGNcEHqJAQaYGJAAACrEActaCJcdAAAAAElFTkSuQmCC', 'base64'))).manifestHash
+const missingID = 'x'.repeat(43)
+
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const server = await createServer({
@@ -49,7 +53,15 @@ const server = await createServer({
           '![Photo unavailable](' + urls[4] + ')',
         ].join('\\n')
         if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.classList.add('dark')
-        if (location.search === '?lookahead') {
+        if (location.search === '?thumbnails' || location.search === '?missing-thumbnail') {
+          const preview = location.search === '?thumbnails' ? '${smallID}' : '${missingID}'
+          createRoot(document.getElementById('app')).render(React.createElement('main', {
+            style: { paddingTop: 'calc(100vh + 150px)' },
+          }, React.createElement(PostBody, {
+            body: '![Original photo](/#${largeID})',
+            thumbnails: { '${largeID}': preview },
+          })))
+        } else if (location.search === '?lookahead') {
           createRoot(document.getElementById('app')).render(React.createElement('main', {
             style: { paddingTop: 'calc(100vh + 150px)', display: 'grid', gridTemplateColumns: '1fr 1fr' },
           },
@@ -152,6 +164,58 @@ try {
     await viewer.getByText('Draft caption', { exact: true }).waitFor()
     await viewer.getByRole('button', { name: 'Close', exact: true }).click()
     await viewer.waitFor({ state: 'hidden' })
+    const thumbnailRequests = []
+    const blobRoute = async route => {
+      const url = new URL(route.request().url())
+      if (url.origin !== origin) return route.abort()
+      const id = url.pathname.split('/').at(-1)
+      thumbnailRequests.push(id)
+      const block = await store.get(id)
+      return block ? route.fulfill({ body: Buffer.from(block) }) : route.fulfill({ status: 404 })
+    }
+    await page.route('**/blobs/*', blobRoute)
+    const missingPattern = '**/media/' + missingID
+    const missingRoute = route => route.fulfill({ status: 404 })
+    await page.route(missingPattern, missingRoute)
+    await page.goto(origin + '/gallery-fixture.html?thumbnails')
+    const preview = page.locator('.image-gallery-tile img')
+    await page.waitForFunction(element => element.naturalWidth === 4, await preview.elementHandle(), { timeout: 8000 })
+    assert((await preview.boundingBox()).y > (mobile ? 360 : 800), 'Thumbnail must load before scrolling to it')
+    assert(thumbnailRequests.includes(smallID), 'Thumbnail manifest must be requested')
+    assert(!thumbnailRequests.includes(largeID), 'Original must not be requested in the feed')
+    await page.getByRole('button', { name: /^Open image 1 of 1/ }).click()
+    await viewer.getByText('Original photo', { exact: true }).waitFor()
+    await page.waitForFunction(element => element.naturalWidth === 8, await activePhoto.elementHandle())
+    assert(thumbnailRequests.includes(largeID), 'Viewer must request the original')
+    await page.goto(origin + '/gallery-fixture.html?missing-thumbnail')
+    await page.waitForFunction(element => element.naturalWidth === 8, await preview.elementHandle(), { timeout: 8000 })
+    await page.unroute('**/blobs/*', blobRoute)
+    await page.unroute(missingPattern, missingRoute)
+    if (mobile) {
+      const encoded = await page.evaluate(async () => {
+        const { resizeImageThumbnail } = await import('/src/image-thumbnails.js')
+        const canvas = document.createElement('canvas')
+        canvas.width = 1440
+        canvas.height = 1080
+        const ctx = canvas.getContext('2d')
+        const gradient = ctx.createLinearGradient(0, 0, 1440, 1080)
+        gradient.addColorStop(0, '#6027b3')
+        gradient.addColorStop(1, '#d5f2fa')
+        ctx.fillStyle = gradient
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+        const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+        const thumbnail = await resizeImageThumbnail(new File([png], 'original.png', { type: png.type }))
+        if (!thumbnail) throw Error('Fixture did not produce a thumbnail')
+        const bitmap = await createImageBitmap(thumbnail)
+        const result = { width: bitmap.width, height: bitmap.height, original: png.size, preview: thumbnail.size }
+        bitmap.close()
+        return result
+      })
+      assert.equal(encoded.width, 640)
+      assert.equal(encoded.height, 480)
+      assert(encoded.preview < encoded.original && encoded.preview <= 96 * 1024)
+      console.log('Browser-generated fixture preview:', encoded.preview, 'bytes vs', encoded.original, 'original bytes.')
+    }
     let releaseImages
     const imageGate = new Promise(resolve => { releaseImages = resolve })
     let requestedBlocks = 0
@@ -207,7 +271,7 @@ try {
     assert.deepEqual(errors, [])
     await context.close()
   }
-  console.log('Slideshow and AndFS image lookahead passed desktop/light and touch mobile/dark.')
+  console.log('Slideshow, thumbnail-first loading, fallback, and AndFS image lookahead passed desktop/light and touch mobile/dark.')
 } finally {
   await browser?.close()
   await server.close()

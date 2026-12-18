@@ -3,6 +3,7 @@ import * as fs from 'node:fs/promises'
 import { join } from 'node:path'
 import { andfsImageMetadata, isAndFSPlayableMedia } from '../client/andfs.js'
 import { parseMessageBody } from '../client/ui/body.js'
+import { THUMBNAIL_MAX_BYTES, thumbnailReference } from '../client/ui/image-thumbnail.js'
 import { createProtocol, isMessageHash } from '../client/protocol.js'
 import { an } from '../vendor/anproto/an.js'
 import { yaml } from '../vendor/apds/yaml.js'
@@ -156,12 +157,14 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
     return blocks.flatMap(block => block.images || imageReferences(block.children || []))
   }
 
-  async function localMediaPath(id, accepts) {
+  async function localMediaPath(id, accepts, maxBytes) {
     if (!readMedia) return null
     const path = '/media/' + id
     try {
       const media = await readMedia(new Request(canonicalOrigin + path, { method: 'HEAD' }))
-      return media?.ok && accepts(media.headers.get('Content-Type') || '') ? path : null
+      if (!media?.ok || !accepts(media.headers.get('Content-Type') || '')) return null
+      const size = Number(media.headers.get('Content-Length'))
+      return maxBytes && (!Number.isSafeInteger(size) || size <= 0 || size > maxBytes) ? null : path
     } catch {
       return null
     }
@@ -178,8 +181,13 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
     }
   }
 
-  async function resolveImages(blocks, paths) {
+  async function resolveImages(blocks, paths, thumbnails, thumbnailPaths) {
     await Promise.all(imageReferences(blocks).map(async image => {
+      const preview = thumbnailReference(image.src, thumbnails)
+      if (preview && !thumbnailPaths.has(preview)) {
+        thumbnailPaths.set(preview, localMediaPath(preview.slice(2),
+          mime => /^image\/(jpeg|webp|png)$/.test(mime), THUMBNAIL_MAX_BYTES))
+      }
       if (paths.has(image.src)) return
       const reference = andfsImageMetadata(image.src, canonicalOrigin)
       if (!reference) return
@@ -343,7 +351,7 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
         : typeof item.parsed.replyTo === 'string' ? item.parsed.replyTo : null
       return {
         ...item,
-        parsed: edit ? { ...item.parsed, body: edit.parsed.body } : item.parsed,
+        parsed: edit ? { ...item.parsed, body: edit.parsed.body, media_thumbnails: edit.parsed.media_thumbnails ?? item.parsed.media_thumbnails } : item.parsed,
         edited: Boolean(edit),
         versions,
         replyCount: replyCountOf(item),
@@ -368,13 +376,16 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
     const displayedItems = items && items.map(present)
     const paths = new Map()
     const cards = [displayed, ...displayedAncestors, ...displayedReplies, ...(displayedItems || [])].filter(Boolean)
-    const bodies = cards.map(item => item.parsed.body)
+    const thumbnailRequests = new Map()
+    const bodies = cards.map(item => item.parsed)
     const playbackPaths = new Map(await Promise.all(cards.filter(item => isAndFSPlayableMedia(item.parsed)).map(async item => {
       const { andfs, mime } = item.parsed
       return [item.id, await localMediaPath(andfs, contentType => contentType === mime)]
     })))
-    if (!displayed) bodies.push(profile.parsed.bio)
-    await Promise.all(bodies.map(body => resolveImages(parseMessageBody(body), paths)))
+    if (!displayed) bodies.push({ body: profile.parsed.bio })
+    await Promise.all(bodies.map(({ body, media_thumbnails }) =>
+      resolveImages(parseMessageBody(body), paths, media_thumbnails, thumbnailRequests)))
+    const thumbnailPaths = new Map(await Promise.all([...thumbnailRequests].map(async ([ref, path]) => [ref, await path])))
     const imagePaths = new Map(await Promise.all([...paths].map(async ([src, path]) => [src, await path])))
     const firstImage = displayed && imageReferences(parseMessageBody(displayed.parsed.body)).find(image => imagePaths.get(image.src))
     const previewImage = firstImage && { path: imagePaths.get(firstImage.src), alt: firstImage.alt }
@@ -393,7 +404,7 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
     const html = renderSharePage({ canonicalOrigin, canonical,
       id: signedID(id), post: displayed, profile, ancestors: displayedAncestors, replies: displayedReplies,
       repliesTotal, missingParent, items: displayedItems, nextBefore, authorProfiles: authorProfilesPlain,
-      webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar })
+      webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, thumbnailPaths, playbackPaths, avatarPaths, profileAvatar })
     return new Response(request.method === 'HEAD' ? null : html, {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',

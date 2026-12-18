@@ -1,6 +1,7 @@
 import { ensureSymbolFont } from './styles.js';
 import { resolveImageSource, safeImageURL } from './image-source.js';
 import { openImageGallery } from './image-popover.js';
+import { THUMBNAIL_MAX_BYTES } from './image-thumbnail.js';
 
 // Shared image-request status copy. 'paused' means the network queue is
 // suspended (no connection); the request is held, not lost.
@@ -14,6 +15,28 @@ export const imageRequestActive = (state) =>
 // Retry stays available while paused: the queue will not send, but the retry
 // re-checks the local cache, which may have filled through another path.
 export const imageRequestRetryVisible = (state) => state !== 'queued' && state !== 'requested';
+
+// Feed cards request the thumbnail first; the viewer keeps the untouched
+// original item. A missing preview cannot hold the original hostage.
+export async function resolveGalleryTile(item, resolveImage, signal, retry, options) {
+  if (item.thumbnail && !retry && !signal?.aborted) {
+    const previewSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(1400)]);
+    let onAbort;
+    const aborted = new Promise(resolve => {
+      onAbort = () => resolve(null);
+      previewSignal.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+      const preview = await Promise.race([
+        resolveImageSource({ src: item.thumbnail }, resolveImage, previewSignal, false,
+          { ...options, maxBytes: THUMBNAIL_MAX_BYTES, signal: previewSignal }).catch(() => null),
+        aborted,
+      ]);
+      if (preview && !previewSignal.aborted) return { src: preview, thumbnail: true };
+    } finally { previewSignal.removeEventListener('abort', onAbort); }
+  }
+  return { src: await resolveImageSource(item, resolveImage, signal, retry, options), thumbnail: false };
+}
 
 // Registration is explicit/lazy: importing body/gallery modules has no app effects.
 class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
@@ -74,6 +97,7 @@ class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
       const cell = this.ownerDocument.createElement('div');
       cell.className = 'image-gallery-cell image-pending';
       let loading = false;
+      let showingThumbnail = false;
       const showStatus = (label, busy = false) => {
         cell.classList.add('image-pending');
         status.hidden = false;
@@ -104,7 +128,10 @@ class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
         tile.classList.add('image-loaded');
         retry.hidden = true;
       });
-      image.addEventListener('error', failed);
+      image.addEventListener('error', () => {
+        if (showingThumbnail) { showingThumbnail = false; void tile._load(true); }
+        else failed();
+      });
       tile._load = async (retryRequest = false) => {
         if (loading || this._controller.signal.aborted || !this.isConnected) return;
         loading = true;
@@ -112,9 +139,11 @@ class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
         retry.hidden = true;
         showStatus('Loading image…', true);
         try {
-          const src = await resolveImageSource(item, this._options.resolveImage, controller.signal, retryRequest, this._options.mediaOptions);
+          const result = await resolveGalleryTile(item, this._options.resolveImage,
+            controller.signal, retryRequest, this._options.mediaOptions);
           if (controller.signal.aborted || !this.isConnected) return;
-          if (src) image.src = src;
+          showingThumbnail = result.thumbnail;
+          if (result.src) image.src = result.src;
           else { failed(); tile._watch?.(); }
         } catch { if (!controller.signal.aborted) failed(); }
         finally { loading = false; }
@@ -178,7 +207,7 @@ class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
       if (item.src !== hash) return;
       const image = this.querySelectorAll('.image-gallery-tile img')[index];
       const safe = safeImageURL(src, { resolved: true });
-      if (image && safe) image.src = safe;
+      if (image && safe && !item.thumbnail) image.src = safe;
     });
   }
 }
