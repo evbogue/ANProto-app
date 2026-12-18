@@ -1,7 +1,7 @@
 import { ensureSymbolFont } from './styles.js';
 import { resolveImageSource, safeImageURL } from './image-source.js';
 import { openImageGallery } from './image-popover.js';
-import { THUMBNAIL_MAX_BYTES } from './image-thumbnail.js';
+import { forgetPhotoPreview, photoPreviewKey, readPhotoPreview, rememberPhotoPreview } from './image-thumbnail.js';
 
 // Shared image-request status copy. 'paused' means the network queue is
 // suspended (no connection); the request is held, not lost.
@@ -16,28 +16,6 @@ export const imageRequestActive = (state) =>
 // re-checks the local cache, which may have filled through another path.
 export const imageRequestRetryVisible = (state) => state !== 'queued' && state !== 'requested';
 
-// Feed cards request the thumbnail first; the viewer keeps the untouched
-// original item. A missing preview cannot hold the original hostage.
-export async function resolveGalleryTile(item, resolveImage, signal, retry, options) {
-  if (item.thumbnail && !retry && !signal?.aborted) {
-    const previewSignal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(1400)]);
-    let onAbort;
-    const aborted = new Promise(resolve => {
-      onAbort = () => resolve(null);
-      previewSignal.addEventListener('abort', onAbort, { once: true });
-    });
-    try {
-      const preview = await Promise.race([
-        resolveImageSource({ src: item.thumbnail }, resolveImage, previewSignal, false,
-          { ...options, maxBytes: THUMBNAIL_MAX_BYTES, signal: previewSignal }).catch(() => null),
-        aborted,
-      ]);
-      if (preview && !previewSignal.aborted) return { src: preview, thumbnail: true };
-    } finally { previewSignal.removeEventListener('abort', onAbort); }
-  }
-  return { src: await resolveImageSource(item, resolveImage, signal, retry, options), thumbnail: false };
-}
-
 // Registration is explicit/lazy: importing body/gallery modules has no app effects.
 class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
   set options(value) { this._options = value; this.render(); }
@@ -48,6 +26,8 @@ class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
     this._subscriptions = [];
     this._observer?.disconnect();
     this._controller?.abort();
+    this._previewURLs?.forEach(url => URL.revokeObjectURL(url));
+    this._previewURLs = new Set();
     if (typeof this._stopViewer === 'function') this._stopViewer();
   }
   render() {
@@ -97,7 +77,8 @@ class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
       const cell = this.ownerDocument.createElement('div');
       cell.className = 'image-gallery-cell image-pending';
       let loading = false;
-      let showingThumbnail = false;
+      let previewURL;
+      const previewKey = photoPreviewKey(item.cacheSource ?? item.src, this.ownerDocument.location?.origin);
       const showStatus = (label, busy = false) => {
         cell.classList.add('image-pending');
         status.hidden = false;
@@ -127,24 +108,42 @@ class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
         tile.classList.remove('image-unavailable');
         tile.classList.add('image-loaded');
         retry.hidden = true;
+        if (!previewURL) void rememberPhotoPreview(previewKey, image, this._controller.signal);
       });
       image.addEventListener('error', () => {
-        if (showingThumbnail) { showingThumbnail = false; void tile._load(true); }
-        else failed();
+        if (previewURL) {
+          URL.revokeObjectURL(previewURL);
+          this._previewURLs.delete(previewURL);
+          previewURL = undefined;
+          void forgetPhotoPreview(previewKey);
+          void tile._load(true);
+        } else failed();
       });
       tile._load = async (retryRequest = false) => {
         if (loading || this._controller.signal.aborted || !this.isConnected) return;
         loading = true;
+        if (previewURL) {
+          URL.revokeObjectURL(previewURL);
+          this._previewURLs.delete(previewURL);
+          previewURL = undefined;
+        }
         const controller = this._controller;
         retry.hidden = true;
         showStatus('Loading image…', true);
         try {
-          const result = await resolveGalleryTile(item, this._options.resolveImage,
-            controller.signal, retryRequest, this._options.mediaOptions);
+          const cached = retryRequest ? null : await readPhotoPreview(previewKey);
           if (controller.signal.aborted || !this.isConnected) return;
-          showingThumbnail = result.thumbnail;
-          if (result.src) image.src = result.src;
-          else { failed(); tile._watch?.(); }
+          if (cached) {
+            previewURL = URL.createObjectURL(cached);
+            this._previewURLs.add(previewURL);
+            image.src = previewURL;
+          } else {
+            const src = await resolveImageSource(item, this._options.resolveImage,
+              controller.signal, retryRequest, this._options.mediaOptions);
+            if (controller.signal.aborted || !this.isConnected) return;
+            if (src) image.src = src;
+            else { failed(); tile._watch?.(); }
+          }
         } catch { if (!controller.signal.aborted) failed(); }
         finally { loading = false; }
       };
@@ -189,6 +188,7 @@ class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
     if (!this._options) return;
     if (this._controller?.signal.aborted) {
       this._controller = new AbortController();
+      for (const image of this.querySelectorAll('.image-gallery-tile img[src^="blob:"]')) image.removeAttribute('src');
     }
     this._observer?.disconnect();
     const tiles = [...this.querySelectorAll('.image-gallery-tile')];
@@ -207,7 +207,7 @@ class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
       if (item.src !== hash) return;
       const image = this.querySelectorAll('.image-gallery-tile img')[index];
       const safe = safeImageURL(src, { resolved: true });
-      if (image && safe && !item.thumbnail) image.src = safe;
+      if (image && safe && !image.src.startsWith('blob:')) image.src = safe;
     });
   }
 }

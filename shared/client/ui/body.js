@@ -1,6 +1,5 @@
 import { marked } from '../../vendor/marked/marked.esm.js';
 import { createImageGallery } from './image-gallery.js';
-import { thumbnailReference } from './image-thumbnail.js';
 import { safeImageURL, safeLinkURL } from './image-source.js';
 
 const wrappers = { strong: 'strong', em: 'em', del: 'del', link: 'a' };
@@ -128,7 +127,7 @@ function renderBlocks(target, blocks, options, doc) {
         group = [];
       };
       for (const image of images) {
-        if (!options.acceptMarkdownImage || options.acceptMarkdownImage(image.src)) group.push({ ...image, thumbnail: thumbnailReference(image.src, options.thumbnails) });
+        if (!options.acceptMarkdownImage || options.acceptMarkdownImage(image.src)) group.push(image);
         else {
           appendGallery();
           target.append(doc.createTextNode(image.alt));

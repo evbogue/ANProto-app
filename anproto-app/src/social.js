@@ -1,4 +1,3 @@
-import { maxThumbnailAssociations, referencedAndFS, referencedThumbnails, resizeImageThumbnail } from './image-thumbnails.js'
 import { sendAcceptance } from './merge-acceptance.js'
 import { imageMime } from '../../shared/client/ui/image-source.js'
 import { createAndFSMediaClient, isAndFSPlayableMedia } from '../../shared/client/andfs.js'
@@ -381,22 +380,23 @@ export const previewMediaStore = {
   },
 }
 
+const referencedAndFS = body => new Set(Array.from(
+  (typeof body === 'string' ? body : '').matchAll(/\/#([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])/g), match => match[1]))
 const mediaKey = (author, id) => 'media-upload:' + author + ':' + id
 
 async function deliverMedia(record, store, apds) {
   const author = record.signature.slice(0, 44)
-  const { body, andfs, image, image_original: original, media_thumbnails } = await yaml.parse(record.content)
+  const { body, andfs, image, image_original: original } = await yaml.parse(record.content)
   const ids = referencedAndFS(body)
-  const previews = new Set(Object.values(referencedThumbnails(body, media_thumbnails)))
   if (andfs) ids.add(andfs)
   for (const reference of [image, original]) {
     if (typeof reference === 'string' && /^\/#[-_A-Za-z0-9]{43}$/.test(reference)) ids.add(reference.slice(2))
   }
   const jobs = []
-  for (const id of new Set([...previews, ...ids])) {
+  for (const id of ids) {
     const key = mediaKey(author, id)
     const media = await store.get(key)
-    if (media) jobs.push({ key, media, optional: !ids.has(id) })
+    if (media) jobs.push({ key, media })
   }
   if (!jobs.length) return
   const files = await openLocalFiles()
@@ -411,14 +411,7 @@ async function deliverMedia(record, store, apds) {
     await uploader(signal).upload(new File([bytes], media.media_name, { type: media.mime }))
     await store.delete(key)
   }
-  // Prioritize previews within a short shared deadline. Optional uploads
-  // never prevent the durable original and exact signed post from publishing.
-  const previewDeadline = AbortSignal.timeout(8000)
-  for (const job of jobs.filter(job => job.optional)) {
-    if (previewDeadline.aborted) break
-    await upload(job, previewDeadline).catch(() => {})
-  }
-  for (const job of jobs.filter(job => !job.optional)) {
+  for (const job of jobs) {
     await upload(job, AbortSignal.timeout(60000))
   }
 }
@@ -521,7 +514,6 @@ export async function acceptGitProposal(hosted, expectedKey, repository, fields)
 async function saveAttachments(attachments, store, author) {
   const files = await openLocalFiles()
   const images = []
-  const thumbnails = {}
   let playable
   for (const { file, alt } of attachments) {
     let media
@@ -536,17 +528,11 @@ async function saveAttachments(attachments, store, author) {
     }
     const label = alt.trim().replace(/[&\\[\]]/g, char => '&#' + char.charCodeAt(0) + ';')
     images.push(`![${label}](${media.media_url})`)
-    if (!Object.hasOwn(thumbnails, media.andfs) && Object.keys(thumbnails).length < maxThumbnailAssociations) {
-      try {
-        const preview = await resizeImageThumbnail(file)
-        if (preview) thumbnails[media.andfs] = (await stageMedia(preview, files, store, author)).andfs
-      } catch { /* The original is already safely staged. */ }
-    }
   }
-  return { images: images.join('\n'), playable, thumbnails }
+  return { images: images.join('\n'), playable }
 }
 
-export async function publishPost(hosted, expectedKey, body, metadata, { editAuthor, attachments = [], onStaged, profile, fallbackProfile, previousMediaThumbnails } = {}) {
+export async function publishPost(hosted, expectedKey, body, metadata, { editAuthor, attachments = [], onStaged, profile, fallbackProfile } = {}) {
   return navigator.locks.request(databaseName(hosted), async () => {
     const { apds, session, store } = await openWriter(hosted)
     const author = await apds.pubkey()
@@ -558,15 +544,11 @@ export async function publishPost(hosted, expectedKey, body, metadata, { editAut
       throw Error('Retry the pending publication before uploading media.')
     }
     if (profile) metadata = await withProfilePhoto({ ...metadata, ...profile.metadata }, profile.photo, store, author)
-    let newThumbnails
     if (attachments.length) {
-      const { images, playable, thumbnails } = await saveAttachments(attachments, store, author)
+      const { images, playable } = await saveAttachments(attachments, store, author)
       body = [body, images, playable?.media_url].filter(Boolean).join('\n\n')
       if (playable) metadata = { ...metadata, ...playable }
-      newThumbnails = thumbnails
     }
-    const thumbnails = referencedThumbnails(body, newThumbnails, metadata.edit ? previousMediaThumbnails : undefined)
-    if (Object.keys(thumbnails).length) metadata = { ...metadata, media_thumbnails: thumbnails }
     return session.publish(body, metadata, onStaged, fallbackProfile)
   })
 }

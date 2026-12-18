@@ -17,7 +17,7 @@ function fixture({ enumerate = true, outcomes = {}, cacheError = false } = {}) {
     identityDatabase, identityDatabase + '-private-v1']
   const extra = prefix + ':future-store-v2'
   const dbs = new Set([...known, extra, 'other-app'])
-  const caches = new Set([...dbs])
+  const caches = new Set([...dbs, 'wiredove-shadcn:photo-previews-v1'])
   const attempts = []
   let reloads = 0
   globalThis.indexedDB = {

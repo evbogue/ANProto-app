@@ -68,7 +68,7 @@ const shareAssetPaths = new Set([
   '/client/ui/share-palette.css', '/client/ui/reply-context.css', '/vendor/source-sans-3/source-sans-3-latin-wght-normal.woff2',
   '/client/ui/share-gallery.js', '/client/ui/image-gallery.js', '/client/ui/image-popover.js',
   '/client/ui/share-home.js', '/client/ui/share-actions.js', '/client/ui/share-pagination.js',
-  '/client/ui/image-source.js', '/client/ui/styles.js', '/client/ui/image-gallery.css',
+  '/client/ui/image-source.js', '/client/ui/image-thumbnail.js', '/client/ui/styles.js', '/client/ui/image-gallery.css',
   '/client/andfs.js', '/vendor/andfs/andfs.js', '/vendor/andfs/core.js', '/vendor/andfs/stores.js',
   '/vendor/material-symbols/outlined-v382.ttf',
 ])

@@ -1,13 +1,73 @@
-// Only portable, content-addressed references from signed post metadata
-// qualify. Legacy and third-party image URLs retain their existing behavior.
-const portable = /^\/#([A-Za-z0-9_-]{43})$/
-const hash = /^[A-Za-z0-9_-]{43}$/
-export const THUMBNAIL_MAX_BYTES = 128 * 1024
+// Derived, browser-local previews. These keys are for Cache Storage only;
+// neither the key nor the preview is requested from a relay or signed.
+export const photoPreviewCache = 'wiredove-shadcn:photo-previews-v1'
+const maxEntries = 192
+const maxBytes = 96 * 1024
+const edge = 640
+const hashPattern = /^[A-Za-z0-9_-]{43}$/
+const legacyPattern = /^[A-Za-z0-9+/]{43}=$/
+const mimeTypes = ['image/webp', 'image/png']
 
-export function thumbnailReference(source, thumbnails) {
-  const original = typeof source === 'string' && portable.exec(source)?.[1]
-  if (!original || !thumbnails || typeof thumbnails !== 'object' || Array.isArray(thumbnails)
-      || !Object.hasOwn(thumbnails, original)) return null
-  const preview = thumbnails[original]
-  return typeof preview === 'string' && preview !== original && hash.test(preview) ? '/#' + preview : null
+export function photoPreviewKey(source, origin) {
+  if (typeof source !== 'string' || !origin) return null
+  if (legacyPattern.test(source)) return new URL('/.photo-preview/legacy/' + encodeURIComponent(source), origin).href
+  try {
+    const url = new URL(source, origin)
+    if (url.origin !== origin || url.username || url.password || url.search) return null
+    const hash = url.pathname === '/' ? url.hash.slice(1) : /^\/media\/([^/]+)$/.exec(url.pathname)?.[1]
+    if (!hashPattern.test(hash || '') || (url.pathname !== '/' && url.hash)) return null
+    return new URL('/.photo-preview/andfs/' + hash, origin).href
+  } catch { return null }
+}
+
+export function photoPreviewSize(width, height) {
+  if (!width || !height || width * height > 48_000_000 || Math.max(width, height) <= edge) return null
+  const scale = edge / Math.max(width, height)
+  return [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))]
+}
+
+export async function readPhotoPreview(key, storage = globalThis.caches) {
+  if (!key || !storage) return null
+  try {
+    const response = await (await storage.open(photoPreviewCache)).match(key)
+    if (!response) return null
+    const length = Number(response.headers.get('content-length'))
+    if (length <= 0 || length > maxBytes || !mimeTypes.includes(response.headers.get('content-type'))) return null
+    const blob = await response.blob()
+    return blob.size === length ? blob : null
+  } catch { return null }
+}
+
+export async function forgetPhotoPreview(key, storage = globalThis.caches) {
+  if (!key || !storage) return
+  try { await (await storage.open(photoPreviewCache)).delete(key) } catch { /* Optional cache. */ }
+}
+
+let writes = Promise.resolve()
+const pending = new Set()
+export function rememberPhotoPreview(key, image, signal, storage = globalThis.caches) {
+  if (!key || !storage || pending.has(key) || pending.size >= 16) return
+  const source = image.currentSrc || image.src
+  const size = photoPreviewSize(image.naturalWidth, image.naturalHeight)
+  if (!size || !source) return
+  pending.add(key)
+  writes = writes.then(async () => {
+    if (signal?.aborted || (image.currentSrc || image.src) !== source) return
+    const cache = await storage.open(photoPreviewCache)
+    if (await cache.match(key)) return
+    if (signal?.aborted || (image.currentSrc || image.src) !== source) return
+    const canvas = image.ownerDocument.createElement('canvas')
+    ;[canvas.width, canvas.height] = size
+    const context = canvas.getContext('2d')
+    if (!context) return
+    context.drawImage(image, 0, 0, ...size)
+    let blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.65))
+    if (blob?.size > maxBytes && blob.type === 'image/webp')
+      blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.45))
+    if (signal?.aborted || !blob?.size || blob.size > maxBytes || !mimeTypes.includes(blob.type)) return
+    await cache.put(key, new Response(blob, { headers: { 'content-type': blob.type, 'content-length': String(blob.size) } }))
+    const entries = await cache.keys()
+    await Promise.all(entries.slice(0, Math.max(0, entries.length - maxEntries)).map(entry => cache.delete(entry)))
+  }).catch(() => {}).finally(() => pending.delete(key))
+  return writes
 }
