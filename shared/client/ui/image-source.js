@@ -47,7 +47,7 @@ export async function readImageFile(reference, options = {}) {
 }
 export async function verifiedImageSource(reference, options = {}) {
   if (!andfsImageMetadata(reference, options.baseURL)) return null;
-  const key = JSON.stringify([reference, options.baseURL || null]);
+  const key = JSON.stringify([reference, options.baseURL || null, options.maxBytes ?? null]);
   if (!cache.has(key)) {
     const result = readImageFile(reference, options).then(file => new Promise((resolve,reject) => {
       const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file);

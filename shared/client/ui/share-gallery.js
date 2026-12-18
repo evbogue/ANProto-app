@@ -12,17 +12,24 @@ export function enhanceShareGalleries(root) {
   for (const group of root.querySelectorAll('[data-share-gallery]')) {
     const nodes = [...group.querySelectorAll('img')]
     if (!nodes.length) continue
-    const sources = new Map(nodes.map((image, index) => ['share-image-' + index, image.src]))
+    const originals = nodes.map(image => image.closest('[data-share-original]'))
+    const sources = new Map()
+    nodes.forEach((image, index) => {
+      sources.set('share-image-' + index, originals[index]?.href || image.src)
+      if (originals[index]) sources.set('share-thumbnail-' + index, image.src)
+    })
     const images = nodes.map((image, index) => ({
       src: 'share-image-' + index,
+      thumbnail: originals[index] ? 'share-thumbnail-' + index : null,
       alt: image.alt,
       title: image.dataset.title || image.title || '',
       link: image.dataset.link || '',
     }))
     const gallery = createImageGallery({ images, layout: 'card', document,
       mediaOptions: { resolveLocalBlob: src => sources.get(src) } })
-    nodes[0].before(gallery)
-    nodes.forEach(image => image.remove())
+    const first = originals[0] || nodes[0]
+    first.before(gallery)
+    nodes.forEach((image, index) => (originals[index] || image).remove())
   }
 }
 

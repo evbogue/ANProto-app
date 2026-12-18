@@ -56,3 +56,26 @@ test('image request states map to honest status copy and retry visibility', () =
   assert.equal(imageRequestRetryVisible('queued'), false);
   assert.equal(imageRequestRetryVisible('requested'), false);
 });
+
+test('feed thumbnails use signed portable bindings and preserve the original for the viewer', async () => {
+  const { thumbnailReference } = await import('../client/ui/image-thumbnail.js');
+  const { resolveGalleryTile } = await import('../client/ui/image-gallery.js');
+  const original = 'A'.repeat(43), preview = 'B'.repeat(43);
+  assert.equal(thumbnailReference('/#' + original, { [original]: preview }), '/#' + preview);
+  assert.equal(thumbnailReference('/#' + original, { [original]: original }), null);
+  assert.equal(thumbnailReference('/#' + original, { [original]: 'https://example.com/thumb' }), null);
+  assert.equal(thumbnailReference('https://example.com/#' + original, { [original]: preview }), null);
+  assert.equal(thumbnailReference('/#' + original, Object.create({ [original]: preview })), null);
+
+  const requests = [];
+  const item = { src: 'original', thumbnail: 'preview' };
+  const options = { resolveLocalBlob(src) { requests.push(src); return 'https://example.com/' + src; } };
+  assert.deepEqual(await resolveGalleryTile(item, undefined, undefined, false, options),
+    { src: 'https://example.com/preview', thumbnail: true });
+  assert.deepEqual(requests, ['preview']);
+  assert.equal(await resolveImageSource(item, undefined, undefined, false, options), 'https://example.com/original');
+  assert.deepEqual(requests, ['preview', 'original']);
+  const missing = { resolveLocalBlob: src => src === 'preview' ? null : 'https://example.com/' + src };
+  assert.deepEqual(await resolveGalleryTile(item, undefined, undefined, false, missing),
+    { src: 'https://example.com/original', thumbnail: false });
+});
