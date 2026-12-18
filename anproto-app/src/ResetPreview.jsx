@@ -22,7 +22,7 @@ export function ResetPreview() {
           <p role="alert">{error}</p>
           <Button onClick={run}>Retry reset</Button>
         </>
-      ) : <p role="status">Clearing the preview’s browser storage…</p>}
+      ) : <p role="status">Clearing this browser’s local data…</p>}
     </main>
   )
 }

@@ -4,7 +4,13 @@ export function createBrowserStore(name = 'wiredove-embed') {
   const open = () => database ||= new Promise((resolve, reject) => {
     const request = indexedDB.open(name, 1);
     request.onupgradeneeded = () => request.result.createObjectStore('state');
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      // Allow another tab to delete this database. Keep this handle closed until
+      // the tab reloads so a running sync cannot immediately recreate the store.
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     request.onerror = () => { database = null; reject(request.error); };
   });
   async function run(mode, action) {

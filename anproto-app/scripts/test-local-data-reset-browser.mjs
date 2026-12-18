@@ -32,16 +32,17 @@ try {
   const origin = 'http://127.0.0.1:' + server.address().port
   await page.goto(origin)
   await page.evaluate(async () => {
-    for (const name of ['wiredovedbversion1', 'wiredove-shadcn-preview-archive', 'unrelated']) {
+    for (const name of ['wiredovedbversion1', 'wiredovedbversion1-private-v1', 'wiredove-shadcn-preview-archive', 'unrelated']) {
       await new Promise((resolve, reject) => {
         const request = indexedDB.open(name, 1)
-        request.onupgradeneeded = () => request.result.createObjectStore('identity').put('test keypair', 'keypair')
+        request.onupgradeneeded = () => request.result.createObjectStore('kv').put('test keypair', 'keypair')
         request.onerror = () => reject(request.error)
         request.onsuccess = () => {
           request.result.close()
           resolve()
         }
       })
+      await (await caches.open(name)).put('http://localhost:8000/keypair', new Response('test keypair'))
     }
     sessionStorage.setItem('wiredove-shadcn:reset-requested', 'yes')
   })
@@ -50,8 +51,11 @@ try {
   const normalStartup = page.waitForRequest('**/assets/App-*.js')
   await page.goto(origin + '/reset')
   await normalStartup
-  const remaining = await page.evaluate(async () => (await indexedDB.databases()).map(db => db.name))
-  assert.deepEqual(remaining, ['unrelated'])
+  const remaining = await page.evaluate(async () => ({
+    databases: (await indexedDB.databases()).map(db => db.name),
+    caches: await caches.keys(),
+  }))
+  assert.deepEqual(remaining, { databases: ['unrelated'], caches: ['unrelated'] })
   console.log('Verified that browser reset deletes the configured and default identity databases.')
 } finally {
   await browser?.close()
