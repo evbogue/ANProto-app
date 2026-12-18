@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
+import { claimFirstPostOffer } from './first-post-notifications.js'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Switch } from '@/components/ui/switch'
@@ -37,13 +39,59 @@ async function updatePeriodicSync(registration, enabled) {
   }
 }
 
+const workerUrl = () => new URL(import.meta.env.BASE_URL + 'post-notifications.js', location.origin)
+const supportsPostNotifications = () => window.isSecureContext && 'Notification' in window
+  && 'serviceWorker' in navigator && 'PushManager' in window
+
+async function setPostNotifications(next) {
+  if (next && Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted') {
+    throw Error('Permission was not granted.')
+  }
+  await navigator.serviceWorker.register(workerUrl().href)
+  const registration = await navigator.serviceWorker.ready
+  let sub = await registration.pushManager.getSubscription()
+  if (next && !sub) {
+    const response = await fetch('/vapid-public-key')
+    if (!response.ok) throw Error('Push service unavailable. Try again.')
+    const { key } = await response.json()
+    const bytes = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))
+    sub = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes })
+  }
+  if (sub) {
+    await registerSubscription(sub, next)
+    await updatePeriodicSync(registration, next)
+    if (!next) await sub.unsubscribe()
+  }
+}
+
+export async function offerFirstPostNotifications() {
+  if (!supportsPostNotifications() || Notification.permission === 'denied') return
+  try {
+    const registration = await navigator.serviceWorker.getRegistration(workerUrl().href)
+    if (await registration?.pushManager?.getSubscription()) return
+    if (Notification.permission === 'denied' || !claimFirstPostOffer(localStorage)) return
+  } catch { return }
+  toast('Get notified about new posts?', {
+    duration: 12000,
+    description: 'You can change this any time in Settings.',
+    action: {
+      label: 'Enable',
+      onClick: () => void setPostNotifications(true).then(
+        () => toast.success('Notifications enabled'),
+        error => toast.error(error.message),
+      ),
+    },
+    cancel: { label: 'Skip', onClick: () => {} },
+  })
+}
+
 export function PostNotifications() {
-  const supported = window.isSecureContext && 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window
+  const supported = supportsPostNotifications()
   const blocked = supported && Notification.permission === 'denied'
   const [enabled, setEnabled] = useState(false)
   const [busy, setBusy] = useState(true)
   const [message, setMessage] = useState('')
-  const worker = new URL(import.meta.env.BASE_URL + 'post-notifications.js', location.origin)
+  const worker = workerUrl()
   useEffect(() => {
     let active = true
     async function refresh() {
@@ -66,25 +114,7 @@ export function PostNotifications() {
     setBusy(true)
     setMessage('')
     try {
-      if (next && await Notification.requestPermission() !== 'granted') {
-        setMessage('Permission was not granted.')
-        return
-      }
-      await navigator.serviceWorker.register(worker.href)
-      const registration = await navigator.serviceWorker.ready
-      let sub = await registration.pushManager.getSubscription()
-      if (next && !sub) {
-        const response = await fetch('/vapid-public-key')
-        if (!response.ok) throw Error('Push service unavailable. Try again.')
-        const { key } = await response.json()
-        const bytes = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))
-        sub = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes })
-      }
-      if (sub) {
-        await registerSubscription(sub, next)
-        await updatePeriodicSync(registration, next)
-        if (!next) await sub.unsubscribe()
-      }
+      await setPostNotifications(next)
       setEnabled(next)
     } catch (error) { setMessage(error.message) }
     finally { setBusy(false) }
