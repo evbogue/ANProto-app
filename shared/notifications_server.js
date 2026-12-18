@@ -9,7 +9,8 @@ import { mergeAuthorProfile } from './client/author-profiles.js'
 const notificationLifetimeMs = 300000
 const maxPendingRelaySignatures = 128
 const maxAvatarBytes = 2 * 1024 * 1024
-const senderLookupTimeoutMs = 1500
+const senderLookupTimeoutMs = 2500
+const avatarPreparationTimeoutMs = 4000
 const maxAuthorFeedBytes = 1024 * 1024
 const avatarMime = /^image\/(png|jpeg|webp|gif)$/i
 
@@ -125,7 +126,7 @@ function pushAvatarPaths(image) {
   const value = image.trim()
   if (/^[A-Za-z0-9+/]{43}=$/.test(value)) {
     const hash = value.slice(0, 43).replaceAll('+', '-').replaceAll('/', '_')
-    return ['/media/' + hash, '/blobs/' + encodeURIComponent(value)]
+    return ['/blobs/' + encodeURIComponent(value), '/media/' + hash]
   }
   if (/^[A-Za-z0-9_-]{43}$/.test(value)) return ['/media/' + value]
   const meta = andfsImageMetadata(value, 'https://wiredove.net')
@@ -167,8 +168,8 @@ async function boundedBody(response, limit, signal) {
 }
 
 // Even injected storage readers may not observe the timeout immediately.
-async function withSenderDeadline(operation, fallback) {
-  const signal = AbortSignal.timeout(senderLookupTimeoutMs)
+async function withSenderDeadline(operation, fallback, timeout = senderLookupTimeoutMs) {
+  const signal = AbortSignal.timeout(timeout)
   let abort
   try {
     return await Promise.race([
@@ -553,54 +554,73 @@ export async function createNotificationsService({ webpush = defaultWebpush, ...
     return result
   }
 
-  async function recentAuthorProfile(author, timestamp) {
-    if (!settings.authorProfileOrigin) return null
-    return withSenderDeadline(async signal => {
-      const response = await settings.fetchImpl(new URL('/' + encodeURIComponent(author), settings.authorProfileOrigin), {
+  async function recentAuthorProfile(author, timestamp, repoId) {
+    const origins = [...new Set([settings.authorProfileOrigin, settings.authorProfileFallbackOrigin].filter(Boolean))]
+    const profiles = new Map()
+    let repoName
+    await Promise.all(origins.map(origin => withSenderDeadline(async signal => {
+      const base = new URL(origin)
+      if (!['http:', 'https:'].includes(base.protocol)) return
+      const response = await settings.fetchImpl(new URL('/' + encodeURIComponent(author), base), {
         redirect: 'error', cache: 'no-store', signal,
       })
       const bytes = await boundedBody(response, maxAuthorFeedBytes, signal)
-      if (!bytes) return null
+      if (!bytes) return
       const records = JSON.parse(new TextDecoder().decode(bytes))
-      if (!Array.isArray(records)) return null
-      const profiles = new Map()
-      // Author listings are only hints. Bind name/image to their own valid
-      // signatures by this exact sender, and ignore updates newer than the post.
-      const candidates = records.slice(-256).sort((a, b) => Number(b?.ts) - Number(a?.ts))
+      if (!Array.isArray(records)) return
+      // Do not rely on the relay's order or its unsigned timestamp for
+      // trust. Keep the scan bounded, then verify each selected envelope.
+      const candidates = records.sort((a, b) => (Number(b?.ts) || 0) - (Number(a?.ts) || 0)).slice(0, 256)
       for (const row of candidates) {
-        if (signal.aborted) return null
+        if (signal.aborted) return
         const { sig, text } = row ?? {}
         if (typeof sig !== 'string' || sig.length !== 208 || sig.slice(0, 44) !== author ||
             typeof text !== 'string' || text.length > 65536) continue
-        const opened = await apds.open(sig)
-        if (!/^\d{13}[A-Za-z0-9+/]{43}=$/.test(opened || '') || opened.slice(13) !== await apds.hash(text)) continue
-        const ts = Number(opened.slice(0, 13))
-        if (ts > timestamp) continue
-        mergeAuthorProfile(profiles, { author, timestamp: ts, id: await apds.hash(sig), parsed: await apds.parseYaml(text) })
+        try {
+          const opened = await apds.open(sig)
+          if (!/^\d{13}[A-Za-z0-9+/]{43}=$/.test(opened || '') || opened.slice(13) !== await apds.hash(text)) continue
+          const ts = Number(opened.slice(0, 13))
+          if (ts > timestamp || signal.aborted) continue
+          const id = await apds.hash(sig)
+          const parsed = await apds.parseYaml(text)
+          if (signal.aborted) return
+          mergeAuthorProfile(profiles, { author, timestamp: ts, id, parsed })
+          if (id === repoId && parsed?.type === 'git-repo') repoName = summarizeText(parsed.name, 60) || undefined
+        } catch {
+          // One invalid record must not discard the sender's verified profile.
+        }
       }
-      return profiles.get(author) || null
-    }, null)
+    }, null)))
+    return { profile: profiles.get(author), repoName }
   }
 
   async function preparedAvatarPaths(image) {
     const paths = pushAvatarPaths(image)
     if (!settings.readAvatar) return paths
-    return withSenderDeadline(async signal => {
-      for (const path of paths) {
-        if (signal.aborted) break
-        const response = await settings.readAvatar(path, signal)
-        if (!response) continue
-        const mime = response.headers.get('content-type')?.split(';')[0] || ''
-        if (!avatarMime.test(mime)) {
-          void response.body?.cancel().catch(() => {})
-          continue
-        }
-        // Read the full bounded response, not just metadata. AndFS can have
-        // the manifest but be missing a block when a post is first observed.
-        if (await boundedBody(response, maxAvatarBytes, signal)) return [path]
+    if (!paths.length) return []
+    return withSenderDeadline(async deadline => {
+      const finished = new AbortController()
+      const signal = AbortSignal.any([deadline, finished.signal])
+      try {
+        // Legacy and AndFS are alternate interpretations of a hash.
+        // A slow miss on one must not hide a valid image on the other.
+        const ready = await Promise.any(paths.map(async path => {
+          const response = await settings.readAvatar(path, signal)
+          const mime = response?.headers.get('content-type')?.split(';')[0] || ''
+          if (!avatarMime.test(mime)) {
+            void response?.body?.cancel().catch(() => {})
+            throw Error('Avatar is not an image')
+          }
+          if (!await boundedBody(response, maxAvatarBytes, signal)) throw Error('Incomplete avatar')
+          return path
+        }))
+        return [ready]
+      } catch {
+        return []
+      } finally {
+        finished.abort()
       }
-      return []
-    }, [])
+    }, [], avatarPreparationTimeoutMs)
   }
 
   async function confirmPost({ id, signature, content }) {
@@ -626,13 +646,18 @@ export async function createNotificationsService({ webpush = defaultWebpush, ...
       if (!(await loadSubscriptions()).some(sub => sub.preview)) return
       const author = signature.slice(0, 44)
       const signedName = summarizeText(post.name, 60)
-      const profile = !signedName || typeof post.image !== 'string' ? await recentAuthorProfile(author, timestamp) : null
+      // A verified repository label can describe a Git notification, but it
+      // isn't the signer's display name. Never use another author's profile.
+      const repoToken = /^Pushed \[`?[0-9a-f]{7,40}`?\]\(#workspace\/git\/([A-Za-z0-9_-]{43})\/commit\?rev=[0-9a-f]{40}\)/.exec(body)?.[1]
+      const repoId = repoToken && repoToken.replaceAll('-', '+').replaceAll('_', '/') + '='
+      const { profile, repoName } = !signedName || typeof post.image !== 'string'
+        ? await recentAuthorProfile(author, timestamp, repoId) : {}
       const authorName = signedName || summarizeText(profile?.name?.value, 60)
       const avatarPaths = await preparedAvatarPaths(typeof post.image === 'string' ? post.image : profile?.image?.value)
       const payload = JSON.stringify({
         hash: id, author, timestamp, expiresAt,
         ...(authorName ? { authorName } : {}),
-        title: authorName || author.slice(0, 10),
+        title: authorName || (repoName ? repoName + ' Git push' : author.slice(0, 10)),
         body: summarizeText(body, 120) || 'Shared media',
         avatarPaths,
       })
