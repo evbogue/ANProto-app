@@ -1,4 +1,4 @@
-import { createAndFS } from '../vendor/andfs/andfs.js';
+import { createAndFS, SIZE } from '../vendor/andfs/andfs.js';
 import { memoryStore } from '../vendor/andfs/stores.js';
 
 export const DEFAULT_MEDIA_MIME = new Set([
@@ -108,6 +108,27 @@ export function andfsSource(meta, baseURL = defaultMediaURL) {
   return url.href.replace(/\/$/, '');
 }
 
+async function readPhotoChunks(files, manifest, signal) {
+  const bytes = new Uint8Array(manifest.size);
+  const controller = new AbortController();
+  const scoped = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  const concurrency = 4;
+  try {
+    for (let start = 0; start < manifest.chunks.length; start += concurrency) {
+      await Promise.all(manifest.chunks.slice(start, start + concurrency).map(async (id, index) => {
+        const offset = (start + index) * SIZE;
+        const chunk = await files.getBlock(id, { signal: scoped });
+        if (chunk.length !== Math.min(SIZE, bytes.length - offset)) throw new Error('Chunk length mismatch');
+        bytes.set(chunk, offset);
+      }));
+    }
+    scoped.throwIfAborted();
+    return bytes;
+  } finally {
+    controller.abort();
+  }
+}
+
 export async function readAndFSMedia(meta, { store = memoryStore(), fetchImpl = fetch, fetchFile, signal, baseURL, maxBytes = 32 * 1024 * 1024 } = {}) {
   const source = andfsSource(meta, baseURL);
   const files = createAndFS({ store, sources: [{
@@ -137,6 +158,7 @@ export async function readAndFSMedia(meta, { store = memoryStore(), fetchImpl = 
     if (meta.media_size !== undefined && manifest.size !== meta.media_size) {
       throw new Error('AndFS size does not match signed metadata');
     }
+    if (meta.type === 'image') return await readPhotoChunks(files, manifest, signal);
     return await files.get(meta.andfs, { signal });
   } catch (error) {
     signal?.throwIfAborted();

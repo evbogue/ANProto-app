@@ -2,9 +2,33 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mediaMime } from '../client/ui/hash-media.js';
 import { andfsSource, andfsImageMetadata, attachmentDisplayBody, readAndFSMedia } from '../client/andfs.js';
-import { createAndFS } from '../vendor/andfs/andfs.js';
+import { createAndFS, SIZE } from '../vendor/andfs/andfs.js';
 import { memoryStore } from '../vendor/andfs/stores.js';
 const bytes = text => Uint8Array.from(text, char => char.charCodeAt(0));
+test('photos fetch verified chunks concurrently within a four-request limit', async () => {
+  const original = new Uint8Array(5 * SIZE + 17);
+  for (let index = 0; index < 6; index++) original.fill(index, index * SIZE, (index + 1) * SIZE);
+  const source = memoryStore();
+  const { manifestHash } = await createAndFS({ store: source }).add(original);
+  let active = 0;
+  let peak = 0;
+  const result = await readAndFSMedia({ andfs: manifestHash, type: 'image' }, {
+    baseURL: 'https://example.test',
+    async fetchImpl(url) {
+      const id = new URL(url).pathname.split('/').at(-1);
+      if (id === manifestHash) return new Response(await source.get(id));
+      peak = Math.max(peak, ++active);
+      try {
+        await new Promise(resolve => setImmediate(resolve));
+        return new Response(await source.get(id));
+      } finally {
+        active--;
+      }
+    },
+  });
+  assert.equal(peak, 4);
+  assert.deepEqual(result, original);
+});
 test('whole-image fallback verifies the manifest before saving locally', async () => {
   const image = bytes('image fixture');
   const id = (await createAndFS({ store: memoryStore() }).add(image)).manifestHash;
