@@ -604,7 +604,6 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
         ? await retryPost(hosted)
         : await publishPost(hosted, identity, body.trim(), metadata, {
           editAuthor: editing ? post.author : undefined,
-          previousMediaThumbnails: editing ? (messages.edits.get(post.id)?.[0]?.parsed?.media_thumbnails ?? post.parsed.media_thumbnails) : undefined,
           attachments,
           profile: review.profile,
           fallbackProfile: { name: ownName || name.trim(), image: ownPhoto },
@@ -714,8 +713,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
             <h2 ref={reviewHeading} tabIndex={-1} className="sr-only">
               {context ? `Preview · ${label}` : 'Preview'}
             </h2>
-            <PostBody body={body.trim()} attachment={editing ? context.post.parsed : undefined}
-              thumbnails={editing ? messages.edits.get(context.post.id)?.[0]?.parsed?.media_thumbnails : undefined} />
+            <PostBody body={body.trim()} attachment={editing ? context.post.parsed : undefined} />
             {attachments.length > 0 && <DraftAttachmentsPreview attachments={attachments} />}
             <div className="flex flex-wrap items-center gap-2">
               <ComposerAction label="Back to editing" icon={ArrowLeft} disabled={Boolean(busy)} onClick={() => {

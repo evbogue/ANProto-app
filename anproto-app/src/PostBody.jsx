@@ -77,7 +77,7 @@ async function renderLocalBlob(target, url, signal) {
   }
 }
 
-export function PostBody({ body, attachment, thumbnails = attachment?.media_thumbnails }) {
+export function PostBody({ body, attachment }) {
   const container = useRef(null)
   const slideshow = useImageSlideshow()
   useLayoutEffect(() => {
@@ -102,7 +102,6 @@ export function PostBody({ body, attachment, thumbnails = attachment?.media_thum
     appendFormattedText(fragment, playable ? attachmentDisplayBody({ ...playable, body }) : body, {
       resolveLink: resolvePostLink,
       layout: 'card',
-      thumbnails,
       acceptMarkdownImage: src => Boolean(andfsImageMetadata(src) || localBlobURL(src) || isMessageHash(src)),
       resolveImage: resolvePeerImage,
       onOpen: slideshow.open,
@@ -127,7 +126,7 @@ export function PostBody({ body, attachment, thumbnails = attachment?.media_thum
       }
     }
     return () => disposeMedia(target)
-  }, [body, attachment, thumbnails, slideshow.open])
+  }, [body, attachment, slideshow.open])
 
   return <>
     <div ref={container} className="preview-post-body overflow-x-auto [overflow-wrap:anywhere]" />

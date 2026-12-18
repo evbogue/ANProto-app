@@ -110,7 +110,7 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert.match(response.headers.get('content-security-policy'), /script-src 'self'/)
   assert(!html.includes('/client/ui/share-home.js'))
   assert(html.includes('<script type="module" src="/client/ui/share-gallery.js"></script>'))
-  assert(html.includes('<div data-share-gallery><img src="/media/' + image))
+  assert(html.includes('<div data-share-gallery><template data-gallery-image><img src="/media/' + image))
   assert(html.includes('<meta property="og:url" content="' + origin + '/' + pathID + '">'))
   assert(html.includes('<meta property="og:image" content="' + origin + '/media/' + image + '">'))
   assert(html.includes('<img src="/media/' + image + '" alt="Verified [photo] &amp; caption" loading="lazy" decoding="async">'))
@@ -275,7 +275,7 @@ test('signed-out author homepage includes recent replies, but only by the site a
   assert.doesNotMatch(thread, /class="reply-context"/)
 })
 
-test('signed-out feed displays a small signed thumbnail without fetching the original as an image', async t => {
+test('signed-out feed uses the original and ignores old signed preview links', async t => {
   const dataDir = await fs.mkdtemp(join(tmpdir(), 'wiredove-thumb-share-'))
   t.after(() => fs.rm(dataDir, { recursive: true, force: true }))
   const archive = await createApplicationBackend({ dataDir: join(dataDir, 'archive') })
@@ -286,24 +286,18 @@ test('signed-out feed displays a small signed thumbnail without fetching the ori
   })
   const saved = await archive.handleRequest(new Request(origin + '/api/application', { method: 'POST', body: JSON.stringify(post) }))
   assert.equal(saved.status, 200)
-  for (const [thumbSize, thumbType] of [[16384, 'image/webp'], [300000, 'image/webp'], [16384, 'text/html'], [0, 'image/webp']]) {
-    const share = await createPublicShare({ origin, dataDir, readRecords: archive.readRecords, readMedia: request => {
-      assert.equal(request.method, 'HEAD')
-      if (request.url.endsWith(thumb) && thumbSize) return new Response(null, {
-        headers: { 'Content-Type': thumbType, 'Content-Length': String(thumbSize) },
-      })
-      if (request.url.endsWith(photo)) return new Response(null, { headers: { 'Content-Type': 'image/jpeg' } })
-      return new Response(null, { status: 404 })
-    } })
-    const response = await share(new Request(origin + '/' + webID(post.id)))
-    assert.equal(response.status, 200)
-    const html = await response.text()
-    if (thumbSize === 16384 && thumbType === 'image/webp') {
-      assert(html.includes('<a href="/media/' + photo + '" data-share-original><img src="/media/' + thumb))
-      assert(!html.includes('<img src="/media/' + photo))
-    } else {
-      assert(html.includes('<img src="/media/' + photo))
-      assert(!html.includes('<img src="/media/' + thumb))
-    }
-  }
+  const share = await createPublicShare({ origin, dataDir, readRecords: archive.readRecords, readMedia: request => {
+    assert.equal(request.method, 'HEAD')
+    assert(!request.url.endsWith(thumb))
+    if (request.url.endsWith(photo)) return new Response(null, { headers: { 'Content-Type': 'image/jpeg' } })
+    return new Response(null, { status: 404 })
+  } })
+  const response = await share(new Request(origin + '/' + webID(post.id)))
+  assert.equal(response.status, 200)
+  assert.match(response.headers.get('content-security-policy'), /img-src 'self' blob:/)
+  const html = await response.text()
+  assert(html.includes('<img src="/media/' + photo))
+  assert(html.includes('<noscript><img src="/media/' + photo))
+  assert(!html.includes('/media/' + thumb))
+  assert(!html.includes('data-share-original'))
 })

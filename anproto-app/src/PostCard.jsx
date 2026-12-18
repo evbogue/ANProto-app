@@ -66,8 +66,8 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
         {concealed
           ? (blocked ? 'Author blocked.' : muted ? 'Author muted.' : 'Message hidden.')
           : gitLinks ? <GitCardBody key={post.id + ':' + (gitLinks.commit || '')} post={post} links={gitLinks} repoName={repoName} />
-            : collapseBody ? <FeedPostBody body={latest.parsed.body} attachment={post.parsed} thumbnails={latest.parsed.media_thumbnails ?? post.parsed.media_thumbnails} />
-              : <PostBody body={latest.parsed.body} attachment={post.parsed} thumbnails={latest.parsed.media_thumbnails ?? post.parsed.media_thumbnails} />}
+            : collapseBody ? <FeedPostBody body={latest.parsed.body} attachment={post.parsed} />
+              : <PostBody body={latest.parsed.body} attachment={post.parsed} />}
       </CardContent>
       <CardFooter className="flex flex-wrap gap-0.5 bg-transparent px-2 py-0.5">
         {!concealed && (
@@ -121,7 +121,7 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
               {[...versions, post].map(version => (
                 <li key={version.id} className="border-b pb-3">
                   <p className="text-sm text-muted-foreground"><time dateTime={new Date(version.timestamp).toISOString()} title={dateFormat.format(version.timestamp)}>{human(version.timestamp)}</time>{version === post && ' · Original'}</p>
-                  <PostBody body={version.parsed.body} thumbnails={version.parsed.media_thumbnails} />
+                  <PostBody body={version.parsed.body} />
                 </li>
               ))}
             </ol>
@@ -135,20 +135,20 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
   )
 }
 
-function FeedPostBody({ body, attachment, thumbnails }) {
+function FeedPostBody({ body, attachment }) {
   const id = useId()
   const [expanded, setExpanded] = useState(false)
   const excerpt = useMemo(() => feedPostExcerpt(body), [body])
   const media = useMemo(() => feedPostMedia(body), [body])
-  if (!excerpt) return <PostBody body={body} attachment={attachment} thumbnails={thumbnails} />
+  if (!excerpt) return <PostBody body={body} attachment={attachment} />
   const hasAttachmentMedia = Boolean(attachment?.blob || attachment?.andfs)
   return (
     <>
       <div id={id}>
-        {expanded ? <PostBody body={body} attachment={attachment} thumbnails={thumbnails} />
+        {expanded ? <PostBody body={body} attachment={attachment} />
           : <>
               <p className="[overflow-wrap:anywhere]">{excerpt}</p>
-              {(media || hasAttachmentMedia) && <PostBody body={media} attachment={attachment} thumbnails={thumbnails} />}
+              {(media || hasAttachmentMedia) && <PostBody body={media} attachment={attachment} />}
             </>}
       </div>
       <Button type="button" variant="link" className="mt-1 px-0"

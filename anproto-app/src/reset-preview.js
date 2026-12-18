@@ -1,3 +1,4 @@
+import { photoPreviewCache } from '../../shared/client/ui/image-thumbnail.js'
 import { configuredIdentityDatabase } from './identity-database.js'
 
 const resetKey = 'wiredove-shadcn:reset-requested'
@@ -72,7 +73,7 @@ async function clearPreview(timeout) {
   await bounded(() => Promise.all([...names].map(deleteDatabase)), timeout, blockedMessage)
   if ('caches' in globalThis) {
     await bounded(async () => {
-      const names = new Set([...knownStores, ...(await caches.keys()).filter(ownsStore)])
+      const names = new Set([...knownStores, photoPreviewCache, ...(await caches.keys()).filter(ownsStore)])
       await Promise.all([...names].map(name => caches.delete(name)))
     }, timeout, 'Browser caches could not be cleared. Please retry.')
   }
