@@ -11,6 +11,7 @@ import { yaml } from '../../shared/vendor/apds/yaml.js'
 import { gitCardType, withGitActivity } from './git-records'
 import { createArchiveSync } from './sync/archive-sync.js'
 import { mergeAuthorProfile } from '../../shared/client/author-profiles.js'
+import { configuredIdentityDatabase } from './identity-database.js'
 
 const databaseName = hosted => 'wiredove-shadcn-preview-' + (hosted ? 'hosted' : 'archive')
 export const protocol = createProtocol({ an, yaml })
@@ -273,8 +274,7 @@ let storage
 export function openIdentity(hosted) {
   storage ||= (async () => {
     const { apds } = await import(/* @vite-ignore */ apdsURL)
-    const existingDatabase = document.querySelector('meta[name="apds-browser-database"]')?.content
-    await apds.start(existingDatabase || databaseName(hosted))
+    await apds.start(configuredIdentityDatabase() || databaseName(hosted))
     return apds
   })().catch(error => { storage = null; throw error })
   return storage

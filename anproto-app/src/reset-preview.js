@@ -1,3 +1,5 @@
+import { configuredIdentityDatabase } from './identity-database.js'
+
 const resetKey = 'wiredove-shadcn:reset-requested'
 const modes = ['archive', 'hosted']
 const databases = [
@@ -30,7 +32,10 @@ function deleteDatabase(name) {
 }
 
 export async function resetPreview() {
-  const results = await Promise.allSettled(databases.map(deleteDatabase))
+  const databasesToDelete = new Set(databases)
+  const identityDatabase = configuredIdentityDatabase()
+  if (identityDatabase) databasesToDelete.add(identityDatabase)
+  const results = await Promise.allSettled(Array.from(databasesToDelete, deleteDatabase))
   const failed = results.find(result => result.status === 'rejected')
   if (failed) throw failed.reason
   if ('caches' in globalThis) {
