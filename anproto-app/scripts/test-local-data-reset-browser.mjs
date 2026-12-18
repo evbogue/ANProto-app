@@ -47,8 +47,9 @@ try {
   })
   // Pause normal startup after the reset so a database reopen cannot mask deletion.
   await page.route('**/assets/App-*.js', route => route.abort())
+  const normalStartup = page.waitForRequest('**/assets/App-*.js')
   await page.goto(origin + '/reset')
-  await page.waitForFunction(() => !sessionStorage.getItem('wiredove-shadcn:reset-requested'))
+  await normalStartup
   const remaining = await page.evaluate(async () => (await indexedDB.databases()).map(db => db.name))
   assert.deepEqual(remaining, ['unrelated'])
   console.log('Verified that browser reset deletes the configured and default identity databases.')
