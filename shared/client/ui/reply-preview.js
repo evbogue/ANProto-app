@@ -1,5 +1,5 @@
 import { attachmentDisplayBody } from '../andfs.js'
-import { parseMessageBody } from './body.js'
+import { parseMessageBody, plainTextEntities as plainText } from './body.js'
 
 // Revisions here come from the verified message index, which checks original
 // author and edit target. A signed reference by itself isn't proof of either.
@@ -12,11 +12,6 @@ export function parentChangedSinceReply(seenId, parent, edits = []) {
 const excerpts = new WeakMap()
 const sourceLimit = 1600
 const excerptLimit = 100
-const plainText = value => String(value ?? '').replace(/&(?:amp|quot|lt|gt|#(?:39|38|91|92|93));/g, entity => ({
-  '&amp;': '&', '&quot;': '"', '&lt;': '<', '&gt;': '>', '&#39;': "'", '&#38;': '&',
-  '&#91;': '[', '&#92;': '\\', '&#93;': ']',
-})[entity])
-
 // Use the same Markdown structure as the post, but do not create links, load
 // images, or render HTML inside the small context link.
 export function replyExcerpt(original, latest = original) {

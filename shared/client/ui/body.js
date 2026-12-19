@@ -66,6 +66,15 @@ function blocksFromTokens(tokens) {
 // The ordered model is DOM-free, testable, and never changes the signed body.
 export const parseMessageBody = text => blocksFromTokens(marked.lexer(String(text || ''), { gfm: true }));
 
+// Marked escapes text tokens (e.g. ' -> &#39;). The DOM renderer decodes
+// those entities; plain-text excerpts must decode them too, or the feed
+// shows &#39; while the detail view shows an apostrophe.
+export const plainTextEntities = value => String(value ?? '').replace(
+  /&(?:amp|quot|lt|gt|#(?:39|38|91|92|93));/g, entity => ({
+    '&amp;': '&', '&quot;': '"', '&lt;': '<', '&gt;': '>', '&#39;': "'", '&#38;': '&',
+    '&#91;': '[', '&#92;': '\\', '&#93;': ']',
+  })[entity]);
+
 function decodeEntities(doc, text) {
   const area = doc.createElement('textarea');
   area.innerHTML = text; // Detached RCDATA element decodes entities without interpreting markup.

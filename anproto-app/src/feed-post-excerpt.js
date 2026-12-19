@@ -1,4 +1,4 @@
-import { parseMessageBody } from '../../shared/client/ui/body.js'
+import { parseMessageBody, plainTextEntities } from '../../shared/client/ui/body.js'
 
 export const feedPostLimit = 280
 const graphemes = typeof Intl.Segmenter === 'function'
@@ -10,8 +10,8 @@ export function feedPostExcerpt(body) {
   if (!body || body.length <= feedPostLimit) return null
   const parts = []
   function collect(block) {
-    if (block.units) parts.push(block.units.map(unit => unit.br ? ' ' : unit.literal ? '' : unit.text).join(''))
-    if (block.code) parts.push(block.code)
+    if (block.units) parts.push(block.units.map(unit => unit.br ? ' ' : unit.literal ? '' : plainTextEntities(unit.text)).join(''))
+    if (block.code) parts.push(plainTextEntities(block.code))
     for (const child of block.children ?? []) collect(child)
   }
   for (const block of parseMessageBody(body)) collect(block)
@@ -35,6 +35,6 @@ export function feedPostMedia(body) {
   }
   for (const block of parseMessageBody(body)) collect(block)
   return images.filter(image => image.src)
-    .map(image => `![${String(image.alt || '').replace(/[\[\]]/g, '')}](<${String(image.src).replace(/>/g, '%3E')}>)`)
+    .map(image => `![${plainTextEntities(image.alt).replace(/[\[\]]/g, '')}](<${plainTextEntities(image.src).replace(/>/g, '%3E')}>)`)
     .join('\n\n')
 }
