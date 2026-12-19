@@ -7,7 +7,7 @@ import { createApdsRecordStore } from './apds-record-store.js'
 import { createPublicShare } from './public-share.js'
 import { createStaticHandler } from './static.js'
 
-const workspaceGitRead = /^\/api\/git\/[A-Za-z0-9_-]+\/(overview|tree|blob|refs|commits|commit|diff|compare)$/
+const workspaceGitRead = /^\/api\/git\/[A-Za-z0-9_-]+\/(overview|tree|blob|refs|commits|commit|diff|compare|bundle)$/
 const workspaceGitRaw = /^\/git\/[A-Za-z0-9_-]+\/raw\/.+/
 
 function workspaceGitPage(url) {
@@ -101,6 +101,8 @@ export function createWorkspaceGitGateway(value) {
       }
     }
     const raw = workspaceGitRaw.test(url.pathname) || /^\/git\/[A-Za-z0-9_-]+\/commit\/[0-9a-f]{40}\/raw\/.+/.test(url.pathname)
+    const bundle = /^\/api\/git\/[A-Za-z0-9_-]+\/bundle$/.test(url.pathname)
+    const binary = raw || bundle
     const socialWrite = url.pathname === '/posts' || url.pathname === '/profiles'
     const socialRecord = url.pathname === '/raw' && url.searchParams.has('post')
     const socialImage = url.pathname === '/wiredove/image'
@@ -114,14 +116,19 @@ export function createWorkspaceGitGateway(value) {
     })
     try {
       const response = await fetch(new URL(url.pathname + url.search, upstream.origin), {
-        redirect: 'error', signal: AbortSignal.any([request.signal, AbortSignal.timeout(15000)]),
-        headers: { accept: raw || socialBlock || socialImage ? '*/*' : 'application/json', ...(socialWrite ? { 'content-type': 'application/json' } : {}) },
+        redirect: 'error', signal: AbortSignal.any([request.signal, AbortSignal.timeout(bundle ? 120000 : 15000)]),
+        headers: { accept: binary || socialBlock || socialImage ? '*/*' : 'application/json', ...(socialWrite ? { 'content-type': 'application/json' } : {}) },
         ...(socialWrite ? { method: 'POST', body: request.body, duplex: 'half' } : {}),
       })
       const type = response.headers.get('content-type')
-      if (raw || socialBlock || socialImage) {
+      if (binary || socialBlock || socialImage) {
         headers.set('content-security-policy', 'sandbox')
         headers.set('content-type', response.ok && type ? type : 'application/octet-stream')
+        if (bundle && response.ok) {
+          for (const key of ['content-disposition', 'content-length']) {
+            if (response.headers.has(key)) headers.set(key, response.headers.get(key))
+          }
+        }
       } else {
         headers.set('content-type', 'application/json')
         if (response.ok && !type?.startsWith('application/json')) {

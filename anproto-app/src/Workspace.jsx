@@ -260,6 +260,35 @@ async function verifiedBundleBlock(id, unavailable, invalid) {
   }
 }
 
+async function incrementalExport(repository, updateId, update) {
+  const revision = 'update:' + updateId.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  const query = new URLSearchParams({ rev: revision })
+  const response = await fetch('/api/git/' + encodeURIComponent(repository.id) + '/bundle?' + query, {
+    headers: { Accept: 'application/octet-stream' },
+  })
+  if (!response.ok || response.headers.get('content-type') !== 'application/octet-stream') {
+    await response.body?.cancel()
+    throw Error('Standalone Git bundle unavailable.')
+  }
+  const blob = await response.blob()
+  const header = await blob.slice(0, 64 * 1024).text()
+  const end = header.indexOf('\n\n')
+  const lines = header.slice(0, end).split('\n')
+  if (end < 0 || lines.length !== 3 || lines[0] !== '# v2 git bundle' ||
+      !lines.includes(update.commit + ' HEAD') || !lines.includes(update.commit + ' ' + update.ref)) {
+    throw Error('Export did not match the signed Git revision.')
+  }
+  return blob
+}
+
+function saveBundle(blob, name) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = (name || 'repository') + '.bundle'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+}
+
 function DownloadBundle({ repository, updateId }) {
   const [progress, setProgress] = useState(null)
   const [error, setError] = useState('')
@@ -268,8 +297,15 @@ function DownloadBundle({ repository, updateId }) {
     try {
       const update = (await findGitRecord(updateId))?.parsed
       if (update?.type !== 'git-update' || update.repo?.id !== repository.recordId ||
-          update.ref !== repository.ref || update.bundle?.format !== 'andfs-v1' || !validHash(update.bundle.id)) {
+          update.ref !== repository.ref || !/^[a-f0-9]{40}$/.test(update.commit) ||
+          !['andfs-v1', 'andfs-git-increment-v1'].includes(update.bundle?.format) || !validHash(update.bundle.id)) {
         throw Error('Could not verify the selected repository update.')
+      }
+      if (update.bundle.format === 'andfs-git-increment-v1') {
+        setProgress({ assembling: true })
+        saveBundle(await incrementalExport(repository, updateId, update), repository.name)
+        toast.success('Bundle downloaded.')
+        return
       }
       const manifestBytes = await verifiedBundleBlock(update.bundle.id, 'Bundle manifest unavailable.', 'Bundle manifest failed verification.')
       const manifest = parseManifest(manifestBytes)
@@ -298,11 +334,7 @@ function DownloadBundle({ repository, updateId }) {
       }
       const blob = new Blob(parts, { type: 'application/octet-stream' })
       if (blob.size !== manifest.size) throw Error('Bundle size does not match its manifest.')
-      const link = document.createElement('a')
-      link.href = URL.createObjectURL(blob)
-      link.download = (repository.name || 'repository') + '.bundle'
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+      saveBundle(blob, repository.name)
       toast.success('Bundle downloaded and verified.')
     } catch (err) {
       setError(err.message || 'Bundle download failed.')
@@ -312,7 +344,7 @@ function DownloadBundle({ repository, updateId }) {
   }
   return <span className="inline-flex items-center gap-2">
     <Button variant="outline" size="sm" onClick={download} disabled={Boolean(progress)}>
-      {progress ? `Downloading ${progress.done}/${progress.total}…` : 'Download bundle'}
+      {progress?.assembling ? 'Preparing bundle…' : progress ? `Downloading ${progress.done}/${progress.total}…` : 'Download bundle'}
     </Button>
     {progress && <progress aria-label="Bundle download progress" value={progress.done} max={progress.total} />}
     {error && <span role="alert" className="text-sm text-destructive">{error}</span>}
