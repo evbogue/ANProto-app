@@ -161,10 +161,8 @@ relay on port 9001. The application services leave the alternate relay
 unset because the two hostnames share a store.
 
 The existing pub.wiredove.net relay on port 9000 remains active.
-Port 9002 retains the former Anproto store for rollback and the
-independent Anproto Git replica. The replication timer continues to keep
-signed records current. Use `journalctl -u apds-replication.service` to
-review recent pulls. Check APDS routing by comparing the record inventory
+Port 9002 is retired. The old replication timer targets that port and
+cannot be used as evidence of Git delivery. Check APDS routing by comparing the record inventory
 cursors at both public APDS hostnames with the loopback listener on port
 9001.
 
@@ -244,48 +242,34 @@ journal and a fresh relay-only post.
 
 ### Production Git replication
 
-The canonical Wiredove repository is
-`KVK0yrjwSZEeGtWjBKXw-nqnbv0jP95DzDr2u24l9Uo`. Anproto and Wiredove expose
-`/git/KVK0yrjwSZEeGtWjBKXw-nqnbv0jP95DzDr2u24l9Uo.git` for read-only
-clone and fetch. Evbogue.com also exposes the repository through its
-configured upstream. `ANPROTO_GIT_REPO` selects it in each app. Set
-`ANPROTO_GIT_UPSTREAM` to the configured local replica.
+Keep one dedicated read-only Git service, `anproto-git-apds.service` on
+loopback 18797, for the APDS bootstrap repository
+`ED1ltVKDC7TuRI-AW32V24gOIWuQ8_gVEa_KHHe3Jsg`. It is the source gateway
+for the public apps. Keep workspace writes on the separate writer.
 
-| Site | Git replica unit | Git origin | APDS origin |
-| --- | --- | --- | --- |
-| Wiredove | `anproto-git-wiredove.service` | `http://127.0.0.1:18795` | `http://127.0.0.1:9001` |
-| Anproto | `anproto-git-anproto.service` | `http://127.0.0.1:18796` | `http://127.0.0.1:9002` |
+The shared Node relay on loopback 9001 replicates signed Git updates and
+AndFS blocks through its queue. With `APDS_SERVE_GIT_CLONES=1` it prepares
+verified bare repositories in a single serialized loop. The app forwards
+clone, fetch, structured page reads and raw downloads for enrolled projects
+to this relay. The historical ANBot repository still uses the workspace
+writer because the relay rejects its non-fast-forward history. Preserve
+that check. Both sites use the same ANapp repository ID
+`KVK0yrjwSZEeGtWjBKXw-nqnbv0jP95DzDr2u24l9Uo`.
 
-Wiredove's replica pulls from Trystero room
-`wiredove-KVK0yrjwSZEeGtWjBKXw-nqnbv0jP95DzDr2u24l9Uo`. Its APDS gossips
-signed records with Anproto's APDS, which requests missing AndFS blocks on
-the same connection. Anproto's replica verifies and selects from its own
-APDS WebSocket endpoint. The replicas keep serving their last verified Git
-revision during outages. Use `git ls-remote` on both public URLs and
-`journalctl -u anproto-git-wiredove -u anproto-git-anproto` to check
-convergence.
+To enroll a repository, merge its full ID into `APDS_GIT_REPOS` and map it
+to `http://127.0.0.1:9001` in the app's `ANPROTO_GIT_REPOSITORIES`.
+Preserve existing entries. Do not provision a separate reader or poller.
+After relay startup allow for local indexing and verification. Check
+`/api/git/<id>/overview` on loopback, compare the exact signed update and
+commit to the publication, then check `git ls-remote` and a pinned file
+through the app. An empty default branch on a legacy seed can indicate a
+branch selection problem. Check its signed update ref before assuming a
+block is missing.
 
-The ANBot units keep only their serving selection, identity, and caches.
-APDS holds the durable signed records and AndFS blocks. Keep the writer's
-signing key private. The production Git endpoints accept read operations.
-
-### Staging multiple Git repositories
-
-Keep the primary repository configured with `ANPROTO_GIT_REPO` and
-`ANPROTO_GIT_UPSTREAM`. Set `ANPROTO_GIT_REPOSITORIES` to a JSON object
-mapping additional full URL-safe repository IDs to their read origins. Use
-one ANBot selection directory and listener per repository. All listeners
-can use the same local `ANBOT_APDS_ORIGIN`. The app routes clone, fetch,
-and repository-scoped browser reads by full ID. The primary still serves
-the existing gossip poll. Give the app operator control of the mapping.
-
-To check local recovery, sync both selections to the shared replica APDS,
-stop the origin services, and restart the replica readers with empty Git
-caches and the same selection directories. Clone each repo through the app
-and verify its expected tip and files. The workspace `publish/test-local.sh`
-exercises this flow with disposable stores. This configuration uses explicit
-routes. Repository discovery and on-demand recovery are tracked in the
-[multi-repository Git work order](MULTI_REPOSITORY_GIT_WORK_ORDER.md).
+Check relay and bootstrap logs with
+`journalctl -u apds-wiredove -u anproto-git-apds`. Preserve signed data
+during recovery. Restore previous routing only with corresponding healthy
+upstreams. Verify the bootstrap clone independently from other Git pages.
 
 ## Local Anproto Git publishing
 
@@ -339,6 +323,6 @@ missing after checking the peer, recover the exact signed envelope from local
 APDS and verify public readback after replay. Verify the public Git branch tip
 independently with `git ls-remote`. A delivered post can still link to a commit
 that the Git replica has not fetched. See
-[production Git replication](#production-git-replication) for the Git readers
-and their Trystero path. The Git cache can be rebuilt from APDS and the selected
+[production Git replication](#production-git-replication) for the shared queue
+and bootstrap reader. The Git cache can be rebuilt from APDS and the selected
 revision. The source checkout is only needed for new local Git pushes.

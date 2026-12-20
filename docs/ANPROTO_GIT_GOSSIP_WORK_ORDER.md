@@ -4,17 +4,17 @@ Ready for implementation · No implementation or deployment in this order
 
 A publisher can push offline, reconnect, and eventually disconnect again. A fresh reader must then be able to open the exact signed commit from the server without a domain-hosted Git bundle or block origin. While data is missing, opening the page actively requests it and shows verified progress until the page renders.
 
-## Priority · Consolidate Git synchronization
+## Shared Git replication rollout · 20 December 2026
 
 Keep one dedicated Git service for the APDS bootstrap repository. All other Git synchronization belongs to Anproto’s shared replication queue. Preserve offline publishing and links to pinned commits. Do not add a polling process per repository or per domain.
 
 On 20 December 2026 the single-vCPU host ran nine dedicated Git reader units, including two for ANapp. Five polled every 10 seconds and four every 60 seconds. Their combined resident sizes were about 514 MiB before accounting for shared pages. The relay already had local clone serving enabled, but only ANapp and APDS overlapped between the six configured queue IDs and the nine repositories routed by anproto.com. This is a plausible contributor to load. ANapp itself was already on the queue when the 503s occurred.
 
-1. Inventory all routes and signed repository IDs across both sites. Preserve the four additional queue IDs while reconciling coverage. Include AndFS, ANProto, Wave, evbogue.com, ssbc, Bogbook and ANBot. Check the separate ANBot and recovery services for dependencies, including non-Git duties. Verify the APDS bootstrap clone from an empty client throughout.
-2. Use the relay’s existing durable Git jobs and serialized preparation in apds/lib/local-git-clones.mjs. Share a verified local revision across domains. Keep block transfer, validation and preparation off the page request path. Reuse completed work across reads and restarts. Bound CPU, disk and memory use across repositories.
-3. The relay clone handler covers smart HTTP only. Provide the app’s structured Git reads, raw files and exports from the shared verified store before switching ANapp/serve-app-node.js routing. Preserve repository authorization, pinned history, conflicts, pending progress and unrelated workspace features. Avoid any dependency on a legacy reader for ordinary page loads.
-4. In staging, disable all dedicated readers except APDS. Push offline, reconnect and verify each repository advances through the queue alone. Check both sites, fresh clones, exact file bytes, old permalinks, concurrent cold reads and bootstrap recovery. Compare CPU, memory pressure, queue delay, 503 rate and page latency against the original configuration.
-5. For a separately authorized rollout, switch routes in batches, verify parity, then retire redundant units and their restart triggers. Keep a rollback mapping and existing data. Confirm after restart that only the APDS bootstrap has a dedicated Git service and no extra per-repository pollers return.
+The eight redundant units have been retired. The APDS bootstrap reader remains. The shared relay now serves ANapp, AndFS, ANProto, Wave, evbogue.com, ssbc and Bogbook from its prepared Git snapshots. The old ANapp readers had selected different updates. The replacement serves the same verified commit across the sites. See [production routing](RUNTIME_OPERATIONS.md#production-git-replication).
+
+- Keep all four pre-existing relay projects enrolled. For legacy seeds without a default branch, the reader can infer a sole owner-signed branch. AndFS and ANProto previously appeared empty despite having their latest blocks.
+- ANBot is an exception. Its existing writer continues serving its legacy repository. The shared relay has the signed updates and all 47 chunks of the current full bundle, but four historical update edges fail Git ancestry checks. Preserve verification. Resolve those historical transitions separately before migrating that route. Avoid repeated materialization of rejected history.
+- Verify cold-start behavior and queue fairness under load. The shared relay still rebuilds its prepared snapshots on restart. Measure time to first usable page separately from steady-state latency. The remaining transport, delivery and progress work below stays open.
 
 ## Evidence and limits
 
