@@ -77,6 +77,7 @@ export default function App() {
   const [draft, setDraft] = usePreference('draft', '')
   const composer = useRef(null)
   const [composerOpen, setComposerOpen] = useState(false)
+  const [inlineComposing, setInlineComposing] = useState(false)
   const composeTrigger = useRef(null)
 
   function openComposer(trigger, nextDraft = draft) {
@@ -277,6 +278,7 @@ export default function App() {
                 active={!repository && !peers && !about} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile}
                 draft={draft} setDraft={setDraft} composer={composer} profileSetup={profileSetup}
                 composerOpen={composerOpen} setComposerOpen={setComposerOpen} composeTrigger={composeTrigger}
+                onInlineComposingChange={setInlineComposing}
                 onChooseKey={identity === undefined && !identityError ? undefined : () => setChoosingKey(true)} />
             </section>
             {about && (
@@ -298,7 +300,7 @@ export default function App() {
             )}
           </SidebarInset>
         </div>
-        {!readOnly && !about && (
+        {!readOnly && !about && !composerOpen && !inlineComposing && (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button size="icon" aria-label="New post" aria-haspopup="dialog"

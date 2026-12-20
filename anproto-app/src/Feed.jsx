@@ -115,7 +115,7 @@ function useVirtualPage({ target, threadRows, visiblePage, blocked, sentReplies,
   }, [target, threadRows, visiblePage, blocked, sentReplies, searching, byId])
 }
 
-export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, draft, setDraft, composer, profileSetup, onChooseKey, composerOpen, setComposerOpen, composeTrigger }) {
+export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, draft, setDraft, composer, profileSetup, onChooseKey, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange }) {
   const [draftAttachments, setDraftAttachments] = useState([])
   const draftMediaInput = useRef(null)
   const actionMediaInput = useRef(null)
@@ -149,6 +149,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const reviewHeading = useRef(null)
   const [openComposition, setComposition] = useState(null)
   const composition = openComposition?.identity === identity ? openComposition : null
+  useEffect(() => {
+    onInlineComposingChange?.(Boolean(composition))
+    return () => onInlineComposingChange?.(false)
+  }, [composition, onInlineComposingChange])
   const { follows, choose } = useFollows(identity)
   const [view, setView] = useState('Everyone')
   const following = view === 'Following'
