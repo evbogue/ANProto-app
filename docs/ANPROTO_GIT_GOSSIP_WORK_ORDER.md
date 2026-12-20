@@ -6,7 +6,7 @@ A publisher can push offline, reconnect, and eventually disconnect again. A fres
 
 ## Evidence and limits
 
-Source review of ANapp master bfc0eaf (also checked incoming changes through de7719e) and apds master 7f76e6c. Recheck current tips and local instructions before editing. These are code paths and failure candidates. No live incident was reproduced. Check deployed versions and redacted configuration before attributing production failures.
+Source review of ANapp master bfc0eaf (also checked incoming changes through de7719e) and apds master 7f76e6c. Recheck current tips and local instructions before editing. These are code paths and failure candidates. The initial review did not reproduce a missing block. Check deployed versions and redacted configuration before attributing production failures.
 
 | Location | Observation and consequence |
 | --- | --- |
@@ -16,6 +16,21 @@ Source review of ANapp master bfc0eaf (also checked incoming changes through de7
 | apds/relay-server.js and lib/git-gossip.mjs | A three-second timer scans Git and retries queued blocks. Authorized bundlePayloadPlan jobs persist. recoverManifest awaits chunks sequentially, so one miss can defer later wants. complete skips finished updates during discovery. Test loss after completion. |
 | apds/lib/andfs-blocks.mjs and cli/peer-git.mjs | APDS_BLOCK_ORIGINS adds HTTP providers. readPeerBlock can try HTTP after a healthy socket fails to supply a hash. A content miss does not prove WebSockets are blocked. |
 | apds/cli/peer-git.mjs and lib/git-peer.mjs | pushToPeers already announces records in batches, serves requested blocks and asks for exact confirmation. Establish whether ordinary offline publication ever reaches this exchange after reconnect. |
+
+## Field report · 20 December 2026 UTC
+
+The public commit and file reads for `67fd5c9` returned empty HTTP 503 responses while the signed announcement was already public. Both later returned 200 for the exact commit and the file matched byte for byte. Treat this as a reader availability regression during synchronization. There is no hash-level evidence that a missing block caused this incident.
+
+- At 23:05:56 the Anproto Git reader logged a failed local APDS request (`UND_ERR_SOCKET`) after repeatedly skipping sync ticks because a pull was still running. At 23:06:55 it logged the signed update for this commit (`9ERYSjlkFfOdSuyuu9DpBlCFjCG0OEUYFr59CI3qYyw=`). No request ID ties the failed background call to either page read.
+- The deployed app (37af15d, shared/server/handler.js) returns an empty 503 on upstream fetch exceptions, including its 15-second deadline. A local gateway test with a 17-second stub and no Git data dependency reproduced a zero-byte 503 in 15.012 seconds. The deployed reader (apds bdff265, cli/git-read-http.mjs) emits JSON for its own unavailable response. The empty body suggests the gateway exception path. The exact exception was not logged.
+- cli/repository.mjs can await selection and bundle materialization before answering. cli/apds-git-store.mjs permits three attempts of up to 15 seconds each for a local read after fetch errors. Even one slow read can exhaust the outer deadline. The failing operation could have been a record or a block.
+- The reader also logged EACCES writing sync-status.json before and after recovery. That file was owned by root with mode 0600 while the service runs under another account. The pinned commit check relies on lastFailure.pendingRevision to distinguish 409 pending from 404 missing. A stale status can therefore suppress retries. This separate defect does not explain an empty 503 by itself.
+
+### Reader regression tests and operational checks
+
+1. Test a slow upstream with every block present, an interrupted local APDS connection, an unavailable chunk with healthy sockets, and an unwritable status file independently. Record gateway elapsed time, exception category, reader phase, record or block ID and queue state under a common request ID. Never log private data.
+2. Return pending before the gateway deadline for known authorized work. Coalesce background recovery across repeated reads. Retry transient gateway failures with backoff and a “Reconnecting to Git reader…” status. Preserve the pinned revision and last verified count, and never infer missing hashes from HTTP status. Confirm automatic recovery without reload and no HTTP gossip downgrade on a page timeout.
+3. Verify status persistence as the service user across restart and atomic replacement. In a separately authorized operations change, correct ownership of the affected state file if needed while retaining restrictive permissions. Test pending detection with absent or stale status and ensure a genuine absent path still terminates. Keep availability and block-completeness failures distinct in reports.
 
 ## 1. Reproduce before changing transport
 
