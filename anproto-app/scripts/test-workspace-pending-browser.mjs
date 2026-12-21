@@ -93,7 +93,7 @@ try {
   const page = await context.newPage()
   const url = 'http://127.0.0.1:' + server.address().port + '/#workspace/git/' + repo
   const pinned = second.parsed.commit
-  const pending = page.getByText('Waiting for Git bundle verification')
+  const pending = page.getByText("We couldn’t find the Git data for this revision.")
   await page.goto(url + '/commit?rev=' + pinned)
   await pending.waitFor()
   assert.equal(await page.getByText('Initial fixture', { exact: true }).count(), 0)
@@ -117,7 +117,7 @@ try {
   git('commit', '-am', 'Conflicting fixture')
   records.push(await update(first))
   await page.goto(url)
-  await page.getByText(/Conflicting signed branch updates/).waitFor()
+  await page.getByText(/signed Git history has conflicting updates/).waitFor()
   assert.equal(jsonRequests, 0)
   console.log('Verified pinned pending recovery, incremental bundle, diff, tree, offline file and signed conflict.')
 } finally {

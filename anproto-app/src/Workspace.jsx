@@ -66,7 +66,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
         }
         setResult(previous => ({
           ...(previous?.hash === hash && !previous.pending ? previous : null), hash, attempt,
-          error: error.conflictingTips ? 'Conflicting signed branch updates: ' + error.conflictingTips.join(', ')
+          error: error.conflictingTips ? 'This branch is unavailable because its signed Git history has conflicting updates. A link to a specific commit may still work.'
             : error.status === 404 ? 'Repository, revision, or path not found.'
             : error.status === 400 ? 'This repository link is invalid.'
             : 'The browser could not verify or read the Git data.',
@@ -119,7 +119,9 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
       <CardContent className="min-w-0 space-y-4">
         {loading && !pending && <p role="status" className="text-muted-foreground">{data ? 'Refreshing repository…' : 'Loading repository…'}</p>}
         {pending && <div role="status" className="space-y-1 rounded-lg border p-3 text-sm">
-          <p className="font-medium">Waiting for Git bundle verification</p>
+          <p className="font-medium">{request?.rev
+            ? 'We couldn’t find the Git data for this revision.'
+            : 'We couldn’t find the Git data for this repository.'}</p>
           {request?.rev && <p className="break-all font-mono text-xs text-muted-foreground">{request.rev}</p>}
         </div>}
         {current?.error && !created && <Alert variant="destructive"><AlertDescription>{current.error}</AlertDescription></Alert>}
