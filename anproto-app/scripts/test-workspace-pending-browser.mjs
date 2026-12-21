@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
+import { performance } from 'node:perf_hooks'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -23,6 +24,8 @@ const repo = seed.id.replaceAll('+', '-').replaceAll('/', '_').slice(0, -1)
 const records = [seed]
 let blocked
 let jsonRequests = 0
+let blockRequests = 0
+let inventoryGate
 let browser
 let server
 
@@ -68,10 +71,12 @@ try {
     const { pathname } = new URL(req.url, 'http://localhost')
     if (pathname.startsWith('/api/git/')) jsonRequests++
     if (pathname === '/api/git-records') {
+      if (inventoryGate) await inventoryGate
       res.writeHead(200, { 'Content-Type': 'application/json' })
       return res.end(JSON.stringify({ records, repo, more: false, cursor: 'fixture:end' }))
     }
     if (pathname.startsWith('/api/git-blocks/')) {
+      blockRequests++
       const id = pathname.split('/').at(-1)
       if (id !== blocked && blocks.has(id)) return res.end(blocks.get(id))
     }
@@ -112,14 +117,40 @@ try {
   await pending.waitFor()
   assert.equal(await page.getByText('Second version', { exact: true }).count(), 0)
   await context.setOffline(false)
+
+  // Simulate a slow inventory response while the existing revision is already verified.
+  // Workspace must show the cached branch, then switch to the newly signed revision.
+  await writeFile(join(dir, 'docs', 'example.txt'), 'Third version\n')
+  git('commit', '-am', 'Third fixture')
+  const third = await update(second, second.parsed.commit)
+  records.push(third)
+  let refresh
+  inventoryGate = new Promise(resolve => { refresh = resolve })
+  const requestsBefore = blockRequests
+  const start = performance.now()
+  try {
+    await page.goto(url)
+    await page.getByRole('link', { name: 'Permalink at commit ' + pinned }).waitFor({ timeout: 2500 })
+    await page.getByText('Refreshing repository…').waitFor()
+    assert.equal(blockRequests, requestsBefore, 'opening the cached revision must not request any blocks')
+    console.log('Cached Git tree appeared in ' + Math.round(performance.now() - start) + ' ms while inventory was held.')
+  } finally {
+    inventoryGate = null
+    refresh()
+  }
+  await page.getByRole('link', { name: 'Permalink at commit ' + third.parsed.commit }).waitFor()
+  await page.getByRole('link', { name: 'docs' }).click()
+  await page.getByRole('link', { name: 'example.txt' }).click()
+  await page.getByText('Third version', { exact: true }).waitFor()
   git('reset', '--hard', first.parsed.commit)
   await writeFile(join(dir, 'docs', 'example.txt'), 'Conflicting version\n')
   git('commit', '-am', 'Conflicting fixture')
   records.push(await update(first))
   await page.goto(url)
   await page.getByText(/signed Git history has conflicting updates/).waitFor()
+  assert.equal(await page.getByRole('link', { name: 'docs' }).count(), 0, 'conflicts remove the cached tree')
   assert.equal(jsonRequests, 0)
-  console.log('Verified pinned pending recovery, incremental bundle, diff, tree, offline file and signed conflict.')
+  console.log('Verified pinned pending recovery, incremental bundle, diff, tree, offline file, cached-first refresh and signed conflict.')
 } finally {
   await browser?.close()
   server?.close()

@@ -190,6 +190,37 @@ async function readPack(update, signal, localOnly) {
   return pack
 }
 
+// Reuse verified pack files and their generated indexes within this page session.
+// Keep each reader's object set isolated: objects from another branch or
+// candidate pack must not silently become part of a pinned read.
+const indexedPacks = new Map()
+const maxIndexedPacks = 12
+const maxIndexedBytes = 48 * 1024 * 1024
+let indexedBytes = 0
+
+function cachedPack(recordId) {
+  const entry = indexedPacks.get(recordId)
+  if (entry) {
+    indexedPacks.delete(recordId)
+    indexedPacks.set(recordId, entry)
+  }
+  return entry
+}
+
+function rememberPack(recordId, entry) {
+  const size = entry.pack.buffer.byteLength + entry.index.buffer.byteLength
+  if (size > maxIndexedBytes) return
+  indexedBytes -= indexedPacks.get(recordId)?.size || 0
+  indexedPacks.delete(recordId)
+  indexedPacks.set(recordId, { ...entry, size })
+  indexedBytes += size
+  while (indexedPacks.size > maxIndexedPacks || indexedBytes > maxIndexedBytes) {
+    const oldest = indexedPacks.keys().next().value
+    indexedBytes -= indexedPacks.get(oldest).size
+    indexedPacks.delete(oldest)
+  }
+}
+
 function packReader() {
   const files = new Map()
   const absent = () => Object.assign(Error('Git object unavailable'), { code: 'ENOENT' })
@@ -216,11 +247,15 @@ function packReader() {
   const options = { fs, dir: '/', gitdir: '/git', cache: {} }
   return {
     options,
-    async add(id, pack) {
-      const filepath = 'git/objects/pack/pack-' + id + '.pack'
-      await fs.promises.writeFile('/' + filepath, pack)
-      try { await git.indexPack({ ...options, filepath }) }
-      catch (error) { files.delete('/' + filepath); throw error }
+    async add(id, pack, index) {
+      const filepath = 'git/objects/pack/pack-' + id
+      files.set('/' + filepath + '.pack', pack)
+      if (index) files.set('/' + filepath + '.idx', index)
+      else {
+        try { await git.indexPack({ ...options, filepath: filepath + '.pack' }) }
+        catch (error) { files.delete('/' + filepath + '.pack'); throw error }
+      }
+      return files.get('/' + filepath + '.idx')
     },
   }
 }
@@ -237,8 +272,12 @@ async function loadUpdate(reader, selected, verified, loaded, signal, localOnly)
   }
   for (const record of plan.reverse()) {
     const { parsed } = record
-    await reader.add(parsed.bundle.id, await readPack(parsed, signal, localOnly))
+    signal?.throwIfAborted()
+    const cached = cachedPack(record.id)
+    const pack = cached?.pack ?? await readPack(parsed, signal, localOnly)
+    const index = await reader.add(parsed.bundle.id, pack, cached?.index)
     await git.readCommit({ ...reader.options, oid: parsed.commit })
+    if (!cached) rememberPack(record.id, { pack, index })
     loaded.add(record.id)
     await store.set('materialized:' + record.id, true).catch(() => {})
   }

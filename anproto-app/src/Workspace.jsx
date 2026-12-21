@@ -42,6 +42,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120000)])
     async function load() {
       let request = parseGitRoute(hash)
+      let cached
       try {
         if (hash !== 'git' && !request) {
           setResult({ hash, attempt, error: 'This repository link is invalid.' })
@@ -55,17 +56,25 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
           }
           request = { repo: selection.repo, kind: 'overview' }
         }
+        if (!request.rev && request.kind !== 'compare') {
+          const data = await readBrowserGit(request, { signal, localOnly: true }).catch(() => null)
+          if (controller.signal.aborted) return
+          if (data) {
+            cached = { hash, attempt, request, data, cached: true }
+            setResult(cached)
+          }
+        }
         const data = await readBrowserGit(request, { signal })
         if (!controller.signal.aborted) setResult({ hash, attempt, data, request })
       } catch (error) {
         if (controller.signal.aborted) return
         if (error.pending || error.name === 'TimeoutError') {
           // Never substitute the old served tip for an explicitly pinned revision.
-          setResult({ hash, attempt, request, pending: true })
+          setResult({ ...cached, hash, attempt, request, pending: true })
           return
         }
         setResult(previous => ({
-          ...(previous?.hash === hash && !previous.pending ? previous : null), hash, attempt,
+          ...(previous?.hash === hash && !previous.pending && !previous.cached && !error.conflictingTips ? previous : null), hash, attempt,
           error: error.conflictingTips ? 'This branch is unavailable because its signed Git history has conflicting updates. A link to a specific commit may still work.'
             : error.status === 404 ? 'Repository, revision, or path not found.'
             : error.status === 400 ? 'This repository link is invalid.'
@@ -78,7 +87,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
   }, [hash, attempt])
 
   const current = result?.hash === hash ? result : null
-  const loading = current?.attempt !== attempt
+  const loading = current?.attempt !== attempt || (current?.cached && !current.pending)
   const { data, request } = current || {}
   const pending = current?.pending === true
   useEffect(() => {
@@ -107,7 +116,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
           <div className="flex flex-wrap gap-2">
             <OpenByHash />
             {!readOnly && identity && <RepositoryAction kind="create" identity={identity} />}
-            {!readOnly && identity && editableRepository?.owner === identity && editableRepository.recordId &&
+            {!current?.cached && !readOnly && identity && editableRepository?.owner === identity && editableRepository.recordId &&
               <RepositoryAction key={editableRepository.recordId} kind="writer" identity={identity} repository={editableRepository} />}
             <Button variant="outline" size="sm" onClick={() => { if (!loading) setAttempt(n => n + 1) }} aria-disabled={loading}>
               <RefreshCw /> Refresh
@@ -121,7 +130,8 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
         {pending && <div role="status" className="space-y-1 rounded-lg border p-3 text-sm">
           <p className="font-medium">{request?.rev
             ? 'We couldn’t find the Git data for this revision.'
-            : 'We couldn’t find the Git data for this repository.'}</p>
+            : data ? 'Showing the last verified version while the latest Git data loads.'
+              : 'We couldn’t find the Git data for this repository.'}</p>
           {request?.rev && <p className="break-all font-mono text-xs text-muted-foreground">{request.rev}</p>}
         </div>}
         {current?.error && !created && <Alert variant="destructive"><AlertDescription>{current.error}</AlertDescription></Alert>}
@@ -143,11 +153,11 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
               {(request.rev || !filesActive) && <RepoLink href={href('overview')}>Latest files</RepoLink>}
               <CopyValue label="Copy repository hash" value={data.repository.recordId || request.repo} />
               {data.repository.updateId && <DownloadBundle repository={data.repository} updateId={data.pinnedUpdate || data.repository.updateId} />}
-              {!data.pinnedUpdate && !readOnly && identity && data.repository.updateId &&
+              {!current?.cached && !data.pinnedUpdate && !readOnly && identity && data.repository.updateId &&
                 <ForkRepository identity={identity} repository={data.repository} revision={revision} />}
-              {!data.pinnedUpdate && !readOnly && identity && data.repository.updateId &&
+              {!current?.cached && !data.pinnedUpdate && !readOnly && identity && data.repository.updateId &&
                 <MergeProposal identity={identity} repository={data.repository} revision={revision} />}
-              {!data.pinnedUpdate && !readOnly && identity && data.repository.updateId && canAccept(data.repository, identity) &&
+              {!current?.cached && !data.pinnedUpdate && !readOnly && identity && data.repository.updateId && canAccept(data.repository, identity) &&
                 <AcceptMerge identity={identity} repository={data.repository} revision={revision} />}
             </div>
             <WritersList identity={identity} repository={data.repository} />
