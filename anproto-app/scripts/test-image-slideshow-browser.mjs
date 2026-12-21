@@ -172,7 +172,7 @@ try {
     }
     await page.route('**/blobs/*', blobRoute)
     const cachedPreview = await page.evaluate(async ({ hash, moduleURL }) => {
-      const { photoPreviewCache, photoPreviewKey, rememberPhotoPreview } =
+      const { photoPreviewCache, photoPreviewKey, postPhotoPreview, rememberPhotoPreview } =
         await import(moduleURL)
       const canvas = document.createElement('canvas')
       canvas.width = 1440
@@ -184,8 +184,10 @@ try {
       const image = new Image()
       image.src = URL.createObjectURL(original)
       await image.decode()
-      const key = photoPreviewKey('/#' + hash, location.origin)
-      await rememberPhotoPreview(key, image)
+      const oldKey = photoPreviewKey('/#' + hash, location.origin)
+      await rememberPhotoPreview(oldKey, image)
+      const key = photoPreviewKey('/#' + hash, location.origin, postPhotoPreview.variant)
+      await rememberPhotoPreview(key, image, undefined, undefined, postPhotoPreview)
       URL.revokeObjectURL(image.src)
       const cache = await caches.open(photoPreviewCache)
       const response = await cache.match(key)
@@ -195,17 +197,22 @@ try {
       bitmap.close()
       return size
     }, { hash: largeID, moduleURL: '/@fs' + fileURLToPath(new URL('../../shared/client/ui/image-thumbnail.js', import.meta.url)) })
-    assert.deepEqual(cachedPreview, { width: 640, height: 480 })
+    assert.deepEqual(cachedPreview, { width: 1280, height: 960 })
     await page.goto(origin + '/gallery-fixture.html?thumbnails')
     const preview = page.locator('.image-gallery-tile img')
-    await page.waitForFunction(element => element.naturalWidth === 640, await preview.elementHandle(), { timeout: 8000 })
+    await page.waitForFunction(element => element.naturalWidth === 1280, await preview.elementHandle(), { timeout: 8000 })
     assert((await preview.boundingBox()).y > (mobile ? 360 : 800), 'Thumbnail must load before scrolling to it')
     assert.deepEqual(thumbnailRequests, [], 'Cached thumbnails must render without a network request')
     await page.getByRole('button', { name: /^Open image 1 of 1/ }).click()
     await viewer.getByText('Original photo', { exact: true }).waitFor()
     await page.waitForFunction(element => element.naturalWidth === 8, await activePhoto.elementHandle())
     assert(thumbnailRequests.includes(largeID), 'Viewer must request the original')
-    await page.evaluate(async () => { await caches.delete('wiredove-shadcn:photo-previews-v1') })
+    await page.evaluate(async () => {
+      const cache = await caches.open('wiredove-shadcn:photo-previews-v1')
+      for (const request of await cache.keys()) {
+        if (new URL(request.url).pathname.startsWith('/.photo-preview/post-hd/')) await cache.delete(request)
+      }
+    })
     await page.goto(origin + '/gallery-fixture.html?thumbnails')
     await page.waitForFunction(element => element.naturalWidth === 8, await preview.elementHandle(), { timeout: 8000 })
     await page.unroute('**/blobs/*', blobRoute)

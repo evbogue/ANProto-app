@@ -4,6 +4,11 @@ export const photoPreviewCache = 'wiredove-shadcn:photo-previews-v1'
 const maxEntries = 192
 const maxBytes = 96 * 1024
 const edge = 640
+// Post cards can span 640 CSS px; a 2x preview stays sharp on dense screens.
+// A new key bypasses the old 640px previews without clearing avatar caches.
+export const postPhotoPreview = Object.freeze({
+  variant: 'post-hd', maxEdge: 1280, limit: 256 * 1024, quality: 0.84, fallbackQuality: 0.70, smoothingQuality: 'high',
+})
 const hashPattern = /^[A-Za-z0-9_-]{43}$/
 const legacyPattern = /^[A-Za-z0-9+/]{43}=$/
 const mimeTypes = ['image/webp', 'image/png']
@@ -46,7 +51,7 @@ export async function forgetPhotoPreview(key, storage = globalThis.caches) {
 
 let writes = Promise.resolve()
 const pending = new Set()
-export function rememberPhotoPreview(key, image, signal, storage = globalThis.caches, { maxEdge = edge, limit = maxBytes } = {}) {
+export function rememberPhotoPreview(key, image, signal, storage = globalThis.caches, { maxEdge = edge, limit = maxBytes, quality = 0.65, fallbackQuality = 0.45, smoothingQuality } = {}) {
   if (!key || !storage || pending.has(key) || pending.size >= 16) return
   const source = image.currentSrc || image.src
   const size = photoPreviewSize(image.naturalWidth, image.naturalHeight, maxEdge)
@@ -61,10 +66,11 @@ export function rememberPhotoPreview(key, image, signal, storage = globalThis.ca
     ;[canvas.width, canvas.height] = size
     const context = canvas.getContext('2d')
     if (!context) return
+    if (smoothingQuality) context.imageSmoothingQuality = smoothingQuality
     context.drawImage(image, 0, 0, ...size)
-    let blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.65))
+    let blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', quality))
     if (blob?.size > limit && blob.type === 'image/webp')
-      blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.45))
+      blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', fallbackQuality))
     if (signal?.aborted || !blob?.size || blob.size > limit || !mimeTypes.includes(blob.type)) return
     await cache.put(key, new Response(blob, { headers: { 'content-type': blob.type, 'content-length': String(blob.size) } }))
     const entries = await cache.keys()

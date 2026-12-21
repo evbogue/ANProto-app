@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { photoPreviewKey, photoPreviewSize, readPhotoPreview, rememberPhotoPreview, forgetPhotoPreview } from '../client/ui/image-thumbnail.js'
+import { photoPreviewKey, photoPreviewSize, postPhotoPreview, readPhotoPreview, rememberPhotoPreview, forgetPhotoPreview } from '../client/ui/image-thumbnail.js'
 
 const origin = 'https://example.com'
 const hash = 'A'.repeat(43)
@@ -71,4 +71,34 @@ test('avatar variant is a separate smaller preview', async () => {
   await rememberPhotoPreview(avatarKey, image, undefined, storage, { maxEdge: 192, limit: 32 * 1024 })
   assert.equal(await (await readPhotoPreview(avatarKey, storage, 32 * 1024)).text(), 'avatar-preview')
   assert.equal(await readPhotoPreview(avatarKey, storage, 4), null, 'oversized previews are rejected')
+})
+
+
+test('post preview is 2x, versioned separately, and never falls back to avatar quality', async () => {
+  const postKey = photoPreviewKey('/#' + hash, origin, postPhotoPreview.variant)
+  assert.notEqual(postKey, key)
+  assert.notEqual(postKey, photoPreviewKey('/#' + hash, origin, 'avatar'))
+  assert.deepEqual(photoPreviewSize(2400, 1800, postPhotoPreview.maxEdge), [1280, 960])
+  assert.equal(photoPreviewSize(1200, 800, postPhotoPreview.maxEdge), null)
+  const entries = new Map()
+  const storage = { open: async () => ({
+    match: async key => entries.get(key)?.clone(), put: async (key, value) => entries.set(key, value),
+    keys: async () => [...entries.keys()], delete: async key => entries.delete(key),
+  }) }
+  const qualities = []
+  const context = { drawImage: (_image, x, y, w, h) => assert.deepEqual([x, y, w, h], [0, 0, 1280, 960]) }
+  const image = {
+    src: 'original', naturalWidth: 2400, naturalHeight: 1800,
+    ownerDocument: { createElement: () => ({
+      getContext: () => context,
+      toBlob: (callback, type, quality) => {
+        qualities.push(quality)
+        callback(new Blob([new Uint8Array(quality === 0.84 ? 300 * 1024 : 200 * 1024)], { type }))
+      },
+    }) },
+  }
+  await rememberPhotoPreview(postKey, image, undefined, storage, postPhotoPreview)
+  assert.equal(context.imageSmoothingQuality, 'high')
+  assert.deepEqual(qualities, [0.84, 0.70])
+  assert.equal((await readPhotoPreview(postKey, storage, postPhotoPreview.limit)).size, 200 * 1024)
 })

@@ -1,7 +1,7 @@
 import { ensureSymbolFont } from './styles.js';
 import { resolveImageSource, safeImageURL } from './image-source.js';
 import { openImageGallery } from './image-popover.js';
-import { forgetPhotoPreview, photoPreviewKey, readPhotoPreview, rememberPhotoPreview } from './image-thumbnail.js';
+import { forgetPhotoPreview, photoPreviewKey, postPhotoPreview, readPhotoPreview, rememberPhotoPreview } from './image-thumbnail.js';
 
 // Shared image-request status copy. 'paused' means the network queue is
 // suspended (no connection); the request is held, not lost.
@@ -78,7 +78,7 @@ class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
       cell.className = 'image-gallery-cell image-pending';
       let loading = false;
       let previewURL;
-      const previewKey = photoPreviewKey(item.cacheSource ?? item.src, this.ownerDocument.location?.origin);
+      const previewKey = photoPreviewKey(item.cacheSource ?? item.src, this.ownerDocument.location?.origin, postPhotoPreview.variant);
       const showStatus = (label, busy = false) => {
         cell.classList.add('image-pending');
         status.hidden = false;
@@ -108,7 +108,7 @@ class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
         tile.classList.remove('image-unavailable');
         tile.classList.add('image-loaded');
         retry.hidden = true;
-        if (!previewURL) void rememberPhotoPreview(previewKey, image, this._controller.signal);
+        if (!previewURL) void rememberPhotoPreview(previewKey, image, this._controller.signal, undefined, postPhotoPreview);
       });
       image.addEventListener('error', () => {
         if (previewURL) {
@@ -131,7 +131,7 @@ class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
         retry.hidden = true;
         showStatus('Loading image…', true);
         try {
-          const cached = retryRequest ? null : await readPhotoPreview(previewKey);
+          const cached = retryRequest ? null : await readPhotoPreview(previewKey, undefined, postPhotoPreview.limit);
           if (controller.signal.aborted || !this.isConnected) return;
           if (cached) {
             previewURL = URL.createObjectURL(cached);
