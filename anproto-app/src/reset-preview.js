@@ -13,6 +13,7 @@ const databases = [
     'wiredove-shadcn-peer-records-' + mode,
   ]),
   'wiredove-shadcn-legacy-media',
+  'wiredove-shadcn-peer-records-git',
   'wiredove-shadcn-background-sync-v1',
 ]
 const ownsStore = name => databases.includes(name) || prefixes.some(prefix => name.startsWith(prefix + ':'))
@@ -73,7 +74,7 @@ async function clearPreview(timeout) {
   await bounded(() => Promise.all([...names].map(deleteDatabase)), timeout, blockedMessage)
   if ('caches' in globalThis) {
     await bounded(async () => {
-      const names = new Set([...knownStores, photoPreviewCache, ...(await caches.keys()).filter(ownsStore)])
+      const names = new Set([...knownStores, photoPreviewCache, 'wiredove-shadcn-offline-shell-v1', ...(await caches.keys()).filter(ownsStore)])
       await Promise.all([...names].map(name => caches.delete(name)))
     }, timeout, 'Browser caches could not be cleared. Please retry.')
   }

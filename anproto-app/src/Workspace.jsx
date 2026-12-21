@@ -8,7 +8,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { readWorkspaceGit, readWorkspaceSelection } from '../../shared/client/runtime/workspace-git.js'
+import { readWorkspaceSelection } from '../../shared/client/runtime/workspace-git.js'
+import { localWorkspaceSelection, readBrowserGit } from './local-git'
 import { gitHref, parseGitRoute } from './git-route.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { hash as blockHash, parseManifest, validHash } from '../../shared/vendor/andfs/core.js'
@@ -38,7 +39,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
   const [result, setResult] = useState(null)
   useEffect(() => {
     const controller = new AbortController()
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120000)])
     async function load() {
       let request = parseGitRoute(hash)
       try {
@@ -47,18 +48,18 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
           return
         }
         if (!request) {
-          const selection = await readWorkspaceSelection({ signal })
+          const selection = await localWorkspaceSelection(readWorkspaceSelection, signal)
           if (!selection) {
             if (!controller.signal.aborted) setResult({ hash, attempt, empty: true })
             return
           }
           request = { repo: selection.repo, kind: 'overview' }
         }
-        const data = await readWorkspaceGit(request, { signal })
+        const data = await readBrowserGit(request, { signal })
         if (!controller.signal.aborted) setResult({ hash, attempt, data, request })
       } catch (error) {
         if (controller.signal.aborted) return
-        if (error.pending) {
+        if (error.pending || error.name === 'TimeoutError') {
           // Never substitute the old served tip for an explicitly pinned revision.
           setResult({ hash, attempt, request, pending: true })
           return
@@ -68,7 +69,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
           error: error.conflictingTips ? 'Conflicting signed branch updates: ' + error.conflictingTips.join(', ')
             : error.status === 404 ? 'Repository, revision, or path not found.'
             : error.status === 400 ? 'This repository link is invalid.'
-            : 'Git status is unavailable. Check the Wiredove Git gateway.',
+            : 'The browser could not verify or read the Git data.',
         }))
       }
     }
@@ -735,7 +736,7 @@ function InlineCommitDiff({ repo, commit, file, href }) {
     if (file.binary) return
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)])
-    readWorkspaceGit({ repo, kind: 'diff', path: file.path, rev: commit }, { signal })
+    readBrowserGit({ repo, kind: 'diff', path: file.path, rev: commit }, { signal })
       .then(data => {
         if (signal.aborted) return
         setPatch(data.revision.commit === commit && data.path === file.path ? { data } : { error: true })

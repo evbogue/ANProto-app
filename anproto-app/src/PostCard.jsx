@@ -1,6 +1,6 @@
 import { human } from '../../shared/client/ui/format.js'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { readWorkspaceGit } from '../../shared/client/runtime/workspace-git.js'
+import { readBrowserGit } from './local-git'
 import { gitHref } from './git-route.js'
 import { ChevronDown, ChevronRight, ChevronUp, Ellipsis, FolderGit2, GitBranch, GitCommitHorizontal, MessageSquare, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -170,7 +170,7 @@ function GitCardBody({ post, links, repoName }) {
     if (!commit) return
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
-    readWorkspaceGit({ repo, kind: 'commit', rev: commit }, { signal })
+    readBrowserGit({ repo, kind: 'commit', rev: commit }, { signal, localOnly: true })
       .then(data => {
         if (signal.aborted || data.repository.id !== repo || data.revision.commit !== commit) return
         setDetails({

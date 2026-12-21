@@ -8,4 +8,17 @@ trackVisualViewport()
 
 const root = createRoot(document.getElementById('root'))
 if (resetRequested()) root.render(<ResetPreview />)
-else void import('./App').then(({ default: App }) => root.render(<App />))
+else void import('./App').then(({ default: App }) => {
+  root.render(<App />)
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    void (async () => {
+      await navigator.serviceWorker.register('/post-notifications.js')
+      const registration = await navigator.serviceWorker.ready
+      const assets = performance.getEntriesByType('resource').map(entry => new URL(entry.name))
+        .filter(url => url.origin === location.origin && url.pathname.startsWith('/assets/'))
+        .map(url => url.pathname)
+      assets.push(new URL(import.meta.url).pathname)
+      registration.active?.postMessage({ type: 'cache-app-shell', assets })
+    })().catch(() => {})
+  }
+})

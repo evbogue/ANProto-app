@@ -328,3 +328,45 @@ self.addEventListener('notificationclick', event => {
 
 // Test hook only; browsers ignore this property.
 self.__anprotoBackgroundSync = { syncRecent, verifiedRecord }
+
+const appShellCache = 'wiredove-shadcn-offline-shell-v1'
+
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'cache-app-shell' || !event.source?.url) return
+  const page = new URL(event.source.url)
+  if (page.origin !== self.location.origin || !['/', '/app', '/index.html'].includes(page.pathname)) return
+  event.waitUntil((async () => {
+    const cache = await caches.open(appShellCache)
+    const assets = [...new Set(event.data.assets || [])].filter(path =>
+      typeof path === 'string' && /^\/assets\/[A-Za-z0-9_.-]+$/.test(path))
+    await cache.addAll(assets)
+    // Cache only the app shell. Signed-out homepages may share the root URL.
+    const response = await fetch(page, { cache: 'reload' })
+    if (response.ok && (await response.clone().text()).includes('<div id="root"></div>')) {
+      await cache.put(page.pathname, response)
+    }
+    event.ports[0]?.postMessage('ready')
+  })())
+})
+
+self.addEventListener('fetch', event => {
+  const url = new URL(event.request.url)
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin) return
+  const navigation = event.request.mode === 'navigate' && ['/', '/app', '/index.html'].includes(url.pathname)
+  const asset = /^\/assets\/[A-Za-z0-9_.-]+$/.test(url.pathname)
+  if (!navigation && !asset) return
+  event.respondWith((async () => {
+    const cache = await caches.open(appShellCache)
+    if (asset) {
+      const cached = await cache.match(event.request)
+      if (cached) return cached
+    }
+    try {
+      const response = await fetch(event.request)
+      if (asset && response.ok) await cache.put(event.request, response.clone()).catch(() => {})
+      return response
+    } catch {
+      return (navigation && await cache.match(url.pathname, { ignoreVary: true })) || Response.error()
+    }
+  })())
+})

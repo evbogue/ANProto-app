@@ -8,7 +8,7 @@ import { createBrowserStore } from '../../shared/client/runtime/browser-store.js
 import { createProtocol, isMessageHash } from '../../shared/client/protocol.js'
 import { an } from '../../shared/vendor/anproto/an.js'
 import { yaml } from '../../shared/vendor/apds/yaml.js'
-import { gitCardType, withGitActivity } from './git-records'
+import { gitCardType, gitStore, withGitActivity } from './git-records'
 import { createArchiveSync } from './sync/archive-sync.js'
 import { mergeAuthorProfile } from '../../shared/client/author-profiles.js'
 import { configuredIdentityDatabase } from './identity-database.js'
@@ -201,23 +201,24 @@ export async function readFeed(hosted, signal, previous, browsing) {
 
 // ANBot's opaque cursor includes Git receipts and updates. Its numeric
 // Wiredove-compatible Social poll includes the repository record only.
-export async function readGitFeed(signal, previous = { cursor: null, records: new Map(), posts: [] }) {
+export async function readGitFeed(signal, previous) {
+  previous ||= await gitStore.get('feed-checkpoint') || { cursor: null, records: new Map(), posts: [] }
   let cursor = previous.cursor
   const records = new Map(previous.records)
   while (true) {
     const url = new URL('/gossip/poll', endpoint)
     if (cursor) url.searchParams.set('since', cursor)
-    const response = await fetch(url, { signal, cache: 'no-store' })
-    if (response.status === 404) return previous
+    const response = await fetch(url, { signal, cache: 'no-store' }).catch(() => null)
+    if (!response || response.status === 404) return previous
     if (!response.ok) throw new Error(`Git activity request failed (${response.status})`)
     const page = await response.json()
     if (!Array.isArray(page.records)) return previous
     if (!page.records.length) {
       await Promise.all([...records.values()].filter(post => post.parsed.type === 'git-update' && post.gitAvailable !== true).slice(-32)
-        .map(post => refreshGitAvailability(post, signal)))
-      return cursor === previous.cursor && records.size === previous.records.size
-        ? { ...previous, records, posts: withGitActivity(records) }
-        : { cursor, records, posts: withGitActivity(records) }
+        .map(post => refreshGitAvailability(post)))
+      const state = { cursor, records, posts: withGitActivity(records) }
+      await gitStore.set('feed-checkpoint', state).catch(() => {})
+      return state
     }
     if (typeof page.nextSince !== 'string' || !page.nextSince || page.nextSince === cursor) {
       throw new Error('Invalid Git activity cursor')
@@ -226,7 +227,7 @@ export async function readGitFeed(signal, previous = { cursor: null, records: ne
       signal.throwIfAborted()
       const post = await readLocalPost(record).catch(() => null)
       if (post?.parsed.anbot !== 1) continue
-      if (post.parsed.type === 'git-update') await refreshGitAvailability(post, signal)
+      if (post.parsed.type === 'git-update') await refreshGitAvailability(post)
       if (gitCardType(post.parsed) || post.parsed.type === 'git-update') records.set(post.id, post)
       if (post.parsed.type !== 'git-push-receipt') continue
       const push = await readLocalPost(post.parsed.announcement).catch(() => null)
@@ -242,19 +243,8 @@ export async function readGitFeed(signal, previous = { cursor: null, records: ne
   }
 }
 
-async function refreshGitAvailability(post, signal) {
-  if (post.parsed.repo?.format !== 'anproto' || !/^[a-f0-9]{40}$/.test(post.parsed.commit)) {
-    post.gitAvailable = false
-    return
-  }
-  const repo = post.parsed.repo.id.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-  try {
-    const url = new URL('/api/git/' + repo + '/commit', location.origin)
-    url.searchParams.set('rev', post.parsed.commit)
-    const available = await fetch(url, { signal, cache: 'no-store' })
-    post.gitAvailable = available.ok
-    await available.body?.cancel()
-  } catch { post.gitAvailable = false }
+async function refreshGitAvailability(post) {
+  post.gitAvailable = await gitStore.get('materialized:' + post.id).catch(() => false) === true
 }
 
 export async function readLocalPost(record) {

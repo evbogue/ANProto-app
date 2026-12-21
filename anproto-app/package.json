@@ -12,9 +12,12 @@
   "dependencies": {
     "@fontsource-variable/source-sans-3": "^5.3.1",
     "@tailwindcss/vite": "^4.3.5",
+    "buffer": "^6.0.3",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
+    "diff": "^9.0.0",
     "embla-carousel-react": "^8.6.0",
+    "isomorphic-git": "^1.45.16",
     "lucide-react": "^1.77.0",
     "qrcode-generator": "2.0.4",
     "radix-ui": "^1.8.1",

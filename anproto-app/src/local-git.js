@@ -1,0 +1,440 @@
+import git from 'isomorphic-git'
+import { Buffer } from 'buffer/'
+import { createTwoFilesPatch, diffLines } from 'diff'
+import { gitStore as store } from './git-records'
+import { hash, parseManifest, validHash } from '../../shared/vendor/andfs/core.js'
+import { protocol } from './social'
+
+// isomorphic-git uses Buffer in its browser build.
+globalThis.Buffer ??= Buffer
+
+const commitPattern = /^[0-9a-f]{40}$/
+const repoPattern = /^[A-Za-z0-9_-]{43}$/
+const canonical = id => id.replace(/-/g, '+').replace(/_/g, '/') + '='
+const decoder = new TextDecoder()
+const pending = () => Object.assign(Error('Waiting for verified Git data'), { pending: true })
+const missing = () => Object.assign(Error('Git path not found'), { status: 404 })
+const conflict = tips => Object.assign(Error('Conflicting signed Git history'), { conflictingTips: tips.sort() })
+
+const synchronizations = new Map()
+async function syncRecords(repo) {
+  const records = new Map()
+  let cursor = '0'
+  for (;;) {
+    const query = new URLSearchParams({ repo, after: cursor })
+    const response = await fetch('/api/git-records?' + query, { signal: AbortSignal.timeout(5000), cache: 'no-store' })
+    if (!response.ok) throw pending()
+    const page = await response.json()
+    if (page.repo !== repo || !Array.isArray(page.records) || typeof page.more !== 'boolean' ||
+        typeof page.cursor !== 'string' || (page.more && page.cursor === cursor)) throw pending()
+    for (const envelope of page.records) {
+      if (!/^type: git-(repo|update|writers)$/m.test(envelope.content)) continue
+      const record = await protocol.verify(envelope.signature, envelope.content).catch(() => null)
+      if (!record || record.id !== envelope.id || record.parsed?.anbot !== 1) continue
+      const { parsed } = record
+      const id = parsed.type === 'git-repo' ? record.id : parsed.repo?.id
+      if (id === canonical(repo)) records.set(record.id, record)
+    }
+    if (!page.more) break
+    cursor = page.cursor
+  }
+  if (!records.has(canonical(repo))) throw pending()
+  await store.set('records:' + repo, records)
+}
+
+function refresh(repo) {
+  if (!synchronizations.has(repo)) {
+    synchronizations.set(repo, syncRecords(repo).finally(() => synchronizations.delete(repo)))
+  }
+  return synchronizations.get(repo)
+}
+
+function selectRecords(records, repoId) {
+  const repository = records.get(repoId)
+  if (repository?.parsed.type !== 'git-repo' || typeof repository.parsed.name !== 'string') throw pending()
+  const verified = new Map()
+  const visiting = new Set()
+  function authorize(id) {
+    if (verified.has(id)) return verified.get(id)
+    const record = records.get(id)
+    const update = record?.parsed
+    if (visiting.has(id) || update?.type !== 'git-update' || update.repo?.format !== 'anproto' ||
+        update.repo.id !== repoId || !commitPattern.test(update.commit) || update.objectFormat !== 'sha1' ||
+        typeof update.ref !== 'string' || !update.ref.startsWith('refs/heads/') ||
+        !validHash(update.bundle?.id) || !['andfs-v1', 'andfs-git-increment-v1'].includes(update.bundle.format)) return null
+    visiting.add(id)
+    try {
+      const parents = [update.previous, ...(Array.isArray(update.mergeParents) ? update.mergeParents : [])].filter(Boolean)
+      if (parents.some(parent => authorize(parent)?.parsed.ref !== update.ref)) return null
+      if (update.policy) {
+        let policyId = update.policy
+        let expectedEpoch
+        const policies = new Set()
+        while (policyId) {
+          if (policies.has(policyId)) return null
+          policies.add(policyId)
+          const entry = records.get(policyId)
+          const policy = entry?.parsed
+          if (entry?.author !== repository.author || policy?.type !== 'git-writers' ||
+              policy.repo?.id !== repoId || policy.ref !== update.ref ||
+              !Number.isSafeInteger(policy.epoch) || policy.epoch < 1 ||
+              (expectedEpoch !== undefined && policy.epoch !== expectedEpoch) ||
+              !Array.isArray(policy.writers)) return null
+          if (policyId === update.policy) {
+            if (record.author !== repository.author && !policy.writers.includes(record.author)) return null
+            if (policy.base !== repoId && authorize(policy.base)?.parsed.ref !== update.ref) return null
+            if (policy.base !== repoId && !parents.some(parent =>
+              parent === policy.base || verified.get(parent)?.parsed.policy === update.policy)) return null
+          }
+          expectedEpoch = policy.epoch - 1
+          policyId = policy.previousPolicy
+        }
+        if (expectedEpoch !== 0) return null
+      } else if (record.author !== repository.author || parents.some(parent => verified.get(parent)?.parsed.policy)) return null
+      if (update.bundle.format === 'andfs-git-increment-v1' &&
+          (!update.previous || authorize(update.previous)?.parsed.commit !== update.bundle.baseCommit ||
+            update.bundle.baseCommit === update.commit || update.mergeParents || update.proposal)) return null
+      verified.set(id, record)
+      return record
+    } finally { visiting.delete(id) }
+  }
+  for (const id of records.keys()) authorize(id)
+  const superseded = new Set()
+  for (const { parsed } of verified.values()) {
+    for (const parent of [parsed.previous, ...(parsed.mergeParents || [])]) superseded.add(parent)
+  }
+  const tips = [...verified.values()].filter(({ id }) => !superseded.has(id))
+  function selectTip(ref) {
+    const invalid = [...records.values()].filter(record => record.author === repository.author &&
+      record.parsed.type === 'git-update' && record.parsed.ref === ref && !verified.has(record.id))
+    if (invalid.length) throw pending()
+    let policy
+    for (;;) {
+      const next = [...records.values()].filter(record => record.author === repository.author &&
+        record.parsed.type === 'git-writers' && record.parsed.repo?.id === repoId && record.parsed.ref === ref &&
+        record.parsed.epoch === (policy?.parsed.epoch ?? 0) + 1 &&
+        (record.parsed.previousPolicy ?? null) === (policy?.id ?? null))
+      if (next.length > 1) throw conflict(next.map(record => record.id))
+      if (!next.length) break
+      const candidate = next[0]
+      const base = verified.get(candidate.parsed.base)
+      if (!Array.isArray(candidate.parsed.writers) ||
+          (candidate.parsed.base !== repoId &&
+            (base?.parsed.ref !== ref || ((base.parsed.policy ?? null) !== (policy?.id ?? null) &&
+              candidate.parsed.base !== policy?.parsed.base)))) throw pending()
+      policy = candidate
+    }
+    let candidates = tips.filter(record => record.parsed.ref === ref &&
+      (record.parsed.policy ?? null) === (policy?.id ?? null))
+    if (!candidates.length && policy?.parsed.base !== repoId && policy) {
+      candidates = [verified.get(policy.parsed.base)]
+    }
+    if (new Set(candidates.map(record => record.parsed.commit)).size > 1) {
+      throw conflict(candidates.map(record => record.id))
+    }
+    return { entry: candidates.sort((a, b) => a.id.localeCompare(b.id)).at(-1), policy }
+  }
+  return { repository, verified, tips, selectTip }
+}
+
+async function block(id, signal, localOnly) {
+  signal?.throwIfAborted()
+  const key = 'block:' + id
+  let bytes = await store.get(key)
+  if (bytes && await hash(bytes) === id) return bytes
+  if (localOnly) throw pending()
+  const { bundlePeerOrigins } = await import('./peer-connections')
+  for (const url of ['/api/git-blocks/' + id, '/blocks/' + id, ...bundlePeerOrigins().map(origin => origin + '/andfs/blocks/' + id)]) {
+    try {
+      const timeout = AbortSignal.timeout(5000)
+      const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        credentials: 'omit', redirect: 'error' })
+      if (!response.ok) continue
+      bytes = new Uint8Array(await response.arrayBuffer())
+      if (await hash(bytes) !== id) continue
+      await store.set(key, bytes)
+      return await store.get(key)
+    } catch { signal?.throwIfAborted() }
+  }
+  throw pending()
+}
+
+async function readPack(update, signal, localOnly) {
+  const manifest = parseManifest(await block(update.bundle.id, signal, localOnly))
+  if (manifest.size > 256 * 1024 * 1024) throw Error('Git bundle exceeds the browser size limit')
+  const bundle = new Uint8Array(manifest.size)
+  for (let first = 0; first < manifest.chunks.length; first += 6) {
+    const chunks = await Promise.all(manifest.chunks.slice(first, first + 6).map(id => block(id, signal, localOnly)))
+    for (const [index, bytes] of chunks.entries()) {
+      const offset = (first + index) * manifest.chunkSize
+      if (bytes.length !== Math.min(manifest.chunkSize, manifest.size - offset)) throw Error('Invalid Git bundle chunk size')
+      bundle.set(bytes, offset)
+    }
+  }
+  const header = decoder.decode(bundle.subarray(0, 65536))
+  const end = header.indexOf('\n\n')
+  const [version, ...lines] = header.slice(0, end).split('\n')
+  const prerequisites = lines.filter(line => line.startsWith('-')).map(line => line.slice(1, 41))
+  const base = update.bundle.baseCommit
+  if (end < 0 || !['# v2 git bundle', '# v3 git bundle'].includes(version) ||
+      !lines.includes(update.commit + ' ' + update.ref) ||
+      (base ? prerequisites.length !== 1 || prerequisites[0] !== base : prerequisites.length !== 0)) {
+    throw Error('Git bundle does not match its signed update')
+  }
+  // Git header comments can contain UTF-8. Find the byte offset independently.
+  const start = new TextEncoder().encode(header.slice(0, end + 2)).length
+  const pack = bundle.subarray(start)
+  if (decoder.decode(pack.subarray(0, 4)) !== 'PACK') throw Error('Invalid Git pack')
+  return pack
+}
+
+function packReader() {
+  const files = new Map()
+  const absent = () => Object.assign(Error('Git object unavailable'), { code: 'ENOENT' })
+  const stat = async path => {
+    if (!files.has(path)) throw absent()
+    return { isFile: () => true, isDirectory: () => false }
+  }
+  const unsupported = async () => { throw absent() }
+  const fs = { promises: {
+    readFile: async path => {
+      if (!files.has(path)) throw absent()
+      return files.get(path)
+    },
+    writeFile: async (path, bytes) => { files.set(path, bytes) },
+    readdir: async path => [...files.keys()].filter(key => key.startsWith(path + '/')).map(key => key.slice(path.length + 1)),
+    mkdir: async () => {},
+    stat,
+    lstat: stat,
+    unlink: async path => { files.delete(path) },
+    rmdir: unsupported,
+    readlink: unsupported,
+    symlink: unsupported,
+  } }
+  const options = { fs, dir: '/', gitdir: '/git', cache: {} }
+  return {
+    options,
+    async add(id, pack) {
+      const filepath = 'git/objects/pack/pack-' + id + '.pack'
+      await fs.promises.writeFile('/' + filepath, pack)
+      try { await git.indexPack({ ...options, filepath }) }
+      catch (error) { files.delete('/' + filepath); throw error }
+    },
+  }
+}
+
+async function loadUpdate(reader, selected, verified, loaded, signal, localOnly) {
+  const plan = []
+  let entry = selected
+  while (!loaded.has(entry.id)) {
+    plan.push(entry)
+    if (entry.parsed.bundle.format === 'andfs-v1') break
+    if (plan.length > 32) throw Error('Git bundle checkpoint limit exceeded')
+    entry = verified.get(entry.parsed.previous)
+    if (!entry) throw pending()
+  }
+  for (const record of plan.reverse()) {
+    const { parsed } = record
+    await reader.add(parsed.bundle.id, await readPack(parsed, signal, localOnly))
+    await git.readCommit({ ...reader.options, oid: parsed.commit })
+    loaded.add(record.id)
+    await store.set('materialized:' + record.id, true).catch(() => {})
+  }
+}
+
+const summarize = ({ oid, commit }) => ({
+  hash: oid,
+  author: commit.author.name,
+  date: new Date(commit.author.timestamp * 1000).toISOString(),
+  subject: commit.message.split('\n')[0],
+  message: commit.message,
+  parents: commit.parent,
+})
+
+function preview(bytes) {
+  if (!bytes.length) return { state: 'empty' }
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, 131072), { stream: bytes.length > 131072 })
+    if (!text.includes('\0')) return { state: bytes.length > 131072 ? 'truncated' : 'text', text }
+  } catch { /* The file contains non-text bytes. */ }
+  return { state: 'binary' }
+}
+
+async function changes(options, base, head, onlyPath) {
+  const files = await git.walk({ ...options, trees: [base, head].map(ref => ref ? git.TREE({ ref }) : null).filter(Boolean),
+    async map(path, entries) {
+      if (path === '.') return
+      if (onlyPath && path !== onlyPath && !onlyPath.startsWith(path + '/')) return null
+      const [before, after] = base ? entries : [null, entries[0]]
+      const oldType = await before?.type()
+      const newType = await after?.type()
+      if (oldType === 'tree' || newType === 'tree') return
+      if (await before?.oid() === await after?.oid() && await before?.mode() === await after?.mode()) return
+      const oldMode = (await before?.mode())?.toString(8) ?? '000000'
+      const newMode = (await after?.mode())?.toString(8) ?? '000000'
+      const previous = oldType === 'blob' ? preview(await before.content()) : {}
+      const current = newType === 'blob' ? preview(await after.content()) : {}
+      const binary = [previous, current].some(file => ['binary', 'truncated'].includes(file.state))
+      const oldText = previous.text || ''
+      const newText = current.text || ''
+      const counts = binary ? [] : diffLines(oldText, newText)
+      const file = {
+        path, newMode, binary, status: oldMode === '000000' ? 'A' : newMode === '000000' ? 'D' : 'M',
+        added: counts.reduce((sum, part) => sum + (part.added ? part.count : 0), 0),
+        removed: counts.reduce((sum, part) => sum + (part.removed ? part.count : 0), 0),
+      }
+      if (onlyPath && !binary) {
+        const patch = createTwoFilesPatch('a/' + path, 'b/' + path, oldText, newText)
+        file.patch = { text: patch.slice(0, 131072), truncated: patch.length > 131072 }
+      }
+      return file
+    },
+  })
+  return files
+}
+
+export async function localWorkspaceSelection(readRemote, signal) {
+  const configured = import.meta.env.ANPROTO_GIT_REPO
+  const stored = await store.get('workspace-selection')
+  if (stored) return stored
+  const selection = await readRemote({ signal }).catch(error => {
+    if (!configured) throw error
+    return { repo: configured }
+  })
+  if (selection) await store.set('workspace-selection', selection)
+  return selection
+}
+
+export async function readBrowserGit(request, options) {
+  try {
+    return await readRepository(request, options)
+  } catch (error) {
+    if (error.code === 'NotFoundError') throw missing()
+    throw error
+  }
+}
+
+async function readRepository(request, { signal, localOnly = false } = {}) {
+  const { repo, kind, path = '' } = request
+  if (!repoPattern.test(repo)) throw missing()
+  const repoId = canonical(repo)
+  const readRecords = async () => await store.get('records:' + repo) || new Map()
+  let records = await readRecords()
+  // Retain previously verified data when the transport is offline.
+  if (!localOnly && (!records.size || !request.rev || !commitPattern.test(request.rev))) {
+    await refresh(repo).catch(() => {})
+    records = await readRecords()
+  }
+  const { repository, verified, tips, selectTip } = selectRecords(records, repoId)
+  const reader = packReader()
+  const loaded = new Set()
+  const ownerRefs = new Set([...verified.values()].filter(record =>
+    record.author === repository.author && !record.parsed.policy).map(record => record.parsed.ref))
+  const defaultRef = repository.parsed.defaultRef || (ownerRefs.size === 1 ? [...ownerRefs][0] : 'refs/heads/master')
+  async function resolve(rev) {
+    if (rev?.startsWith('update:')) {
+      const pin = rev.slice(7)
+      const entry = verified.get(repoPattern.test(pin) ? canonical(pin) : pin)
+      if (!entry) throw pending()
+      await loadUpdate(reader, entry, verified, loaded, signal, localOnly)
+      return { entry, commit: entry.parsed.commit, pinnedUpdate: entry.id }
+    }
+    if (commitPattern.test(rev)) {
+      const exact = [...verified.values()].filter(record => record.parsed.commit === rev)
+      const candidates = exact.length ? exact : [...tips, ...verified.values()]
+      for (const entry of new Set(candidates)) {
+        try {
+          await loadUpdate(reader, entry, verified, loaded, signal, localOnly)
+          await git.readCommit({ ...reader.options, oid: rev })
+          return { entry, commit: rev }
+        } catch (error) {
+          signal?.throwIfAborted()
+          if (!error.pending && error.code !== 'NotFoundError') throw error
+        }
+      }
+      throw pending()
+    }
+    if (/^[0-9a-f]{7,39}$/i.test(rev || '')) throw Object.assign(Error('A full commit hash is required'), { status: 400 })
+    const ref = rev ? (rev.startsWith('refs/') ? rev : 'refs/heads/' + rev) : defaultRef
+    const { entry, policy } = selectTip(ref)
+    if (!entry && (rev || (!policy && verified.size))) throw pending()
+    if (entry) {
+      await loadUpdate(reader, entry, verified, loaded, signal, localOnly)
+      const history = [entry]
+      const checked = new Set()
+      while (history.length) {
+        signal?.throwIfAborted()
+        const current = history.pop()
+        if (checked.has(current.id)) continue
+        checked.add(current.id)
+        for (const id of [current.parsed.previous, ...(current.parsed.mergeParents || [])].filter(Boolean)) {
+          const previous = verified.get(id)
+          if (previous.parsed.commit !== current.parsed.commit &&
+              !await git.isDescendent({ ...reader.options, oid: current.parsed.commit, ancestor: previous.parsed.commit })
+                .catch(error => { if (error.code === 'NotFoundError') return false; throw error })) {
+            throw conflict([current.id, id])
+          }
+          history.push(previous)
+        }
+      }
+    }
+    return { entry, policy, commit: entry?.parsed.commit ?? null }
+  }
+  let selected
+  try { selected = await resolve(kind === 'compare' ? request.head : request.rev) }
+  catch (error) {
+    if (!localOnly && error.pending && records.size && commitPattern.test(request.rev) && !request.synced) {
+      await refresh(repo).catch(() => {})
+      return readBrowserGit({ ...request, synced: true }, { signal })
+    }
+    throw error
+  }
+  const { options } = reader
+  const { entry, commit, pinnedUpdate } = selected
+  const update = entry?.parsed
+  const policy = selected.policy || records.get(update?.policy)
+  const ref = update?.ref || defaultRef
+  const data = { repository: { id: repo, recordId: repoId, name: repository.parsed.name,
+    owner: repository.author, ref, updateId: entry?.id, policyId: policy?.id,
+    policyEpoch: policy?.parsed.epoch ?? 0, writers: policy?.parsed.writers ?? [] },
+    revision: { commit, ref }, path, pinnedUpdate }
+  if (kind === 'refs') return { ...data, tags: [], branches: [...new Set(tips.map(record => record.parsed.ref))]
+    .sort().map(ref => ({ ref, name: ref.slice(11) })) }
+  if (!commit) return { ...data, entries: [] }
+  switch (kind) {
+    case 'overview':
+    case 'tree': {
+      const { tree } = await git.readTree({ ...options, oid: commit, filepath: path || undefined })
+      const entries = tree.slice(0, 1000).map(item => ({ name: item.path, type: item.type }))
+      const readme = kind === 'overview' && tree.find(item => item.type === 'blob' && /^readme(?:\.|$)/i.test(item.path))
+      return { ...data, entries, truncated: tree.length > entries.length, ...(readme && {
+        readme: { path: readme.path, ...preview((await git.readBlob({ ...options, oid: readme.oid })).blob) },
+      }) }
+    }
+    case 'blob': {
+      const { blob } = await git.readBlob({ ...options, oid: commit, filepath: path })
+      return { ...data, file: preview(blob) }
+    }
+    case 'commits': {
+      const offset = Math.max(0, Math.min(10000, Number.parseInt(request.offset, 10) || 0))
+      const log = await git.log({ ...options, ref: commit, depth: offset + 51 })
+      return { ...data, offset, hasMore: log.length > offset + 50, commits: log.slice(offset, offset + 50).map(summarize) }
+    }
+    case 'commit':
+    case 'diff':
+    case 'compare': {
+      const details = summarize(await git.readCommit({ ...options, oid: commit }))
+      const base = kind === 'compare' ? (await resolve(request.base)).commit : details.parents[0]
+      const files = await changes(options, base, commit, path)
+      if (path) {
+        if (!files[0]) throw missing()
+        return { ...data, base: { commit: base }, file: files[0], patch: files[0].patch }
+      }
+      if (kind === 'commit') return { ...data, details, files }
+      const ancestors = new Set((await git.log({ ...options, ref: base })).map(item => item.oid))
+      const commits = (await git.log({ ...options, ref: commit })).filter(item => !ancestors.has(item.oid)).map(summarize)
+      return { ...data, base: { commit: base }, files, totalFiles: files.length, commits: commits.slice(0, 50), totalCommits: commits.length }
+    }
+    default: throw missing()
+  }
+}

@@ -85,3 +85,16 @@ Set up or restore a key when prompted, then use the thread's reply composer or
 the author's follow control. Follows are saved per identity on the browser.
 Use a seeded local APDS replica and substitute your public key to preview your
 real feed. Disable the homepage by leaving `SITE_FEED_AUTHOR` unset.
+
+
+Workspace renders repository views from verified APDS records and AndFS
+blocks saved in IndexedDB. The first visit to a revision may need network
+access to fill the local store. Once the app shell and revision have loaded,
+the same pinned link can reload offline. Missing data leaves the pin pending.
+Branch views report conflicting signed updates or invalid ancestry. The
+server Git API and clone transport remain available during migration.
+
+Run `npm --prefix anproto-app run build` and then
+`node anproto-app/scripts/test-workspace-pending-browser.mjs` from the
+repository root to check incremental bundles, pinned recovery, local diffs,
+offline reload, and branch conflicts.

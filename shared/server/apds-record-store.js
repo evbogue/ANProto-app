@@ -29,6 +29,21 @@ export const createApdsRecordStore = ({ origin, fetchImpl = fetch, onSaved = () 
 
   const handleRequest = async request => {
     const url = new URL(request.url)
+    if (url.pathname === '/api/git-records' || /^\/api\/git-blocks\/[A-Za-z0-9_-]{43}$/.test(url.pathname)) {
+      if (request.method !== 'GET') return new Response(null, { status: 405, headers: { allow: 'GET' } })
+      const inventory = url.pathname === '/api/git-records'
+      if (inventory && !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('repo') || '')) {
+        return json({ error: 'Invalid Git repository ID' }, 400)
+      }
+      const path = inventory ? '/records' + url.search : url.pathname.replace('/api/git-blocks/', '/andfs/blocks/')
+      try {
+        const response = await requestAPDS(path)
+        return new Response(response.body, { status: response.status, headers: {
+          'content-type': inventory ? 'application/json' : 'application/octet-stream',
+          'cache-control': 'no-store',
+        } })
+      } catch { return unavailable() }
+    }
     if (url.pathname === '/api/record-sync' || url.pathname === '/api/record-sync/tips') {
       if (request.method !== 'GET') return new Response(null, { status: 405, headers: { allow: 'GET' } })
       try {

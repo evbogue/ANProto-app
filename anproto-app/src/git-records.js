@@ -1,5 +1,8 @@
+import { createBrowserStore } from '../../shared/client/runtime/browser-store.js'
 import { isMessageHash } from '../../shared/client/protocol.js'
 import { gitHref } from './git-route.js'
+
+export const gitStore = createBrowserStore('wiredove-shadcn-peer-records-git')
 
 export function gitCardType(parsed) {
   if (parsed?.anbot !== 1) return null
