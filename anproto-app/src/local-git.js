@@ -175,9 +175,11 @@ async function readPack(update, signal, localOnly) {
   const end = header.indexOf('\n\n')
   const [version, ...lines] = header.slice(0, end).split('\n')
   const prerequisites = lines.filter(line => line.startsWith('-')).map(line => line.slice(1, 41))
+  const heads = lines.filter(line => !line.startsWith('-') && !line.startsWith('@'))
   const base = update.bundle.baseCommit
   if (end < 0 || !['# v2 git bundle', '# v3 git bundle'].includes(version) ||
-      !lines.includes(update.commit + ' ' + update.ref) ||
+      !heads.includes(update.commit + ' ' + update.ref) ||
+      heads.some(line => line !== update.commit + ' ' + update.ref && line !== update.commit + ' HEAD') ||
       (base ? prerequisites.length !== 1 || prerequisites[0] !== base : prerequisites.length !== 0)) {
     throw Error('Git bundle does not match its signed update')
   }
@@ -346,7 +348,9 @@ async function readRepository(request, { signal, localOnly = false } = {}) {
         try {
           await loadUpdate(reader, entry, verified, loaded, signal, localOnly)
           await git.readCommit({ ...reader.options, oid: rev })
-          return { entry, commit: rev }
+          if (entry.parsed.commit === rev || await git.isDescendent({
+            ...reader.options, oid: entry.parsed.commit, ancestor: rev,
+          })) return { entry, commit: rev }
         } catch (error) {
           signal?.throwIfAborted()
           if (!error.pending && error.code !== 'NotFoundError') throw error
