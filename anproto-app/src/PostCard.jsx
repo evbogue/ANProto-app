@@ -31,7 +31,9 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
   return (
     <Card size="sm" className={selected ? "min-w-0 gap-2 ring-muted-foreground/40" : "min-w-0 gap-2"}>
       <MessageAuthorHeader name={author} href={permalinkHref(post.author)}
-        image={concealed ? undefined : profile?.image?.value ?? post.parsed.image}>
+        image={concealed ? undefined : profile?.image?.value ?? post.parsed.image}
+        aside={!concealed && replyContext
+          ? <ReplyContext context={replyContext} className="reply-context-header" /> : undefined}>
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
           <a href={permalinkHref(post.id)} className="hover:underline focus-visible:underline">
             <time dateTime={originalDate.toISOString()} title={dateFormat.format(originalDate)}>
@@ -61,7 +63,7 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
       </MessageAuthorHeader>
       <CardContent>
         {!concealed && replyContext && (
-          <div className="mb-2"><ReplyContext context={replyContext} /></div>
+          <div className="reply-context-below mb-2"><ReplyContext context={replyContext} /></div>
         )}
         {concealed
           ? (blocked ? 'Author blocked.' : muted ? 'Author muted.' : 'Message hidden.')

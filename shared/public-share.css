@@ -141,6 +141,7 @@ main { gap: 1.25rem; }
 a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible { outline: 3px solid #796afd; outline-offset: 2px; }
 
 .card > .reply-context { margin-bottom: 0.5rem; }
+.card-header .card-byline { min-width: 0; }
 
 .profile-qr { position: relative; }
 .profile-qr > summary { list-style: none; }

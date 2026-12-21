@@ -32,3 +32,17 @@
 .reply-context-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; }
 .reply-context-name { min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reply-context-excerpt { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Wide cards carry the context in the header row, right of the byline;
+   narrow cards keep the full-width box below the header. Both copies are
+   rendered; display:none keeps the hidden one out of the a11y tree. */
+.reply-context-header { display: none; }
+@media (min-width: 640px) {
+  .reply-context-header {
+    display: flex;
+    flex: 1 1 auto;
+    max-width: 55%;
+    margin-inline-start: auto;
+  }
+  .reply-context-below { display: none; }
+}

@@ -254,7 +254,9 @@ test('signed-out author homepage includes recent replies, but only by the site a
   assert.deepEqual(new Set(links), new Set([webID(ownReply.id), webID(ownPost.id)]))
   assert.match(html, /My latest public reply/)
   assert.doesNotMatch(html, /Another author’s reply/)
-  const context = html.match(/<a class="reply-context"[\s\S]*?<\/a>/)?.[0]
+  const context = html.match(/<a class="reply-context reply-context-header"[\s\S]*?<\/a>/)?.[0]
+  // Responsive placement: header copy for wide cards, full-width below for narrow.
+  assert.match(html, /class="reply-context reply-context-below"/)
   assert.ok(context)
   assert.ok(context.includes('href="/' + webID(parent.id) + '"'))
   assert.match(context, /Replying to Other/)
@@ -269,14 +271,14 @@ test('signed-out author homepage includes recent replies, but only by the site a
   assert.match(profile, /Parent edited/)
   assert.match(profile, /Changed since this reply/)
   assert.match(profile, /Edited parent&#39;s text/)
-  assert.ok(profile.includes('class="reply-context" href="/' + webID(unavailableID) + '"'))
+  assert.ok(profile.includes('class="reply-context reply-context-header" href="/' + webID(unavailableID) + '"'))
   assert.match(profile, /Replying to a message/)
   const orphanThread = await (await share(new Request(origin + '/' + webID(orphan.id)))).text()
   assert.match(orphanThread, /Parent message unavailable/)
   assert.ok(orphanThread.includes('href="/' + webID(unavailableID) + '"'))
   // A direct reply with its parent already in the thread doesn't repeat it.
   const thread = await (await share(new Request(origin + '/' + webID(ownReply.id)))).text()
-  assert.doesNotMatch(thread, /class="reply-context"/)
+  assert.doesNotMatch(thread, /reply-context/)
 })
 
 test('signed-out feed uses the original and ignores old signed preview links', async t => {

@@ -121,12 +121,12 @@ function markdownHTML(blocks, ctx) {
   }).join('')
 }
 
-function replyContextCard(context, { webID, avatarPaths }) {
+function replyContextCard(context, { webID, avatarPaths }, className = '') {
   const avatarPath = avatarPaths?.get(context.id)
   const avatar = context.author ? `<span class="reply-context-avatar" aria-hidden="true">${avatarPath
     ? `<img src="${escape(avatarPath)}" alt="" loading="lazy">`
     : `<span class="reply-context-initials">${escape(Array.from(context.author).slice(0, 2).join('').toUpperCase())}</span>`}</span>` : ''
-  return `<a class="reply-context" href="/${webID(context.id)}">${avatar}<span class="reply-context-copy"><span class="reply-context-head"><span class="reply-context-name">${context.author ? 'Replying to ' + escape(context.author) : 'Replying to a message'}</span>${context.parentEdited ? '<span>Parent edited</span>' : ''}${context.parentChanged ? '<span>Changed since this reply</span>' : ''}</span>${context.excerpt ? `<span class="reply-context-excerpt">${escape(context.excerpt)}</span>` : ''}</span></a>`
+  return `<a class="reply-context${className ? ' ' + className : ''}" href="/${webID(context.id)}">${avatar}<span class="reply-context-copy"><span class="reply-context-head"><span class="reply-context-name">${context.author ? 'Replying to ' + escape(context.author) : 'Replying to a message'}</span>${context.parentEdited ? '<span>Parent edited</span>' : ''}${context.parentChanged ? '<span>Changed since this reply</span>' : ''}</span>${context.excerpt ? `<span class="reply-context-excerpt">${escape(context.excerpt)}</span>` : ''}</span></a>`
 }
 
 function card(post, ctx, depth = null) {
@@ -158,7 +158,8 @@ function card(post, ctx, depth = null) {
     <a class="avatar" href="/${webID(post.author)}" tabindex="-1" aria-hidden="true">${avatar}</a>
     <div class="card-byline"><a class="author" href="/${webID(post.author)}">${escape(author)}</a>
     <span class="card-meta"><a class="date" href="${escape(staticHref)}" aria-label="Posted ${escape(date.toUTCString())}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a>${post.edited ? ' · Edited' : ''}${post.recipient ? ` · <a class="recipient" href="/${webID(post.recipient.id)}">To ${escape(post.recipient.name)}</a>` : ''}</span></div>
-  </header>${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx) : ''}<div class="body">${markdownHTML(parseMessageBody(body), ctx)}${player}</div><footer class="card-actions">
+    ${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-header') : ''}
+  </header>${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-below') : ''}<div class="body">${markdownHTML(parseMessageBody(body), ctx)}${player}</div><footer class="card-actions">
     <a class="card-action" href="${escape(replyHref)}">${replyIcon} Reply</a>
     <a class="card-action" href="${escape(staticHref)}">${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}</a>
     <button class="card-action" type="button" data-copy="${escape(shareURL)}" data-copy-label="Share">${shareIcon} Share</button>
