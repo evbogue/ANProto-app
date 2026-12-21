@@ -1,6 +1,6 @@
 # Recover missing Git blocks through Anproto gossip
 
-Ready for implementation · No implementation or deployment in this order
+In progress · Shared reader and automatic Git block recovery deployed
 
 A publisher can push offline, reconnect, and eventually disconnect again. A fresh reader must then be able to open the exact signed commit from the server without a domain-hosted Git bundle or block origin. While data is missing, opening the page actively requests it and shows verified progress until the page renders.
 
@@ -15,6 +15,18 @@ The eight redundant units have been retired. The APDS bootstrap reader remains. 
 - Keep all four pre-existing relay projects enrolled. For legacy seeds without a default branch, the reader can infer a sole owner-signed branch. AndFS and ANProto previously appeared empty despite having their latest blocks.
 - ANBot is an exception. Its existing writer continues serving its legacy repository. The shared relay has the signed updates and all 47 chunks of the current full bundle, but four historical update edges fail Git ancestry checks. Preserve verification. Resolve those historical transitions separately before migrating that route. Avoid repeated materialization of rejected history.
 - Verify cold-start behavior and queue fairness under load. The shared relay still rebuilds its prepared snapshots on restart. Measure time to first usable page separately from steady-state latency. The remaining transport, delivery and progress work below stays open.
+
+## Why manual replay helped · 21 December 2026 UTC
+
+The server received the signed update for ANapp `436a860` before its bundle. The manifest was still missing after publication. Later, only four of twenty chunks were present during observation, even though the publisher had all twenty. Replaying the original record over the explicit Git peer WebSocket initiated a direct transfer and confirmed all twenty-one blocks. The first rollout also required manually queuing missing hashes. This incident is separate from the earlier gateway 503.
+
+The ordinary scan shared one recovery loop with 76 outstanding ANBot history jobs. One absent block could consume the scan budget. A manifest was processed in order, so a gap delayed requests for later chunks. Reconnecting also did not reannounce tips published while offline. The original trace cannot distinguish every timeout from a dropped connection.
+
+APDS `b7adf21` gives the selected, authorized bundle plan two workers on the shared AndFS queue. A gap no longer stops later wants. Stalled plans rotate across repositories. The loopback publisher stores tip IDs by repository, ref and author and reannounces the original signed content on its configured gossip connection after reconnect. Both changes use ordinary APDS WebSockets.
+
+- Run `node --test test/git-offline-gossip.mjs` in APDS. The previous receiver stalled with the same backlog. The new test verifies an offline push, publisher restart, a missing second chunk, later chunk arrival, recovery without another publication and a verified clone with the publisher offline.
+- Run `sh test/git-gossip.sh` for three-peer recovery. A normal push of APDS `b7adf21` delivered its manifest and three chunks to the public relay without manual replay. Verify ordinary publication by inspecting the signed update, every required block and the exact public ref separately.
+- Keep explicit publisher-side confirmation, full fallback auditing and page progress open. Reannouncing a signed tip does not prove remote storage. Never clear delivery state from a feed receipt alone.
 
 ## Evidence and limits
 
