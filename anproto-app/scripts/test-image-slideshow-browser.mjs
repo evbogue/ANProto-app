@@ -9,6 +9,7 @@ import { memoryStore } from '../../shared/vendor/andfs/stores.js'
 
 const portrait = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAAECAIAAAArjXluAAAAEElEQVR4nGP4z8AARAzYKAB3pAf53le34gAAAABJRU5ErkJggg==', 'base64')
 const landscape = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAIAAADwyuo0AAAAD0lEQVR4nGNg+M+AQMgcAGeyB/k29YCoAAAAAElFTkSuQmCC', 'base64')
+const square = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aDSsAAAAASUVORK5CYII=', 'base64')
 const store = memoryStore()
 const files = createAndFS({ store })
 const portraitID = (await files.add(portrait)).manifestHash
@@ -17,6 +18,8 @@ const largeID = (await files.add(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECA
 
 
 
+const squareID = (await files.add(square)).manifestHash
+const sharedGalleryURL = '/@fs' + fileURLToPath(new URL('../../shared/client/ui/share-gallery.js', import.meta.url))
 const root = fileURLToPath(new URL('..', import.meta.url))
 const server = await createServer({
   root,
@@ -58,6 +61,14 @@ const server = await createServer({
           }, React.createElement(PostBody, {
             body: '![Original photo](/#${largeID})',
           })))
+        } else if (location.search === '?square') {
+          createRoot(document.getElementById('app')).render(React.createElement('section', { id: 'square-app' },
+            React.createElement(PostBody, { body: '![Square photo](/#${squareID})' })))
+          const share = document.createElement('section')
+          share.id = 'square-share'
+          share.innerHTML = '<div data-share-gallery><template data-gallery-image><img src="/media/${squareID}" alt="Square photo"></template></div>'
+          document.body.append(share)
+          import('${sharedGalleryURL}')
         } else if (location.search === '?lookahead') {
           createRoot(document.getElementById('app')).render(React.createElement('main', {
             style: { paddingTop: 'calc(100vh + 150px)', display: 'grid', gridTemplateColumns: '1fr 1fr' },
@@ -268,10 +279,28 @@ try {
     } finally {
       releaseImages()
     }
+    await page.route('**/blobs/*', async route => {
+      const url = new URL(route.request().url())
+      if (url.origin !== origin) return route.abort()
+      const block = await store.get(url.pathname.split('/').at(-1))
+      return block ? route.fulfill({ body: Buffer.from(block) }) : route.fulfill({ status: 404 })
+    })
+    await page.route('**/media/' + squareID, route => route.fulfill({ contentType: 'image/png', body: square }))
+    await page.goto(origin + '/gallery-fixture.html?square')
+    for (const section of ['#square-app', '#square-share']) {
+      const gallery = page.locator(section + ' .image-gallery')
+      const cell = gallery.locator('.image-gallery-square')
+      await cell.waitFor()
+      const box = await cell.boundingBox()
+      const frame = await gallery.boundingBox()
+      assert.ok(Math.abs(box.width - frame.width) < 1, 'Square photo fills the content width')
+      assert.ok(Math.abs(box.height - box.width) < 1, 'Square photo keeps its shape')
+      assert.equal(await cell.locator('img').evaluate(img => getComputedStyle(img).objectFit), 'contain')
+    }
     assert.deepEqual(errors, [])
     await context.close()
   }
-  console.log('Slideshow, local thumbnail generation, cached loading, fallback, and AndFS image lookahead passed desktop/light and touch mobile/dark.')
+  console.log('Slideshow, local thumbnail generation, cached loading, fallback, square layouts (app and share), and AndFS image lookahead passed desktop/light and touch mobile/dark.')
 } finally {
   await browser?.close()
   await server.close()

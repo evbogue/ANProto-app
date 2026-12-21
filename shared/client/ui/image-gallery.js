@@ -16,6 +16,11 @@ export const imageRequestActive = (state) =>
 // re-checks the local cache, which may have filled through another path.
 export const imageRequestRetryVisible = (state) => state !== 'queued' && state !== 'requested';
 
+// Remember the shape of verified photos so a remounted feed row can reserve
+// its square frame before the browser loads the cached preview again.
+const squareFrames = new Map();
+const maxRememberedFrames = 192;
+
 // Registration is explicit/lazy: importing body/gallery modules has no app effects.
 class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
   set options(value) { this._options = value; this.render(); }
@@ -79,6 +84,8 @@ class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
       let loading = false;
       let previewURL;
       const previewKey = photoPreviewKey(item.cacheSource ?? item.src, this.ownerDocument.location?.origin, postPhotoPreview.variant);
+      const singleCardPhoto = cardLayout && this.items.length === 1;
+      if (singleCardPhoto && squareFrames.get(previewKey)) cell.classList.add('image-gallery-square');
       const showStatus = (label, busy = false) => {
         cell.classList.add('image-pending');
         status.hidden = false;
@@ -99,6 +106,15 @@ class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
       };
       image.addEventListener('load', () => {
         if (!this.isConnected) return;
+        if (singleCardPhoto) {
+          const square = image.naturalWidth > 0 && image.naturalWidth === image.naturalHeight;
+          cell.classList.toggle('image-gallery-square', square);
+          if (previewKey) {
+            squareFrames.delete(previewKey);
+            squareFrames.set(previewKey, square);
+            if (squareFrames.size > maxRememberedFrames) squareFrames.delete(squareFrames.keys().next().value);
+          }
+        }
         status.hidden = true;
         fallback.hidden = true;
         cell.classList.remove('image-pending');

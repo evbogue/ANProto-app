@@ -47,10 +47,14 @@ wiredove-image-gallery.image-gallery-card[data-count="1"] { grid-template-column
   display: block; width: 100%; aspect-ratio: 1; overflow: hidden; border-radius: 8px;
 }
 .image-gallery-card[data-count="1"] .image-gallery-cell {
-  /* Reserve the same frame before and after the image loads. */
+  /* Reserve the default frame when the photo shape is not known yet. */
   justify-self: center;
   width: min(100%, 640px, calc(65vh * 4 / 3));
   aspect-ratio: 4 / 3;
+}
+.image-gallery-card[data-count="1"] .image-gallery-cell.image-gallery-square {
+  width: 100%;
+  aspect-ratio: 1;
 }
 .image-gallery-card[data-count="1"] .image-gallery-tile img { object-fit: contain; }
 .image-gallery-card .image-gallery-cell .image-gallery-tile {
