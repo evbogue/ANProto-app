@@ -1,7 +1,7 @@
 import git from 'isomorphic-git'
 import { Buffer } from 'buffer/'
 import { createTwoFilesPatch, diffLines } from 'diff'
-import { gitStore as store } from './git-records'
+import { gitRepositoryDisplayName, gitStore as store } from './git-records'
 import { hash, parseManifest, validHash } from '../../shared/vendor/andfs/core.js'
 import { protocol } from './social'
 
@@ -398,7 +398,7 @@ async function readRepository(request, { signal, localOnly = false } = {}) {
   const update = entry?.parsed
   const policy = selected.policy || records.get(update?.policy)
   const ref = update?.ref || defaultRef
-  const data = { repository: { id: repo, recordId: repoId, name: repository.parsed.name,
+  const data = { repository: { id: repo, recordId: repoId, name: gitRepositoryDisplayName(repo, repository.parsed.name),
     owner: repository.author, ref, updateId: entry?.id, policyId: policy?.id,
     policyEpoch: policy?.parsed.epoch ?? 0, writers: policy?.parsed.writers ?? [] },
     revision: { commit, ref }, path, pinnedUpdate }

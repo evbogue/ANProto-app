@@ -4,6 +4,11 @@ import { gitHref } from './git-route.js'
 
 export const gitStore = createBrowserStore('wiredove-shadcn-peer-records-git')
 
+// The original signed repository record remains valid under its existing ID.
+export function gitRepositoryDisplayName(repo, signedName) {
+  return repo === 'KVK0yrjwSZEeGtWjBKXw-nqnbv0jP95DzDr2u24l9Uo' ? 'ANProto-App' : signedName
+}
+
 export function gitCardType(parsed) {
   if (parsed?.anbot !== 1) return null
   if (parsed.type === 'git-repo' && typeof parsed.name === 'string' && parsed.name.trim()) return 'Repository'

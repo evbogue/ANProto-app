@@ -8,7 +8,7 @@ import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { authorHref, authorName, permalinkHref } from './messages'
-import { gitCardLinks, gitCardType } from './git-records'
+import { gitRepositoryDisplayName, gitCardLinks, gitCardType } from './git-records'
 import { MessageAuthorHeader } from './MessageAuthorHeader'
 import { PostBody } from './PostBody'
 import { ReplyContext } from './ReplyContext'
@@ -183,7 +183,8 @@ function GitCardBody({ post, links, repoName }) {
     return () => controller.abort()
   }, [repo, commit])
 
-  const name = repoName || details?.name || (post.parsed.type === 'git-repo' && post.parsed.name.trim()) || 'Repository ' + id.slice(0, 12)
+  const name = gitRepositoryDisplayName(repo,
+    repoName || details?.name || (post.parsed.type === 'git-repo' && post.parsed.name.trim()) || 'Repository ' + id.slice(0, 12))
   const repoDescription = typeof description === 'string' ? description.trim().split(/\r?\n/, 1)[0] : ''
   return <div className="min-w-0 space-y-2">
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
