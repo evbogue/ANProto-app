@@ -7,7 +7,7 @@ import { isMessageHash } from '../../shared/client/protocol.js'
 import { fetchConventionalImage, fetchPeerMedia } from './peer-media'
 import { resolvePeerImage } from './peer-sync'
 import { previewMediaStore } from './social'
-import { appendFormattedText } from '../../shared/client/ui/body.js'
+import { appendFormattedBlocks, parseMessageBody } from '../../shared/client/ui/body.js'
 import { mediaMime } from '../../shared/client/ui/hash-media.js'
 import { gitHref } from './git-route.js'
 import { useImageSlideshow } from './hooks/use-image-slideshow'
@@ -77,14 +77,14 @@ async function renderLocalBlob(target, url, signal) {
   }
 }
 
-export function PostBody({ body, attachment }) {
+export function PostBody({ body, attachment, blocks }) {
   const container = useRef(null)
   const slideshow = useImageSlideshow()
   useLayoutEffect(() => {
     const target = container.current
     const fragment = target.ownerDocument.createDocumentFragment()
     const playable = isAndFSPlayableMedia(attachment) ? attachment : null
-    const localBlob = localBlobURL((body || '').trim().replace(/^blob:http(s?)\\:/, 'blob:http$1:'))
+    const localBlob = !blocks && localBlobURL((body || '').trim().replace(/^blob:http(s?)\\:/, 'blob:http$1:'))
     if (localBlob && !playable) {
       const controller = new AbortController()
       target.replaceChildren()
@@ -99,7 +99,7 @@ export function PostBody({ body, attachment }) {
       else void renderLocalBlob(target, localBlob, controller.signal)
       return () => { observer?.disconnect(); controller.abort() }
     }
-    appendFormattedText(fragment, playable ? attachmentDisplayBody({ ...playable, body }) : body, {
+    appendFormattedBlocks(fragment, blocks ?? parseMessageBody(playable ? attachmentDisplayBody({ ...playable, body }) : body), {
       resolveLink: resolvePostLink,
       layout: 'card',
       acceptMarkdownImage: src => Boolean(andfsImageMetadata(src) || localBlobURL(src) || isMessageHash(src)),
@@ -126,7 +126,7 @@ export function PostBody({ body, attachment }) {
       }
     }
     return () => disposeMedia(target)
-  }, [body, attachment, slideshow.open])
+  }, [body, attachment, blocks, slideshow.open])
 
   return <>
     <div ref={container} className="preview-post-body overflow-x-auto [overflow-wrap:anywhere]" />

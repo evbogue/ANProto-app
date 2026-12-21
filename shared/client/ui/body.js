@@ -160,6 +160,10 @@ function renderBlocks(target, blocks, options, doc) {
   }
 }
 
+export function appendFormattedBlocks(target, blocks, options = {}) {
+  renderBlocks(target, blocks, options, target.ownerDocument);
+}
+
 export function appendFormattedText(target, text, options = {}) {
-  renderBlocks(target, parseMessageBody(text), options, target.ownerDocument);
+  appendFormattedBlocks(target, parseMessageBody(text), options);
 }

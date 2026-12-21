@@ -24,7 +24,10 @@ try {
   const author = await an.gen()
   const records = []
   for (let i = 0; i < 30; i++) {
-    records.push(await protocol.compose(author, 'Profile history fixture ' + i, {
+    const body = 'Profile history fixture ' + i + (i === 29
+      ? '\n\n> The quote keeps its Markdown.\n\n[Source](https://example.org/source) ' + 'Details follow. '.repeat(30)
+      : '')
+    records.push(await protocol.compose(author, body, {
       name: 'History fixture', ...(i ? { previous: records.at(-1).id } : {}),
     }))
     // Preserve deterministic chronology even on fast machines.
@@ -52,7 +55,7 @@ try {
     child.once('exit', code => { clearTimeout(timer); fail(Error('App exited ' + code)) })
   })
 
-  browser = await chromium.launch()
+  browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
   const context = await browser.newContext({ viewport: { width: 390, height: 680 },
     isMobile: true, hasTouch: true, serviceWorkers: 'block' })
   const requested = []
@@ -81,6 +84,14 @@ try {
   const page = await context.newPage()
   await page.goto(origin + '/#author/' + encodeURIComponent(key))
   await page.getByText('Profile history fixture 29', { exact: true }).waitFor({ timeout: 15000 })
+  const featured = page.locator('[data-post-id="' + records[29].id + '"]')
+  await featured.locator('blockquote').getByText('The quote keeps its Markdown.').waitFor()
+  assert.equal(await featured.getByRole('link', { name: 'Source', exact: true }).getAttribute('href'), 'https://example.org/source')
+  const more = featured.getByRole('button', { name: 'Show more' })
+  assert.equal(await more.getAttribute('aria-expanded'), 'false')
+  await more.click()
+  await featured.getByRole('button', { name: 'Show less' }).click()
+  await featured.locator('blockquote').getByText('The quote keeps its Markdown.').waitFor()
   const button = page.getByRole('button', { name: /load (older|more) posts/i })
   assert.equal(await button.count(), 0)
   assert.equal(requested.includes(records[17].id), false, 'older history should wait until near the bottom')

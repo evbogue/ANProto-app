@@ -1,40 +1,81 @@
 import { parseMessageBody, plainTextEntities } from '../../shared/client/ui/body.js'
 
 export const feedPostLimit = 280
-const graphemes = typeof Intl.Segmenter === 'function'
+const segmenter = typeof Intl.Segmenter === 'function'
   ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
+function segments(text, limit) {
+  const result = []
+  for (const part of segmenter ? segmenter.segment(text) : text) {
+    result.push(typeof part === 'string' ? part : part.segment)
+    if (result.length > limit) break
+  }
+  return result
+}
+const encode = text => text.replace(/[&<>]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[char])
+const unitText = unit => unit.br ? ' ' : unit.literal ? unit.text : plainTextEntities(unit.text)
 
-// Count the visible words, not Markdown syntax, media URLs, or link targets.
-// Return plain text so a cutoff never splits a Markdown link or a code fence.
+// Truncate the parsed model, never Markdown source. Keep inline wrappers,
+// quote/list hierarchy, and safe link targets for the normal renderer.
 export function feedPostExcerpt(body) {
   if (!body || body.length <= feedPostLimit) return null
-  const parts = []
-  function collect(block) {
-    if (block.units) parts.push(block.units.map(unit => unit.br ? ' ' : unit.literal ? '' : plainTextEntities(unit.text)).join(''))
-    if (block.code) parts.push(plainTextEntities(block.code))
-    for (const child of block.children ?? []) collect(child)
-  }
-  for (const block of parseMessageBody(body)) collect(block)
-  const text = parts.join(' ').replace(/\s+/gu, ' ').trim()
-  if (text.length <= feedPostLimit) return null
-  const units = graphemes ? [...graphemes.segment(text)].map(({ segment }) => segment) : [...text]
-  if (units.length <= feedPostLimit) return null
-  const clipped = units.slice(0, feedPostLimit).join('')
-  const split = clipped.lastIndexOf(' ')
-  return (split >= clipped.length * .8 && units[feedPostLimit] !== ' ' ? clipped.slice(0, split) : clipped).trimEnd() + '…'
-}
+  const blocks = parseMessageBody(body)
+  const media = []
+  let remaining = feedPostLimit
+  let seenText = false
+  let truncated = false
+  let addEllipsis
 
-// Media-only Markdown for a collapsed post: Show more/less truncates text,
-// never hides photos. Attachment media is rendered by PostBody separately.
-export function feedPostMedia(body) {
-  if (!body) return ''
-  const images = []
-  function collect(block) {
-    if (block.images) images.push(...block.images)
-    for (const child of block.children ?? []) collect(child)
+  function clip(block) {
+    if (block.images) {
+      media.push(block)
+      return null
+    }
+    if (block.children) {
+      // Still visit all descendants so images beyond the cutoff stay visible.
+      const children = block.children.map(clip).filter(Boolean)
+      return children.length ? { ...block, children } : null
+    }
+    if (truncated) return null
+    if (!block.units && block.code === undefined) return block
+    if (seenText) remaining--
+    seenText = true
+    if (block.code !== undefined) {
+      const chars = segments(block.code, remaining)
+      if (chars.length <= remaining) {
+        remaining -= chars.length
+        const result = { ...block }
+        addEllipsis = () => { result.code += '…' }
+        return result
+      }
+      truncated = true
+      if (remaining <= 0) return null
+      const result = { ...block, code: chars.slice(0, remaining).join('').trimEnd() }
+      addEllipsis = () => { result.code += '…' }
+      return result
+    }
+    const units = []
+    for (const unit of block.units) {
+      const chars = segments(unitText(unit), remaining)
+      if (chars.length <= remaining) {
+        remaining -= chars.length
+        units.push(unit)
+        if (!unit.br && chars.length) addEllipsis = () => units.push({ text: '…' })
+        continue
+      }
+      truncated = true
+      if (remaining > 0 && !unit.br) {
+        const prefix = chars.slice(0, remaining).join('').trimEnd()
+        if (prefix) {
+          units.push({ ...unit, text: unit.literal ? prefix : encode(prefix) })
+          addEllipsis = () => units.push({ text: '…' })
+        }
+      }
+      break
+    }
+    return units.length ? { ...block, units } : null
   }
-  for (const block of parseMessageBody(body)) collect(block)
-  return images.filter(image => image.src)
-    .map(image => `![${plainTextEntities(image.alt).replace(/[\[\]]/g, '')}](<${plainTextEntities(image.src).replace(/>/g, '%3E')}>)`)
-    .join('\n\n')
+  const excerpt = blocks.map(clip).filter(Boolean)
+  if (!truncated) return null
+  addEllipsis?.()
+  return [...excerpt, ...media]
 }

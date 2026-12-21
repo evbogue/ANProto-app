@@ -12,7 +12,8 @@ import { gitRepositoryDisplayName, gitCardLinks, gitCardType } from './git-recor
 import { MessageAuthorHeader } from './MessageAuthorHeader'
 import { PostBody } from './PostBody'
 import { ReplyContext } from './ReplyContext'
-import { feedPostExcerpt, feedPostMedia } from './feed-post-excerpt'
+import { feedPostExcerpt } from './feed-post-excerpt'
+import { attachmentDisplayBody } from '../../shared/client/andfs.js'
 import { ShareLink } from './ShareLink'
 
 const actionClass = 'max-sm:px-1.5 text-muted-foreground hover:bg-accent focus-visible:bg-accent dark:hover:bg-accent'
@@ -140,18 +141,12 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
 function FeedPostBody({ body, attachment }) {
   const id = useId()
   const [expanded, setExpanded] = useState(false)
-  const excerpt = useMemo(() => feedPostExcerpt(body), [body])
-  const media = useMemo(() => feedPostMedia(body), [body])
+  const excerpt = useMemo(() => feedPostExcerpt(attachmentDisplayBody({ ...attachment, body })), [body, attachment])
   if (!excerpt) return <PostBody body={body} attachment={attachment} />
-  const hasAttachmentMedia = Boolean(attachment?.blob || attachment?.andfs)
   return (
     <>
       <div id={id}>
-        {expanded ? <PostBody body={body} attachment={attachment} />
-          : <>
-              <p className="[overflow-wrap:anywhere]">{excerpt}</p>
-              {(media || hasAttachmentMedia) && <PostBody body={media} attachment={attachment} />}
-            </>}
+        <PostBody body={body} attachment={attachment} blocks={expanded ? undefined : excerpt} />
       </div>
       <Button type="button" variant="link" className="mt-1 px-0"
         aria-expanded={expanded} aria-controls={id}
