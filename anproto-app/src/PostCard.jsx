@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { authorHref, authorName, socialHref } from './messages'
+import { authorHref, authorName, permalinkHref } from './messages'
 import { gitCardLinks, gitCardType } from './git-records'
 import { MessageAuthorHeader } from './MessageAuthorHeader'
 import { PostBody } from './PostBody'
@@ -30,10 +30,10 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
   const concealed = blocked || muted || hidden
   return (
     <Card size="sm" className={selected ? "min-w-0 gap-2 ring-muted-foreground/40" : "min-w-0 gap-2"}>
-      <MessageAuthorHeader name={author} href={socialHref(post.author)}
+      <MessageAuthorHeader name={author} href={permalinkHref(post.author)}
         image={concealed ? undefined : profile?.image?.value ?? post.parsed.image}>
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-          <a href={socialHref(post.id)} className="hover:underline focus-visible:underline">
+          <a href={permalinkHref(post.id)} className="hover:underline focus-visible:underline">
             <time dateTime={originalDate.toISOString()} title={dateFormat.format(originalDate)}>
               {human(post.timestamp)}
             </time>
@@ -80,7 +80,7 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
               </Button>
             ) : (
               <Button asChild variant="ghost" size="sm" className={actionClass}>
-                <a href={socialHref(post.id)}>{replyCount} {replyCount === 1 ? 'reply' : 'replies'}</a>
+                <a href={permalinkHref(post.id)}>{replyCount} {replyCount === 1 ? 'reply' : 'replies'}</a>
               </Button>
             )}
             <ShareLink id={post.id} className={actionClass} />

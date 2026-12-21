@@ -2,6 +2,20 @@ import { isMessageHash } from '../../shared/client/protocol.js'
 
 export const shortPublicKey = key => key.slice(0, 8) + '…' + key.slice(-5)
 export const socialHref = id => '#' + id
+// Permalink anchors carry the public share path (/webID) so copying the
+// link gives crawlers a server-rendered page with the post text in its
+// Open Graph tags. A fragment (#id) is never sent to the server, so
+// previews of fragment links only ever show the generic site card.
+// Normal clicks are intercepted in useHash and stay in the app.
+const shareOrigin = typeof document !== 'undefined'
+  && document.querySelector('meta[name="public-share-origin"]')?.content
+export const permalinkHref = id => shareOrigin
+  ? new URL('/' + id.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), shareOrigin).href
+  : socialHref(id)
+export const permalinkID = pathname => {
+  const match = /^\/([\w-]{43})$/.exec(pathname)
+  return match ? match[1].replace(/-/g, '+').replace(/_/g, '/') + '=' : null
+}
 export const authorHref = id => '#author/' + encodeURIComponent(id)
 export const replyParentId = post => [post.parsed.replyHash, post.parsed.reply].find(isMessageHash)
 

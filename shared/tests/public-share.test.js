@@ -126,6 +126,10 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert(html.includes('data-copy="' + origin + '/' + pathID + '"'))
   assert(html.includes('>1 reply</a>') || html.includes('>0 replies</a>'))
   const withPhotoHTML = await (await request('/' + webID(withPhoto.id))).text()
+  // Text-only post preview: post text in OG description, author avatar
+  // (not the generic site mark) as OG image.
+  assert(withPhotoHTML.includes('<meta property="og:description" content="Photo post">'))
+  assert(withPhotoHTML.includes('<meta property="og:image" content="' + origin + '/media/' + image + '">'))
   assert(withPhotoHTML.includes('class="avatar" href="/' + webID(reply.author) + '" tabindex="-1" aria-hidden="true"><img src="/media/' + image + '" alt=""'))
   const barePhotoHTML = await (await request('/' + webID(barePhoto.id))).text()
   assert(barePhotoHTML.includes('class="avatar" href="/' + webID(reply.author) + '" tabindex="-1" aria-hidden="true"><img src="/blobs/' + 'D'.repeat(43) + '%3D" alt=""'))

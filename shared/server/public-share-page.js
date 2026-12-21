@@ -227,7 +227,7 @@ ${bar(ctx, '')}
 </body></html>`
 }
 
-export function renderSharePage({ canonicalOrigin, canonical, id, post, profile, ancestors = [], replies = [], repliesTotal = replies.length, missingParent = false, items, nextBefore = null, authorProfiles = {}, webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar }) {
+export function renderSharePage({ canonicalOrigin, canonical, id, post, profile, ancestors = [], replies = [], repliesTotal = replies.length, missingParent = false, items, nextBefore = null, authorProfiles = {}, webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar, authorAvatar }) {
   const siteName = siteNameOf(canonicalOrigin)
   const appRoot = homepage || sitePage ? '/app' : '/'
   const ctx = { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, avatarPaths, authorProfiles, sitePage }
@@ -239,6 +239,7 @@ export function renderSharePage({ canonicalOrigin, canonical, id, post, profile,
     : post ? clip(name, 60) + (description ? ': ' + clip(description, 80) : '') + ' on ' + siteName
     : clip(name, 100) + ' on ' + siteName
   const image = previewImage?.path ? canonicalOrigin + previewImage.path
+    : authorAvatar ? canonicalOrigin + authorAvatar
     : profileAvatar ? canonicalOrigin + profileAvatar
     : canonicalOrigin + '/anproto-app-512.png?v=2'
   const imageAlt = altText(previewImage?.alt) || (!post ? name : siteName)

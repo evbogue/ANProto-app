@@ -1,10 +1,10 @@
-import { socialHref } from './messages'
+import { permalinkHref } from './messages'
 import { AuthorAvatar } from './AuthorAvatar'
 
 export function ReplyContext({ context }) {
   if (!context) return null
   return (
-    <a className="reply-context" href={socialHref(context.id)}>
+    <a className="reply-context" href={permalinkHref(context.id)}>
       {context.author && <AuthorAvatar name={context.author} image={context.image}
         className="reply-context-avatar" fallbackClassName="reply-context-initials" />}
       <span className="reply-context-copy">

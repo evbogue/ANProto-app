@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { permalinkID } from '../messages'
 
 export function usePreference(key, fallback) {
   const storageKey = 'wiredove-shadcn:' + key
@@ -46,6 +47,18 @@ export function useHash() {
       } else setHash(location.hash.slice(1))
     }
     const onClick = event => {
+      // Permalink anchors point at the public share path for copy/preview;
+      // a plain click stays in the app via the hash route.
+      const anchor = event.target.closest?.('a[href]')
+      if (anchor && !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !anchor.target) {
+        const url = new URL(anchor.href)
+        const id = url.origin === location.origin && permalinkID(url.pathname)
+        if (id) {
+          event.preventDefault()
+          location.hash = id
+          return
+        }
+      }
       const link = event.target.closest?.('a[href="#"]')
       if (link && !location.hash && !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
         window.scrollTo({ top: 0, behavior: 'instant' })
