@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { resolveImageSource, safeImageURL } from '../../shared/client/ui/image-source.js'
+import { forgetPhotoPreview, photoPreviewKey, readPhotoPreview, rememberPhotoPreview } from '../../shared/client/ui/image-thumbnail.js'
 import { isMessageHash } from '../../shared/client/protocol.js'
 import { fetchConventionalImage, fetchPeerMedia } from './peer-media'
 import { resolvePeerImage } from './peer-sync'
 import { previewMediaStore } from './social'
 
 const mediaOptions = { store: previewMediaStore, fetchImpl: fetchPeerMedia, fetchFile: fetchConventionalImage }
+// Avatars render at 32-80px but signed crops can be 1024px PNGs (~1.8MB).
+// Reuse the gallery's Cache Storage previews at avatar size so repeat loads
+// skip AndFS block assembly, base64 data URLs, and full-size decode.
+const avatarPreview = { maxEdge: 192, limit: 32 * 1024 }
+const avatarPreviewKey = image => photoPreviewKey(image, location.origin, 'avatar')
 const warmPhotos = new Map()
 const maxPhotos = 64
 const maxPhotoChars = 4 * 1024 * 1024
@@ -34,6 +40,12 @@ function rememberWarmPhoto(image, src) {
 
 function AvatarPhoto({ image, initials, target }) {
   const [photo, setPhoto] = useState(() => ({ src: warmPhotos.get(image), loaded: warmPhotos.has(image) }))
+  const [retry, setRetry] = useState(0)
+  const previewURL = useRef(null)
+
+  useEffect(() => () => {
+    if (previewURL.current) URL.revokeObjectURL(previewURL.current)
+  }, [])
 
   useEffect(() => {
     if (!image || photo.loaded) return
@@ -41,6 +53,15 @@ function AvatarPhoto({ image, initials, target }) {
     let unsubscribe
     let observer
     async function load() {
+      // A cached avatar-size preview beats assembling the signed original.
+      if (!retry && !warmPhotos.has(image)) {
+        const cached = await readPhotoPreview(avatarPreviewKey(image), undefined, avatarPreview.limit)
+        if (cached && !controller.signal.aborted) {
+          previewURL.current = URL.createObjectURL(cached)
+          setPhoto({ src: previewURL.current, loaded: false, preview: true })
+          return
+        }
+      }
       const src = warmPhotos.get(image) ?? (
         safeImageURL(image, { resolved: true }) && image.startsWith('data:image/')
           ? image
@@ -72,18 +93,28 @@ function AvatarPhoto({ image, initials, target }) {
       unsubscribe?.()
       controller.abort()
     }
-  }, [image, photo.loaded, target])
+  }, [image, photo.loaded, retry, target])
 
   return (
     <>
       {!photo.loaded && initials}
-      {photo.src && <img data-slot="avatar-image" src={photo.src} alt="" referrerPolicy="no-referrer"
+      {photo.src && <img data-slot="avatar-image" src={photo.src} alt="" referrerPolicy="no-referrer" decoding="async"
         className={'absolute inset-0 aspect-square size-full rounded-full object-cover' + (photo.loaded ? '' : ' invisible')}
-        onLoad={() => {
-          rememberWarmPhoto(image, photo.src)
+        onLoad={event => {
+          if (!photo.preview) {
+            rememberWarmPhoto(image, photo.src)
+            void rememberPhotoPreview(avatarPreviewKey(image), event.currentTarget, undefined, undefined, avatarPreview)
+          }
           setPhoto(current => current.src === photo.src && !current.loaded ? { ...current, loaded: true } : current)
         }}
         onError={() => {
+          if (photo.preview) {
+            // Drop the bad preview and fall back to the signed original.
+            void forgetPhotoPreview(avatarPreviewKey(image))
+            setPhoto({ loaded: false })
+            setRetry(value => value + 1)
+            return
+          }
           if (warmPhotos.get(image) === photo.src) removeWarmPhoto(image)
           setPhoto(current => current.src === photo.src ? { loaded: false } : current)
         }} />}

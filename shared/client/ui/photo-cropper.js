@@ -35,7 +35,7 @@ export async function createPhotoCropper(stage, preview, source, settings, onCha
   };
   const outputSize = () => {
     const [a,b,c,d] = image.$getTransform();
-    return Math.max(1, Math.floor(Math.min(1024, selection.width / Math.hypot(a,b), selection.height / Math.hypot(c,d)) + 1e-6));
+    return Math.max(1, Math.floor(Math.min(256, selection.width / Math.hypot(a,b), selection.height / Math.hypot(c,d)) + 1e-6));
   };
   // Keep every square-crop corner inside the rotated source, including after pan.
   const fit = () => {
@@ -88,9 +88,13 @@ export async function createPhotoCropper(stage, preview, source, settings, onCha
       fit();
       const size = outputSize();
       const output = await selection.$toCanvas({ width: size, height: size, beforeDraw(context) { context.imageSmoothingEnabled = true; context.imageSmoothingQuality = 'high'; } });
-      const blob = await new Promise(resolve => output.toBlob(resolve, 'image/png'));
+      // Avatars display at 32-80px; a 256px WebP crop is a few tens of KB
+      // where the old 1024px PNG reached ~1.8MB and loaded slowly for everyone.
+      let blob = await new Promise(resolve => output.toBlob(resolve, 'image/webp', 0.85));
+      if (blob?.type !== 'image/webp') blob = await new Promise(resolve => output.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('Could not create the cropped photo');
-      return { file: new File([blob], 'profile-photo.png', { type: 'image/png' }), data: output.toDataURL('image/png'), crop: { ...getSettings(), output_size: size } };
+      const extension = blob.type === 'image/webp' ? 'webp' : 'png';
+      return { file: new File([blob], 'profile-photo.' + extension, { type: blob.type }), data: output.toDataURL(blob.type, 0.85), crop: { ...getSettings(), output_size: size } };
     },
     destroy() { disposed = true; pending++; cancelAnimationFrame(frameId); resize.disconnect(); cropper.destroy(); }
   };

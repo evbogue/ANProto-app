@@ -47,3 +47,28 @@ test('cache derives only a bounded local preview from the displayed original', a
   await rememberPhotoPreview(key, image, AbortSignal.abort(), storage)
   assert.equal(entries.size, 0)
 })
+
+test('avatar variant is a separate smaller preview', async () => {
+  const avatarKey = photoPreviewKey('/#' + hash, origin, 'avatar')
+  assert.equal(avatarKey, origin + '/.photo-preview/avatar/andfs/' + hash)
+  assert.notEqual(avatarKey, key)
+  assert.equal(photoPreviewKey('/#' + hash, origin, '../etc'), null)
+  assert.deepEqual(photoPreviewSize(1024, 1024, 192), [192, 192])
+  const entries = new Map()
+  const storage = { open: async () => ({
+    match: async key => entries.get(key)?.clone(),
+    put: async (key, value) => entries.set(key, value),
+    keys: async () => [...entries.keys()],
+    delete: async key => entries.delete(key),
+  }) }
+  const image = {
+    src: 'avatar-original', naturalWidth: 1024, naturalHeight: 1024,
+    ownerDocument: { createElement: () => ({
+      getContext: () => ({ drawImage: (img, x, y, width, height) => assert.deepEqual([width, height], [192, 192]) }),
+      toBlob: callback => callback(new Blob(['avatar-preview'], { type: 'image/webp' })),
+    }) },
+  }
+  await rememberPhotoPreview(avatarKey, image, undefined, storage, { maxEdge: 192, limit: 32 * 1024 })
+  assert.equal(await (await readPhotoPreview(avatarKey, storage, 32 * 1024)).text(), 'avatar-preview')
+  assert.equal(await readPhotoPreview(avatarKey, storage, 4), null, 'oversized previews are rejected')
+})
