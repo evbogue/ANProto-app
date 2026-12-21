@@ -815,7 +815,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
       {!readOnly && !inlineStatus && !composerOpen && renderDeliveryStatus()}
       {!readOnly && (
         <Dialog open={composerOpen} onOpenChange={open => { if (!busy) setComposerOpen(open) }}>
-          <DialogContent aria-describedby={undefined} showCloseButton={!busy}
+          <DialogContent aria-describedby={undefined} showCloseButton={!busy} data-composer-dialog
             className="flex min-h-0 flex-col overflow-hidden pt-10 sm:max-w-xl"
             onOpenAutoFocus={event => {
               const field = composer.current || reviewHeading.current

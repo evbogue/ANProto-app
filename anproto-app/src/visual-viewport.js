@@ -13,4 +13,9 @@ export function trackVisualViewport() {
   update()
   viewport.addEventListener('resize', update, { passive: true })
   viewport.addEventListener('scroll', update, { passive: true })
+  // With interactive-widget=resizes-content the layout viewport also
+  // resizes for the keyboard; listen there too, and refresh on focus so
+  // a dialog opened into an already-open keyboard gets current values.
+  window.addEventListener('resize', update, { passive: true })
+  window.addEventListener('focusin', update, { passive: true })
 }
