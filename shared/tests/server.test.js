@@ -163,9 +163,13 @@ test('Node HTTP routes, signatures, media, notifications and disk restart', asyn
       assert.equal((await get('/api/media', { method: 'POST', body: original })).status, 400)
     })
     const blobID = 'anblob:v1:raw:sha256:legacy-fixture'
-    await t.test('historical blob PUT/GET/HEAD and invalid IDs', async () => {
-      const path = '/blobs/' + encodeURIComponent(blobID)
-      assert.equal((await get(path, { method: 'PUT', body: 'historical bytes' })).status, 204)
+    await t.test('historical blobs remain readable and reject writes', async () => {
+      const key = encodeURIComponent(blobID)
+      const path = '/blobs/' + key
+      await fs.writeFile(join(f.data, 'blobs', key), 'historical bytes')
+      const put = await get(path, { method: 'PUT', body: 'changed bytes' })
+      assert.equal(put.status, 405)
+      assert.equal(put.headers.get('allow'), 'GET, HEAD')
       const response = await get(path); assert.equal(await response.text(), 'historical bytes'); assert.equal(response.headers.get('access-control-allow-origin'), '*')
       assert.equal((await get(path, { method: 'HEAD' })).headers.get('content-length'), '16')
       assert.equal((await get('/blobs/invalid')).status, 400)
@@ -203,7 +207,7 @@ test('Node HTTP routes, signatures, media, notifications and disk restart', asyn
           const next = { id: await an.hash(signature), signature, content }
           assert.equal((await get('/api/application', { method: 'POST', body: JSON.stringify(next) })).status, 200)
           expectedRecords.push(next)
-          assert.equal((await get('/blobs/' + encodeURIComponent(blobID), { method: 'PUT', body: 'historical bytes' })).status, 204)
+          assert.equal((await get('/blobs/' + encodeURIComponent(blobID), { method: 'PUT', body: 'changed bytes' })).status, 405)
         }
         await server.stop(); server = null
       })

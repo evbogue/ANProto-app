@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
-export async function ingestRecoveryFixtures({ fixtures, origin, apdsOrigin, images }) {
+export async function ingestRecoveryFixtures({ fixtures, origin, apdsOrigin, data, images }) {
   const inventory = JSON.parse(await fs.readFile(path.join(fixtures, 'inventory.json'), 'utf8'))
   const records = JSON.parse(await fs.readFile(path.join(fixtures, 'records.json'), 'utf8'))
   for (const record of records) {
@@ -16,10 +16,7 @@ export async function ingestRecoveryFixtures({ fixtures, origin, apdsOrigin, ima
     assert.equal(saved.id, record.id)
   }
   const legacy = inventory.media.anblob_audio
-  const response = await fetch(`${origin}/blobs/${encodeURIComponent(legacy.id)}`, {
-    method: 'PUT', body: await fs.readFile(path.join(fixtures, legacy.path)),
-  })
-  assert.equal(response.status, 204)
+  await fs.copyFile(path.join(fixtures, legacy.path), path.join(data, 'blobs', encodeURIComponent(legacy.id)))
   const blocks = path.join(fixtures, 'andfs/blocks')
   for (const hash of await fs.readdir(blocks)) {
     const result = await fetch(apdsOrigin + '/andfs/blocks/' + hash, {

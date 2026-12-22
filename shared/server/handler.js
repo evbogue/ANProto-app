@@ -199,14 +199,9 @@ export async function createWiredoveHandler({ env = processEnv, root = cwd(), no
     catch { return new Response('bad blob id', { status: 400 }) }
     if (!/^anblob:v1:(raw|chunked):sha256:[A-Za-z0-9_-]+$/.test(id)) return new Response('bad blob id', { status: 400 })
     const file = `${blobDir}/${encodeURIComponent(id)}`
-    if (request.method === 'PUT') {
-      const bytes = new Uint8Array(await request.arrayBuffer())
-      const temp = `${file}.${crypto.randomUUID()}.tmp`
-      try { await fs.writeFile(temp, bytes); await fs.rename(temp, file) }
-      finally { await fs.unlink(temp).catch(() => {}) }
-      return new Response(null, { status: 204 })
+    if (!['GET', 'HEAD'].includes(request.method)) {
+      return new Response('method not allowed', { status: 405, headers: { allow: 'GET, HEAD' } })
     }
-    if (!['GET', 'HEAD'].includes(request.method)) return new Response('method not allowed', { status: 405, headers: { allow: 'GET, HEAD, PUT' } })
     try {
       const stat = await fs.stat(file)
       return new Response(request.method === 'HEAD' ? null : await fs.readFile(file), { headers: {

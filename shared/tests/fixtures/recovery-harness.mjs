@@ -41,8 +41,7 @@ export async function createRecoveryExercise() {
       }
       // Keep this fixture server from proxying feed/alias reads upstream.
       if ((url.pathname.startsWith('/api/') && !['/api/application', '/api/media'].includes(url.pathname)) ||
-          (!['GET', 'HEAD'].includes(request.method) && url.pathname !== '/api/application' &&
-           !url.pathname.startsWith('/blobs/'))) return new Response(null, { status: 403 })
+          (!['GET', 'HEAD'].includes(request.method) && url.pathname !== '/api/application')) return new Response(null, { status: 403 })
       return handler(request)
     })
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve) })

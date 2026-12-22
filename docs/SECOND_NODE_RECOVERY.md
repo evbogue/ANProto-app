@@ -15,8 +15,8 @@ directories and loopback ports. Nothing is deployed or publicly published.
 
 `tests/fixtures/recovery-harness.mjs` imports fixture generation, ingestion and
 assertion helpers directly. It writes ten signed records to A's real archive API,
-a legacy anblob through its existing PUT endpoint, and AndFS blocks/media rows
-to A's durable storage. It stops A, copies the stored data to a distinct B
+AndFS blocks and media rows to A’s durable storage, and seeds a historical
+anblob file in A’s read-only blob store. It stops A, copies the stored data to a distinct B
 and starts B with the production Node handler. All temporary state is cleaned up.
 
 Direct assertions compare B's records with the fixture export, verify signatures,
