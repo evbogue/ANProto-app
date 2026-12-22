@@ -176,7 +176,9 @@ try {
   const archiveReady = new Promise(resolveReady => { releaseArchive = resolveReady })
   await page.route(url => url.pathname === '/records/sync' && !url.searchParams.has('id'), async route => {
     await archiveReady
-    if (dropsRemaining > 0) {
+    // Only fail the archive refresh under test, not a relay's recent sync.
+    const requestURL = new URL(route.request().url())
+    if (dropsRemaining > 0 && requestURL.origin === firstApp.origin && !requestURL.searchParams.has('recent')) {
       dropsRemaining--
       dropped++
       return route.abort('internetdisconnected')
