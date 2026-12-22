@@ -172,9 +172,7 @@ test('hosted app shares APDS social delivery and keeps Git authorization', async
     add: async signature => blobs.set(await an.hash(signature), signature),
     parseYaml: JSON.parse, createYaml: (meta, body) => JSON.stringify({ ...meta, body }),
     getHashLog: () => [], getOpenedLog: () => [] }
-  const image = 'data:image/png;base64,AAAA'
-  const imageHash = await an.hash(image)
-  const existing = await signed(JSON.stringify({ image: imageHash, body: 'Published before the UI move' }))
+  const existing = await signed(JSON.stringify({ body: 'Published before the UI move' }))
   let available = false
   const writes = [], cursors = []
   const session = createArtifactSession({ protocol,
@@ -187,10 +185,6 @@ test('hosted app shares APDS social delivery and keeps Git authorization', async
         cursors.push(after)
         return Response.json({ scope: 'backend-archive', records: after ? [] : [existing], cursor: 1, more: false })
       }
-      if (url.pathname === '/api/legacy-post-image') {
-        assert(url.searchParams.get('hash') === imageHash && url.searchParams.get('id') === existing.id)
-        return new Response(Uint8Array.of(0, 0, 0), { headers: { 'content-type': 'image/png' } })
-      }
       const record = JSON.parse(options.body)
       writes.push({ path: url.pathname, ...record })
       if (!available) return new Response(null, { status: 503 })
@@ -200,7 +194,6 @@ test('hosted app shares APDS social delivery and keeps Git authorization', async
   })
   await session.pull()
   assert(blobs.has(existing.id) && cursors.join(',') === '0')
-  assert(blobs.get(imageHash) === image)
   const message = await session.publish('Continue the discussion')
   assert(!message.relayed && writes[0].path === '/api/application')
   available = true

@@ -105,9 +105,8 @@ export function createWorkspaceGitGateway(value) {
     const binary = raw || bundle
     const socialWrite = url.pathname === '/posts' || url.pathname === '/profiles'
     const socialRecord = url.pathname === '/raw' && url.searchParams.has('post')
-    const socialImage = ['/api/legacy-post-image', '/wiredove/image'].includes(url.pathname)
     const socialBlock = /^\/blobs\/[A-Za-z0-9_-]{43}$/.test(url.pathname) && ['GET', 'HEAD'].includes(request.method)
-    if (!raw && !socialWrite && !socialRecord && !socialImage && !socialBlock && url.pathname !== '/sync/status' && !workspaceGitRead.test(url.pathname)) return null
+    if (!raw && !socialWrite && !socialRecord && !socialBlock && url.pathname !== '/sync/status' && !workspaceGitRead.test(url.pathname)) return null
     if (!(socialWrite ? ['POST'] : ['GET', 'HEAD']).includes(request.method)) {
       return new Response(null, { status: 405, headers: { allow: socialWrite ? 'POST' : 'GET, HEAD' } })
     }
@@ -115,14 +114,13 @@ export function createWorkspaceGitGateway(value) {
       'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
     })
     try {
-      const upstreamPath = socialImage ? '/wiredove/image' : url.pathname
-      const response = await fetch(new URL(upstreamPath + url.search, upstream.origin), {
+      const response = await fetch(new URL(url.pathname + url.search, upstream.origin), {
         redirect: 'error', signal: AbortSignal.any([request.signal, AbortSignal.timeout(bundle ? 120000 : 15000)]),
-        headers: { accept: binary || socialBlock || socialImage ? '*/*' : 'application/json', ...(socialWrite ? { 'content-type': 'application/json' } : {}) },
+        headers: { accept: binary || socialBlock ? '*/*' : 'application/json', ...(socialWrite ? { 'content-type': 'application/json' } : {}) },
         ...(socialWrite ? { method: 'POST', body: request.body, duplex: 'half' } : {}),
       })
       const type = response.headers.get('content-type')
-      if (binary || socialBlock || socialImage) {
+      if (binary || socialBlock) {
         headers.set('content-security-policy', 'sandbox')
         headers.set('content-type', response.ok && type ? type : 'application/octet-stream')
         if (bundle && response.ok) {

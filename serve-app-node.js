@@ -143,9 +143,6 @@ const server = createNodeServer(async request => {
   if (sourceGateway && request.method === 'GET' && pathname === '/gossip/poll') {
     return await sourceGateway(request) || new Response(null, { status: 404 })
   }
-  if (workspaceGateway && ['/api/legacy-post-image', '/wiredove/image'].includes(pathname)) {
-    return await workspaceGateway(request) || new Response(null, { status: 404 })
-  }
   if (shareAssetPaths.has(pathname)) return shareAssets(request)
   if ((request.method === 'POST' && notificationWrites.has(pathname)) || apiPaths.has(pathname) || (read && readPaths.test(pathname))
       || (read && (previewFiles.has(pathname) || pathname.startsWith('/assets/') || /^\/api\/git-blocks\/[A-Za-z0-9_-]{43}$/.test(pathname)))) {

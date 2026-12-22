@@ -35,7 +35,7 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
       await protocol.make(record.content)
       await protocol.add(record.signature)
     }
-    if (legacyImageURL || anbotSocial) {
+    if (legacyImageURL) {
       const parsed = await protocol.parseYaml(record.content)
       const hashes = new Set([parsed?.image, ...[...(parsed?.body || '').matchAll(/!\[[^\]]*\]\(([A-Za-z0-9+/]{43}=)\)/g)].map(match => match[1])].filter(value => /^[A-Za-z0-9+/]{43}=$/.test(value || '')))
       for (const hash of hashes) if (!await protocol.get(hash)) missingImages.set(hash, record.id)
@@ -53,25 +53,9 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
       if (stopped) return
       try {
         if (!await protocol.get(hash)) {
-          let source
-          if (legacyImageURL) {
-            const url = new URL(legacyImageURL)
-            url.searchParams.set('hash', hash)
-            source = (await request(url)).source
-          } else {
-            const url = new URL('/api/legacy-post-image', endpoint)
-            url.search = new URLSearchParams({ id: post, hash })
-            const response = await fetchImpl(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) })
-            const mime = response.headers.get('content-type')
-            if (!response.ok || !/^image\/(png|jpeg|gif|webp)$/.test(mime)) throw Error('Historical image unavailable')
-            const bytes = new Uint8Array(await response.arrayBuffer())
-            if (bytes.length > 8 * 1024 * 1024) throw Error('Historical image is too large')
-            const chunks = []
-            for (let index = 0; index < bytes.length; index += 8192) {
-              chunks.push(String.fromCharCode(...bytes.subarray(index, index + 8192)))
-            }
-            source = `data:${mime};base64,${btoa(chunks.join(''))}`
-          }
+          const url = new URL(legacyImageURL)
+          url.searchParams.set('hash', hash)
+          const { source } = await request(url)
           if (typeof source !== 'string' || !source.startsWith('data:image/') || await an.hash(source) !== hash) throw Error('Historical image verification failed')
           if (stopped) return
           await protocol.make(source)
@@ -176,7 +160,7 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
           cursor = page.cursor; more = page.more === true
           lastError = null
         }
-        if (!stopped && (legacyImageURL || anbotSocial)) await retryImages()
+        if (!stopped && legacyImageURL) await retryImages()
       })().catch(error => { lastError = error.message; throw error }).finally(() => { pulling = null })
       return pulling
     },

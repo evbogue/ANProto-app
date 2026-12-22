@@ -89,14 +89,8 @@ test('Workspace Git gateway sends legacy page links to ANProto App and forwards 
     for (const route of ['/gossip/poll', '/gossip/poll?since=0', '/gossip/heads', '/posts/' + id, '/blocks/' + id, '/profiles?author=test']) {
       assert.deepEqual(await (await fetch(server.origin + route)).json(), { path: route, method: 'GET' })
     }
-    const imageQuery = '?id=' + id + '&hash=' + id
     for (const route of ['/api/legacy-post-image', '/wiredove/image']) {
-      const response = await fetch(server.origin + route + imageQuery)
-      assert.deepEqual(await response.json(), { path: '/wiredove/image' + imageQuery, method: 'GET' })
-      assert.equal((await fetch(server.origin + route, { method: 'POST' })).status, 405)
-      const head = await fetch(server.origin + route + imageQuery, { method: 'HEAD' })
-      assert.equal(head.status, 200)
-      assert.equal(await head.text(), '')
+      assert.equal((await fetch(server.origin + route)).status, 404)
     }
     const media = '/media/' + id + '/' + id
     assert.deepEqual(await (await fetch(server.origin + media, { headers: { range: 'bytes=0-5' } })).json(),
