@@ -15,7 +15,7 @@ export async function assertRecoveryIntegrity({ aOrigin, origin, data, apdsOrigi
   const before = JSON.parse(await fs.readFile(path.join(fixtures, 'records.json'), 'utf8'))
   const records = await readAllRecords(path => fetch(origin + path))
   assert.deepEqual(records, before, 'Recovered records preserve exact signed bytes')
-  assert.deepEqual((await (await fetch(apdsOrigin + '/records')).json()).records, before)
+  assert.deepEqual(await readAllRecords(path => fetch(apdsOrigin + path)), before)
   for (const record of records) {
     assert.equal(await an.hash(record.signature), record.id)
     assert.equal((await an.open(record.signature)).substring(13), await an.hash(record.content))

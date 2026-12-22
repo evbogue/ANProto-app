@@ -54,23 +54,23 @@ async function startRelay(name) {
     })
   })
   const archive = createApdsRecordStore({ origin })
-  const read = async (after = 0, item) => {
-    const response = await archive.handleRequest(new Request(
-      'http://localhost/api/application?after=' + after,
-      item && { method: 'POST', body: JSON.stringify(item) },
-    ))
+  const request = async (path, init) => {
+    const response = await archive.handleRequest(new Request('http://localhost' + path, init))
     if (!response.ok) assert.fail(`archive returned ${response.status}: ${await response.text()}`)
     return response.text()
   }
+  const write = item => request('/api/application', { method: 'POST', body: JSON.stringify(item) })
+  const read = params => request('/records/sync?' + params)
   async function readExact(id) {
-    const response = await fetch(origin + '/records/' + encodeURIComponent(id))
-    if (!response.ok) throw Error('Exact record unavailable: ' + response.status)
-    return response.text()
+    const raw = await read(new URLSearchParams({ id }))
+    const [record] = JSON.parse(raw).records
+    if (!record || record.id !== id) throw Error('Exact record unavailable: ' + id)
+    return { record, bytes: Buffer.byteLength(raw) }
   }
-  return { read, readExact }
+  return { write, read, readExact }
 }
 
-async function readArchive(archive, previous = { cursor: 0, records: new Map() }) {
+async function readArchive(archive, previous = { records: new Map() }) {
   let cursor = previous.cursor
   const records = new Map(previous.records)
   let pages = 0
@@ -79,18 +79,28 @@ async function readArchive(archive, previous = { cursor: 0, records: new Map() }
   let firstPageMs = null
   const start = performance.now()
   while (true) {
-    const raw = await archive(cursor)
+    const params = new URLSearchParams(cursor ? { cursor } : {})
+    const raw = await archive(params)
     pages++
     bytes += Buffer.byteLength(raw)
     const page = JSON.parse(raw)
-    for (const record of page.records) {
+    const fetched = await Promise.all(page.ids.map(async id => {
+      if (records.has(id)) return records.get(id)
+      const exact = await archive(new URLSearchParams({ id }))
+      bytes += Buffer.byteLength(exact)
+      const [record] = JSON.parse(exact).records
+      assert.equal(record?.id, id)
+      verificationCount++
+      return record
+    }))
+    for (const record of fetched) {
+      if (records.has(record.id)) continue
       const opened = await an.open(record.signature)
       assert.equal(opened.slice(13), await an.hash(record.content))
       assert.equal(await an.hash(record.signature), record.id)
-      verificationCount++
       records.set(record.id, record)
     }
-    if (page.records.length && firstPageMs === null) firstPageMs = performance.now() - start
+    if (page.ids.length && firstPageMs === null) firstPageMs = performance.now() - start
     cursor = page.cursor
     if (!page.more) break
   }
@@ -140,9 +150,9 @@ async function measureCandidate(reader, relay, discover) {
     const { ids, more } = JSON.parse(raw)
     const unresolved = await reconcilePage(reader.peer, ids, async id => {
       exactRequests++
-      const raw = await relay.readExact(id)
-      exactBytes += Buffer.byteLength(raw)
-      return JSON.parse(raw)
+      const exact = await relay.readExact(id)
+      exactBytes += exact.bytes
+      return exact.record
     })
     assert.deepEqual(unresolved, [])
     if (!more) break
@@ -164,8 +174,8 @@ try {
   const [first, second] = await Promise.all([startRelay('first'), startRelay('second')])
   const targetOrder = [fixture.at(-1), ...fixture.slice(0, -1).reverse()]
   await Promise.all([
-    (async () => { for (const record of fixture.slice(0, -1)) await first.read(0, record) })(),
-    (async () => { for (const record of targetOrder) await second.read(0, record) })(),
+    (async () => { for (const record of fixture.slice(0, -1)) await first.write(record) })(),
+    (async () => { for (const record of targetOrder) await second.write(record) })(),
   ])
   const manifest = new Map(fixture.map(record => [record.id, record]))
   const target = memoryPeer()
@@ -175,10 +185,11 @@ try {
     const baseline = await readArchive(first.read)
     const warm = await readArchive(first.read, baseline)
     const switched = await readArchive(second.read, baseline)
-    const replay = await readArchive(second.read, { ...baseline, cursor: 0 })
+    const replay = await readArchive(second.read, { ...baseline, cursor: undefined })
     assert.equal(baseline.records.size, count - 1)
     assert.equal(warm.metrics.verificationCount, 0)
-    assert.deepEqual([...manifest.keys()].filter(id => !switched.records.has(id)), [fixture.at(-1).id])
+    assert.deepEqual(switched.records, manifest)
+    assert.equal(switched.metrics.verificationCount, 1)
     assert.deepEqual(replay.records, manifest)
     const reader = memoryPeer()
     await seed(reader.peer, baseline.records.values())
@@ -188,7 +199,7 @@ try {
     assert.deepEqual(reader.peer.missing(), [])
     console.log(JSON.stringify({
       run, count, coldReader: baseline.metrics, warmPoll: warm.metrics,
-      unsafeSwitch: { ...switched.metrics, missing: 1 }, resetReplay: replay.metrics, candidateSwitch,
+      safeSwitch: switched.metrics, resetReplay: replay.metrics, candidateSwitch,
     }))
   }
 } finally {

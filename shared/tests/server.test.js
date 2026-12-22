@@ -87,10 +87,10 @@ test('Workspace Git gateway sends legacy page links to ANProto App and forwards 
     assert.deepEqual(await (await fetch(server.origin + '/sync/status')).json(), { selection: { repoId: 'a'.repeat(43) + '=' } })
     assert.equal((await fetch(server.origin + '/sync/status', { method: 'POST' })).status, 405)
     const id = 'a'.repeat(43)
-    for (const route of ['/gossip/poll', '/gossip/poll?since=0', '/gossip/heads', '/posts/' + id, '/blocks/' + id, '/profiles?author=test']) {
+    for (const route of ['/gossip/heads', '/posts/' + id, '/blocks/' + id, '/profiles?author=test']) {
       assert.deepEqual(await (await fetch(server.origin + route)).json(), { path: route, method: 'GET' })
     }
-    for (const route of ['/api/legacy-post-image', '/wiredove/image']) {
+    for (const route of ['/api/legacy-post-image', '/wiredove/image', '/gossip/poll', '/gossip/poll?since=0']) {
       assert.equal((await fetch(server.origin + route)).status, 404)
     }
     const media = '/media/' + id + '/' + id
@@ -116,7 +116,7 @@ test('Node HTTP routes, signatures, media, notifications and disk restart', asyn
   const record = { id: await an.hash(signature), signature, content }
   const upstream = createServer((req, res) => {
     res.setHeader('content-type', 'application/json')
-    res.end(req.url.startsWith('/gossip/poll') ? JSON.stringify({ messages: [content, signature], nextSince: 123 }) : JSON.stringify([key.slice(0, 44)]))
+    res.end(JSON.stringify([key.slice(0, 44)]))
   })
   upstream.listen(0, '127.0.0.1'); await once(upstream, 'listening')
   f.env.FEED_ROWS_UPSTREAM = `http://127.0.0.1:${upstream.address().port}`

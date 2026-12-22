@@ -73,8 +73,8 @@ test('ANProto App records, shares, and media survive both restarts', async t => 
   const record = await signedRecord('A durable public post')
   const ack = await handler(request('/api/application', record))
   assert.equal(ack.status, 200)
-  const lookup = await fetch(apds.origin + '/records/' + encodeURIComponent(record.id))
-  assert.deepEqual(await lookup.json(), record)
+  const lookup = await fetch(apds.origin + '/records/sync?' + new URLSearchParams({ id: record.id }))
+  assert.deepEqual((await lookup.json()).records, [record])
   const bytes = Uint8Array.from({ length: 8192 }, (_, index) => index % 251)
   const { manifestHash } = await createAndFS({ store: memoryStore() }).add(bytes)
   const uploadContent = JSON.stringify({

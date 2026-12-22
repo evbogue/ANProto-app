@@ -140,9 +140,6 @@ const server = createNodeServer(async request => {
     }
     return new Response(null, { status: 404 })
   }
-  if (sourceGateway && request.method === 'GET' && pathname === '/gossip/poll') {
-    return await sourceGateway(request) || new Response(null, { status: 404 })
-  }
   if (shareAssetPaths.has(pathname)) return shareAssets(request)
   if ((request.method === 'POST' && notificationWrites.has(pathname)) || apiPaths.has(pathname) || (read && readPaths.test(pathname))
       || (read && (previewFiles.has(pathname) || pathname.startsWith('/assets/') || /^\/andfs\/blocks\/[A-Za-z0-9_-]{43}$/.test(pathname)))) {

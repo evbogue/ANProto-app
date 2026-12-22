@@ -60,7 +60,7 @@ export default defineConfig(({ mode }) => {
     throw new Error('ANPROTO_GIT_REPO must be a full ANProto repository hash in URL-safe Base64.')
   }
   const proxy = Object.fromEntries(
-    ['/records/sync', '/gossip/heads/v2', '/andfs/blocks', '/api/notifications', '/vapid-public-key', '/api/application', '/sync/status', '/gossip/poll', '/posts']
+    ['/records/sync', '/gossip/heads/v2', '/andfs/blocks', '/api/notifications', '/vapid-public-key', '/api/application', '/sync/status', '/posts']
       .map(path => [path, { target: backend, changeOrigin: true }]),
   )
   proxy['/api/git'] = { target: gitBackend, changeOrigin: true }

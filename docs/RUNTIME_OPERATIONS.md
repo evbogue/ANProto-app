@@ -128,11 +128,9 @@ chains and live records; they do not launch a separate Git inventory scan.
 
 Roll out the corresponding APDS and App commits as a pair; verify both
 current masters and test the shared record and block routes before switching
-the App. The remaining legacy APDS CLI transport routes (`/gossip/poll`,
-opaque native ANBot Git push/reader operations, and old numeric APDS
-inventory) still have standalone CLI/service and publication-script callers.
-Migrate those callers to the canonical inventory before deleting their
-server handlers. They must not be used by the current browser feed.
+the App. Native ANBot Git push/reader operations and the all-author head
+lookup still serve independent callers. The App's notification and record
+reads use the canonical inventory and do not fall back to numeric polling.
 
 The head-based implementation landed in `49a0e23`. To reproduce its local
 acceptance, build the app and run
@@ -238,9 +236,8 @@ journal and a fresh relay-only post.
    if [ "$pid" -gt 0 ]; then
      sudo awk -v RS='\0' '/^NOTIFICATIONS_RELAY_(POLL_MS|URL)=/{print}' "/proc/$pid/environ"
    fi
-   since=$(( ($(date +%s) - 300) * 1000 ))
-   curl -fsS --max-time 10 "$relay/gossip/poll?since=$since" |
-     jq -e '(.messages | type == "array") and (.nextSince | type == "number")'
+   curl -fsS --max-time 10 "$relay/records/sync?recent=1" |
+     jq -e '(.ids | type == "array") and (.cursor | type == "string")'
    ~~~
 
    If polling is already enabled, verify the effective relay URL

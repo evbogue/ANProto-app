@@ -1,3 +1,4 @@
+import { readAllRecords } from './fixtures/record-sync.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
@@ -12,8 +13,8 @@ test('second-node recovery requires restored APDS bytes and a working image adap
     await assert.rejects(exercise.assertIntegrity({ imageURL: exercise.b.origin + '/api/application' }),
       /B image adapter/)
     const bytes = await fs.readFile(exercise.imageFile)
-    const archive = await (await fetch(exercise.b.apdsOrigin + '/records')).text()
-    assert.equal(archive.includes(bytes.toString()), false, 'Signed records contain a reference, not the raw image')
+    const archive = await readAllRecords(path => fetch(exercise.b.apdsOrigin + path))
+    assert.equal(JSON.stringify(archive).includes(bytes.toString()), false, 'Signed records contain a reference, not the raw image')
     await fs.unlink(exercise.imageFile)
     await assert.rejects(exercise.assertIntegrity(), /ENOENT/)
     await fs.writeFile(exercise.imageFile, 'data:image/png;base64,AAAA')
@@ -33,6 +34,6 @@ test('second-node recovery requires restored APDS bytes and a working image adap
     // Fixture generation must not erase an existing export.
     await assert.rejects(buildRecoveryFixtures(path.dirname(chunk)), /must be empty/)
     assert.deepEqual(await fs.readFile(chunk), originalChunk)
-    assert.deepEqual(await (await fetch(exercise.b.apdsOrigin + '/records')).text(), archive)
+    assert.deepEqual(await readAllRecords(path => fetch(exercise.b.apdsOrigin + path)), archive)
   } finally { await exercise.close() }
 })

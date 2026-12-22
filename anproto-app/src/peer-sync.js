@@ -143,12 +143,14 @@ export function primePeerFeed(relay) {
       if (bootstrapAuthor) {
         const url = new URL('/gossip/heads/v2', origin)
         url.searchParams.set('author', bootstrapAuthor)
-        const data = await read(url).catch(() => null)
+        const data = await read(url)
         if (data?.version === 2 && Array.isArray(data.authors)) {
           heads = data.authors.find(row => row?.author === bootstrapAuthor)?.heads ?? []
         }
+      } else {
+        // All-author discovery has no author-scoped v2 equivalent.
+        heads = (await read(new URL('/gossip/heads', origin))).heads
       }
-      heads ??= (await read(new URL('/gossip/heads', origin))).heads
       if (!Array.isArray(heads)) throw Error('Invalid feed heads')
       signal.throwIfAborted()
       for (const head of heads) {
