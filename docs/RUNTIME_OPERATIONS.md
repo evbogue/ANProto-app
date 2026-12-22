@@ -157,12 +157,25 @@ the backup path containing the previous release and unit settings.
 The proxy redirects shadcn.anproto.com to anproto.com, retaining path and query.
 ANProto App uses its existing VAPID configuration and media storage.
 
+### Production APDS and SSB traffic routing
+
+`http-redirect.service` listens on TCP port 80 and returns a 308 redirect
+to HTTPS with the same host, path, and query. `reverse-proxy.service`
+terminates TLS on TCP port 443 and routes by hostname using
+`/root/reverse-proxy/domains.json`.
+
+| Public route | Service | Backend |
+| --- | --- | --- |
+| HTTPS and WSS on `apds.wiredove.net`, `apds.anproto.com`, and `pub.wiredove.net` | `apds-wiredove.service` | `127.0.0.1:9001` |
+| HTTPS on `ssb.evbogue.com` for the web interface and Git-over-HTTP | `ssbc.service` | `127.0.0.1:8989` |
+
+`ssbc.service` also listens directly on the server's public TCP port
+8008 for native SSB peering and binds UDP port 8008.
+
 ### Production APDS relay
 
 `apds-wiredove.service` runs the shared Node relay on `127.0.0.1:9001`.
-The TLS reverse proxy routes HTTP and WebSocket traffic for
-`apds.wiredove.net`, `apds.anproto.com`, and `pub.wiredove.net` to that
-listener. All three hostnames share the same record and media store.
+All three public APDS hostnames share its record and media store.
 The production apps use `http://127.0.0.1:9001` for storage and
 notification polling. The local publishing relay connects to production
 through `wss://apds.wiredove.net/`.
