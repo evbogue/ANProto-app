@@ -167,8 +167,11 @@ The application services use the loopback HTTP origin for storage and
 notification polling. Leave the alternate relay unset and use one
 WebSocket connection to `wss://apds.wiredove.net/` for this store.
 
-A separate legacy Deno listener remains on port 9000 on the production host.
-The public hostnames above route to port 9001. Port 9002 is retired.
+The Deno reverse proxy also exposes plain HTTP and WebSocket on public
+port 9000 for clients configured to connect directly to that port. It
+forwards those requests through the `pub.wiredove.net` route to the same
+Node relay on port 9001. The old standalone APDS relay is disabled, and
+port 9002 is retired.
 
 On the production host, verify the service and loopback HTTP listener:
 
