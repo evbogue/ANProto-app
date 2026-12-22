@@ -268,31 +268,28 @@ journal and a fresh relay-only post.
 
 ### Production Git replication
 
-Keep one dedicated read-only Git service, `anproto-git-apds.service` on
-loopback 18797, for the APDS bootstrap repository
-`ED1ltVKDC7TuRI-AW32V24gOIWuQ8_gVEa_KHHe3Jsg`. It is the source gateway
-for the public apps. Keep workspace writes on the separate writer.
+The shared Node relay, `apds-wiredove.service` on `127.0.0.1:9001`,
+replicates signed Git updates and AndFS blocks through its queue. With
+`APDS_SERVE_GIT_CLONES=1` it prepares verified bare repositories in a
+single serialized loop.
 
-The shared Node relay on loopback 9001 replicates signed Git updates and
-AndFS blocks through its queue. With `APDS_SERVE_GIT_CLONES=1` it prepares
-verified bare repositories in a single serialized loop. The app forwards
-clone, fetch, structured page reads and raw downloads for enrolled projects
-to this relay. Both sites use the same ANapp repository ID
+All three production apps set `ANPROTO_GIT_UPSTREAM=http://127.0.0.1:9001`
+for the APDS bootstrap repository `ED1ltVKDC7TuRI-AW32V24gOIWuQ8_gVEa_KHHe3Jsg`.
+They forward clone, fetch, structured page reads, and raw downloads for
+enrolled projects to the same relay. All three apps use the ANapp repository ID
 `KVK0yrjwSZEeGtWjBKXw-nqnbv0jP95DzDr2u24l9Uo`.
 
 To enroll a repository, merge its full ID into `APDS_GIT_REPOS` and map it
 to `http://127.0.0.1:9001` in the app's `ANPROTO_GIT_REPOSITORIES`.
 After relay startup allow for local indexing and verification. Check
 `/api/git/<id>/overview` on loopback, compare the exact signed update and
-commit to the publication, then check `git ls-remote` and a pinned file
-through the app. An empty default branch on a legacy seed can indicate a
-branch selection problem. Check its signed update ref before assuming a
-block is missing.
+commit to the publication, then check `git ls-remote`, a fresh clone,
+and a pinned raw file through each app. Use
+`/git/<id>/raw/<path>?rev=<commit>` for the pinned file. If a default
+branch is empty, check the signed update ref and the relay's indexing
+status.
 
-Check relay and bootstrap logs with
-`journalctl -u apds-wiredove -u anproto-git-apds`. Preserve signed data
-during recovery. Restore previous routing only with corresponding healthy
-upstreams. Verify the bootstrap clone independently from other Git pages.
+Check the relay logs with `journalctl -u apds-wiredove.service`.
 
 ## Local Anproto Git publishing
 
@@ -347,5 +344,5 @@ APDS and verify public readback after replay. Verify the public Git branch tip
 independently with `git ls-remote`. A delivered post can still link to a commit
 that the Git replica has not fetched. See
 [production Git replication](#production-git-replication) for the shared queue
-and bootstrap reader. The Git cache can be rebuilt from APDS and the selected
+and public Git routes. The Git cache can be rebuilt from APDS and the selected
 revision. The source checkout is only needed for new local Git pushes.
