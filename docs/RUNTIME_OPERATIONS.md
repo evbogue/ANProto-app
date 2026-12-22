@@ -157,17 +157,30 @@ the backup path containing the previous release and unit settings.
 The proxy redirects shadcn.anproto.com to anproto.com, retaining path and query.
 Wiredove uses its existing VAPID configuration and media storage.
 
-All three application services use `http://127.0.0.1:9001` for record
-and media storage and the notification poller. Both
-`wss://apds.wiredove.net/` and `wss://apds.anproto.com/` reach the same
-relay on port 9001. The application services leave the alternate relay
-unset because the two hostnames share a store.
+### Production APDS relay
 
-The existing pub.wiredove.net relay on port 9000 remains active.
-Port 9002 is retired. The old replication timer targets that port and
-cannot be used as evidence of Git delivery. Check APDS routing by comparing the record inventory
-cursors at both public APDS hostnames with the loopback listener on port
-9001.
+`apds-wiredove.service` runs the shared Node relay on `127.0.0.1:9001`.
+The TLS reverse proxy routes HTTP and WebSocket traffic for
+`apds.wiredove.net`, `apds.anproto.com`, and `pub.wiredove.net` to that
+listener. All three hostnames share the same record and media store.
+The application services use the loopback HTTP origin for storage and
+notification polling. Leave the alternate relay unset and use one
+WebSocket connection to `wss://apds.wiredove.net/` for this store.
+
+A separate legacy Deno listener remains on port 9000 on the production host.
+The public hostnames above route to port 9001. Port 9002 is retired.
+
+On the production host, verify the service and loopback HTTP listener:
+
+```sh
+systemctl show apds-wiredove.service -p ActiveState -p MainPID -p WorkingDirectory
+curl -fsS --max-time 10 http://127.0.0.1:9001/records -o /dev/null
+```
+
+For delivery checks, query `/records/sync?id=<URL-encoded-record-id>` at
+the loopback listener and public hostname, then compare the signed envelope.
+Verify the public Git ref separately as described under
+[production Git replication](#production-git-replication).
 
 ### Troubleshoot relay-fed Web Push in production
 
