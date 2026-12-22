@@ -16,7 +16,7 @@ import { configuredIdentityDatabase } from './identity-database.js'
 const databaseName = hosted => 'wiredove-shadcn-preview-' + (hosted ? 'hosted' : 'archive')
 export const protocol = createProtocol({ an, yaml })
 const endpoint = new URL('/api/application', location.origin)
-const apdsURL = 'https://esm.sh/gh/evbogue/apds@4934fac/apds.js'
+const apdsURL = 'https://esm.sh/gh/evbogue/apds@895ffe1f07868fe9737cde316b684717ed7dedeb/apds.js'
 
 async function readJSON(url, signal) {
   const response = await fetch(url, { signal, cache: 'no-store' })
@@ -336,7 +336,7 @@ async function openWriter(hosted) {
     const apds = await openIdentity(hosted)
     const store = identityStore(hosted)
     const session = createArtifactSession({
-      protocol: apds, store, endpoint, anbotSocial: hosted, gitRecords: true,
+      protocol: apds, store, endpoint, anbotSocial: hosted,
       beforeDeliver: record => deliverMedia(record, store, apds),
     })
     await session.recover()

@@ -13,7 +13,7 @@ const origin = new URL(process.env.WIREDOVE_TEST_APP_ORIGIN || 'http://127.0.0.1
 assert.equal(origin.protocol, 'http:')
 assert.equal(origin.hostname, '127.0.0.1', 'Use a disposable loopback app and APDS instance only')
 const url = origin.origin
-const apds = 'https://esm.sh/gh/evbogue/apds@4934fac/'
+const apds = 'https://esm.sh/gh/evbogue/apds@895ffe1f07868fe9737cde316b684717ed7dedeb/'
 const pinnedAn = 'https://esm.sh/gh/evbogue/anproto@ddc040c/an.js'
 const idb = 'https://cdn.jsdelivr.net/npm/idb@8.0.3/+esm'
 const apdsRepo = process.env.WIREDOVE_TEST_APDS_CHECKOUT
@@ -66,8 +66,8 @@ async function fetchText(address) {
       } else if (address.startsWith(apds)) {
         const file = address.slice(apds.length)
         body = await dependency(address, () => apdsRepo
-          ? cp.execFileSync('git', ['-C', apdsRepo, 'show', '4934fac:' + file], { encoding: 'utf8' })
-          : fetchText('https://raw.githubusercontent.com/evbogue/apds/4934fac/' + file))
+          ? cp.execFileSync('git', ['-C', apdsRepo, 'show', '895ffe1f07868fe9737cde316b684717ed7dedeb:' + file], { encoding: 'utf8' })
+          : fetchText('https://raw.githubusercontent.com/evbogue/apds/895ffe1f07868fe9737cde316b684717ed7dedeb/' + file))
       } else if (address === pinnedAn || address.startsWith('https://esm.sh/gh/evbogue/anproto@ddc040c/')) {
         const file = address.slice(address.lastIndexOf('/anproto@ddc040c/') + '/anproto@ddc040c/'.length)
         body = await readFile(path.join(root, 'shared/vendor/anproto', file))
@@ -93,6 +93,7 @@ async function fetchText(address) {
     hold = new Promise(resolve => { release = resolve })
     await page.getByPlaceholder('Write a post…').fill('Own local parent')
     await page.getByRole('button',{name:'Preview',exact:true}).click()
+    await page.getByRole('button',{name:'Skip',exact:true}).click()
     await page.getByRole('button',{name:'Publish',exact:true}).click()
     const topId = (await topReady).postDataJSON().id
     const top = page.locator('[data-post-id]').filter({hasText:'Own local parent'})

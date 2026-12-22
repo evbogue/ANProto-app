@@ -2,7 +2,7 @@ import { an } from '../../vendor/anproto/an.js'
 
 // Transport and storage contracts contain exact signed artifacts. All untrusted
 // backend records are checked before reaching APDS or a renderer.
-export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial = false, gitRecords = false, legacyImageURL = null, fetchImpl = fetch, receive = async () => {}, beforeDeliver = async () => {} }) => {
+export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial = false, legacyImageURL = null, fetchImpl = fetch, receive = async () => {}, beforeDeliver = async () => {} }) => {
   const listeners = new Set()
   const changed = () => { for (const listener of listeners) listener() }
   const missingImages = new Map()
@@ -30,13 +30,16 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
     await verify(record)
     if (stopped) throw Error('Application session stopped')
     const existing = await protocol.get(record.id)
-    await protocol.make(record.content)
+    if (protocol.commitRecord) await protocol.commitRecord(record)
+    else {
+      await protocol.make(record.content)
+      await protocol.add(record.signature)
+    }
     if (legacyImageURL || anbotSocial) {
       const parsed = await protocol.parseYaml(record.content)
       const hashes = new Set([parsed?.image, ...[...(parsed?.body || '').matchAll(/!\[[^\]]*\]\(([A-Za-z0-9+/]{43}=)\)/g)].map(match => match[1])].filter(value => /^[A-Za-z0-9+/]{43}=$/.test(value || '')))
       for (const hash of hashes) if (!await protocol.get(hash)) missingImages.set(hash, record.id)
     }
-    await protocol.add(record.signature)
     await flush()
     if (!existing) {
       await receive(record.signature)
@@ -86,16 +89,11 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
   const deliver = async record => {
     await ingest(record)
     await beforeDeliver(record)
-    let destination = endpoint
-    const parsed = await protocol.parseYaml(record.content)
-    const gitRecord = gitRecords && parsed.type?.startsWith?.('git-')
-    if (gitRecord && anbotSocial) destination = new URL('/git/records', endpoint)
-    else if (anbotSocial) {
-      destination = new URL(parsed.body.trim() ? '/posts' : '/profiles', endpoint)
-    }
+    const parsed = anbotSocial && await protocol.parseYaml(record.content)
+    const gitGateway = anbotSocial && parsed.type?.startsWith?.('git-')
+    const destination = gitGateway ? new URL('/git/records', endpoint) : endpoint
     const saved = await request(destination, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(record) })
-    const confirmed = gitRecord && !anbotSocial ? saved.saved
-      : (anbotSocial || gitRecord) ? saved.status === 'published' : saved.saved
+    const confirmed = gitGateway ? saved.status === 'published' : saved.saved === true
     if (!confirmed || saved.id !== record.id) throw Error('Backend did not confirm the exact artifact')
     if (saved.relayed === false) throw Error(saved.relayError || 'Saved on this backend; relay confirmation pending. Retry pending publication.')
     await store.set('outbox', (await pending()).filter(item => item.id !== record.id))
@@ -171,24 +169,6 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
       pulling = (async () => {
         let more = true
         while (more && !stopped) {
-          if (anbotSocial) {
-            const url = new URL('/gossip/poll', endpoint)
-            url.searchParams.set('since', cursor)
-            const { messages, nextSince } = await request(url)
-            if (!Array.isArray(messages) || messages.length > 512 || messages.length % 2
-                || !Number.isSafeInteger(nextSince) || nextSince < cursor
-                || (messages.length && nextSince === cursor)) throw Error('Unsupported ANBot poll response')
-            for (let index = 0; index < messages.length; index += 2) {
-              if (stopped) return
-              const [signature, content] = [messages[index], messages[index + 1]]
-              if (typeof signature !== 'string' || typeof content !== 'string') throw Error('Invalid ANBot artifact pair')
-              await ingest({ id: await an.hash(signature), signature, content })
-            }
-            cursor = nextSince
-            more = messages.length > 0
-            lastError = null
-            continue
-          }
           const url = new URL(endpoint); url.searchParams.set('after', cursor)
           const page = await request(url)
           if (page.scope !== 'backend-archive' || !Array.isArray(page.records) || page.records.length > 100 || !Number.isInteger(page.cursor) || page.cursor < cursor || (page.more && page.cursor <= cursor)) throw Error('Unsupported backend response')

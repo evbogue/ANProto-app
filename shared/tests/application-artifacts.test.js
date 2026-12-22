@@ -31,10 +31,14 @@ test('application archive verifies, deduplicates concurrent retries and survives
 test('artifact retry preserves exact bytes across restart, blocks another signature and rejects corrupt reads', async () => {
   const keypair = await an.gen(), state = new Map(), blobs = new Map(), received = []
   const store = { get: key => state.get(key), set: (key, value) => state.set(key, structuredClone(value)) }
-  const protocol = { keypair: () => keypair, pubkey: () => keypair.slice(0,44), get: key => blobs.get(key), put: (key,value) => blobs.set(key,value), make: async value => blobs.set(await an.hash(value),value), add: async signature => blobs.set(await an.hash(signature),signature), getHashLog: () => [], getOpenedLog: () => [], parseYaml: JSON.parse, createYaml: (metadata,body) => JSON.stringify({ ...metadata, body }) }
+  const protocol = { keypair: () => keypair, pubkey: () => keypair.slice(0,44), get: key => blobs.get(key), put: (key,value) => blobs.set(key,value), commitRecord: async record => {
+    blobs.set(await an.hash(record.content), record.content)
+    blobs.set(record.id, record.signature)
+  }, getHashLog: () => [], getOpenedLog: () => [], parseYaml: JSON.parse, createYaml: (metadata,body) => JSON.stringify({ ...metadata, body }) }
   let available = false, failStorage = false
   const writes = [], attempts = []
-  const fetchImpl = async (_url, options) => {
+  const fetchImpl = async (url, options) => {
+    assert(new URL(url).pathname === '/api/application')
     if (options.method === 'POST') {
       assert(available, 'Archive must wait for the attachment transfer')
       const record = JSON.parse(options.body); writes.push(record)
@@ -42,7 +46,7 @@ test('artifact retry preserves exact bytes across restart, blocks another signat
     }
     return Response.json({ scope: 'backend-archive', records: received, cursor: received.length, more: false })
   }
-  const create = () => createArtifactSession({ protocol, store: { ...store, set: (...args) => { if (failStorage) throw Error('disk full'); return store.set(...args) } }, endpoint: 'http://local/api/application', fetchImpl, beforeDeliver: record => {
+  const create = () => createArtifactSession({ protocol, store: { ...store, set: (...args) => { if (failStorage) throw Error('disk full'); return store.set(...args) } }, endpoint: 'http://local/api/application', anbotSocial: true, fetchImpl, beforeDeliver: record => {
     assert(state.get('outbox')?.[0].id === record.id && blobs.has(record.id))
     attempts.push(record.id)
     if (!available) throw Error('Attachment transfer unavailable')
@@ -62,7 +66,7 @@ test('artifact retry preserves exact bytes across restart, blocks another signat
   assert(!(await session.pending()).length)
   let changes = 0
   const unsubscribe = session.subscribe(() => { changes++ })
-  const untrusted = await signed('untrusted content')
+  const untrusted = await signed(JSON.stringify({ body: 'untrusted content' }))
   received.push({ ...untrusted, content: 'tampered' })
   await rejects(() => session.pull())
   assert(!blobs.has(untrusted.id) && session.error && changes === 0)
@@ -72,7 +76,7 @@ test('artifact retry preserves exact bytes across restart, blocks another signat
   await session.pull()
   assert(changes === 1, 'Duplicate retrieval must not notify again')
   unsubscribe()
-  received.push(await signed('after disposal'))
+  received.push(await signed(JSON.stringify({ body: 'after disposal' })))
   await session.pull()
   assert(changes === 1, 'Unsubscribed listener was retained')
 })
@@ -160,7 +164,7 @@ test('historical image failures retry after archive cursor advances and notify m
 })
 
 
-test('ANBot Social verifies fetched signature pairs and retries exact signed bytes', async () => {
+test('hosted app shares APDS social delivery and keeps Git authorization', async () => {
   const keypair = await an.gen(), state = new Map(), blobs = new Map()
   const protocol = { keypair: () => keypair, pubkey: () => keypair.slice(0,44),
     get: key => blobs.get(key), put: (key, value) => blobs.set(key, value),
@@ -178,10 +182,10 @@ test('ANBot Social verifies fetched signature pairs and retries exact signed byt
     endpoint: 'http://local/api/application', anbotSocial: true,
     fetchImpl: async (request, options) => {
       const url = new URL(request)
-      if (url.pathname === '/gossip/poll') {
-        const since = Number(url.searchParams.get('since'))
-        cursors.push(since)
-        return Response.json({ messages: since ? [] : [existing.signature, existing.content], nextSince: 1 })
+      if (url.pathname === '/api/application' && !options.method) {
+        const after = Number(url.searchParams.get('after'))
+        cursors.push(after)
+        return Response.json({ scope: 'backend-archive', records: after ? [] : [existing], cursor: 1, more: false })
       }
       if (url.pathname === '/wiredove/image') {
         assert(url.searchParams.get('hash') === imageHash && url.searchParams.get('id') === existing.id)
@@ -190,19 +194,21 @@ test('ANBot Social verifies fetched signature pairs and retries exact signed byt
       const record = JSON.parse(options.body)
       writes.push({ path: url.pathname, ...record })
       if (!available) return new Response(null, { status: 503 })
-      return Response.json({ id: record.id, status: 'published' })
+      return Response.json(url.pathname === '/git/records'
+        ? { id: record.id, status: 'published' } : { id: record.id, saved: true })
     },
   })
   await session.pull()
-  assert(blobs.has(existing.id) && cursors.join(',') === '0,1')
+  assert(blobs.has(existing.id) && cursors.join(',') === '0')
   assert(blobs.get(imageHash) === image)
   const message = await session.publish('Continue the discussion')
-  assert(!message.relayed && writes[0].path === '/posts')
+  assert(!message.relayed && writes[0].path === '/api/application')
   available = true
   await session.retry()
   assert(writes[1].signature === message.signature && writes[1].content === message.content)
   assert((await session.pending()).length === 0)
-  assert((await session.publish('', { name: 'Updated profile' })).relayed && writes[2].path === '/profiles')
+  assert((await session.publish('', { name: 'Updated profile' })).relayed && writes[2].path === '/api/application')
+  assert((await session.publish('', { type: 'git-repo', name: 'Repository' })).relayed && writes[3].path === '/git/records')
 })
 
 test('composer repeats signed author attribution on posts, replies and edits', async () => {
