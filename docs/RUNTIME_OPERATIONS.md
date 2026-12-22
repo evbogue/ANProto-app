@@ -163,14 +163,9 @@ ANProto App uses its existing VAPID configuration and media storage.
 The TLS reverse proxy routes HTTP and WebSocket traffic for
 `apds.wiredove.net`, `apds.anproto.com`, and `pub.wiredove.net` to that
 listener. All three hostnames share the same record and media store.
-The application services use the loopback HTTP origin for storage and
-notification polling. Leave the alternate relay unset and use one
-WebSocket connection to `wss://apds.wiredove.net/` for this store.
-
-The production host's direct compatibility listener on port 9000 is
-disabled. Clients that used it can connect over HTTPS or WSS through
-`pub.wiredove.net`. The old standalone APDS relay is disabled, and port
-9002 is retired.
+The production apps use `http://127.0.0.1:9001` for storage and
+notification polling. The local publishing relay connects to production
+through `wss://apds.wiredove.net/`.
 
 On the production host, verify the service and loopback HTTP listener:
 
@@ -269,14 +264,11 @@ The shared Node relay on loopback 9001 replicates signed Git updates and
 AndFS blocks through its queue. With `APDS_SERVE_GIT_CLONES=1` it prepares
 verified bare repositories in a single serialized loop. The app forwards
 clone, fetch, structured page reads and raw downloads for enrolled projects
-to this relay. The historical ANBot repository still uses the workspace
-writer because the relay rejects its non-fast-forward history. Preserve
-that check. Both sites use the same ANapp repository ID
+to this relay. Both sites use the same ANapp repository ID
 `KVK0yrjwSZEeGtWjBKXw-nqnbv0jP95DzDr2u24l9Uo`.
 
 To enroll a repository, merge its full ID into `APDS_GIT_REPOS` and map it
 to `http://127.0.0.1:9001` in the app's `ANPROTO_GIT_REPOSITORIES`.
-Preserve existing entries. Do not provision a separate reader or poller.
 After relay startup allow for local indexing and verification. Check
 `/api/git/<id>/overview` on loopback, compare the exact signed update and
 commit to the publication, then check `git ls-remote` and a pinned file
