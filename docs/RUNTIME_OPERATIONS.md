@@ -91,7 +91,10 @@ Web Push is fed from relay gossip as well as app-server saves by default
 (every 5s), so posts submitted directly to the relay (for example by
 assistants) notify subscribers. Set `NOTIFICATIONS_RELAY_POLL_MS=0` to
 disable, or another interval to tune it. `NOTIFICATIONS_RELAY_URL` defaults
-to `https://pub.wiredove.net`.
+to `https://pub.wiredove.net`. Notification sender lookup checks local APDS
+and a signature-verified public author feed. Set
+`NOTIFICATIONS_PROFILE_FALLBACK_URL` to override its default,
+`https://apds.anproto.com`, or set it empty to disable the remote lookup.
 All three application services require `APDS_ORIGIN`. Node APDS serves the durable
 public record inventory and exact record lookup. Application and share reads
 use that inventory, and new AndFS uploads store blocks and media metadata in
