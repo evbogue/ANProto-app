@@ -107,7 +107,7 @@ for i in "${!units[@]}"; do
     cmp "$asset" "$backup/asset"
   done
   curl -fsS --retry 4 --retry-all-errors --retry-delay 2 --max-time 15 \
-    "$origin/api/application" -o /dev/null
+    "$origin/records/sync?recent=1" -o /dev/null
   curl -fsS --max-time 15 "$origin/api/git/$repo/commit?rev=$commit" |
     node -e 'const d=JSON.parse(require("node:fs").readFileSync(0,"utf8")); if(d.details?.hash!==process.argv[1]) process.exit(1)' "$commit"
   curl -fsS --max-time 10 "$origin/vapid-public-key" -o "$backup/$domain.vapid.after"

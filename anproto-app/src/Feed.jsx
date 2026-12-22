@@ -18,7 +18,7 @@ import { usePostPages } from './hooks/use-post-pages'
 import { useThreadAnchor } from './hooks/use-thread-anchor'
 import { useOlderProfilePosts } from './hooks/use-older-profile-posts'
 import { usePreference } from './hooks/use-preview-state'
-import { clearComposerDraft, createSiteFeedSync, hostedPreview as hosted, isFeedPost, pendingPost, publishPost, publishProfile, readComposerDraft, readFeed, readGitFeed, readLocalPost, readLocalProfile, readPendingPublication, retryPost, saveComposerDraft } from './social'
+import { clearComposerDraft, createSiteFeedSync, hostedPreview as hosted, isFeedPost, pendingPost, publishPost, publishProfile, readComposerDraft, readLocalPost, readLocalProfile, readPendingPublication, retryPost, saveComposerDraft } from './social'
 
 import { authorHref, authorName, collectThread, indexMessages, replyParentId, socialHref, socialRoute } from './messages'
 import { DraftAttachmentsPreview, MediaAttachments, MediaPicker } from './MediaAttachments'
@@ -123,7 +123,6 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const actionMediaInput = useRef(null)
   const profileHeading = useRef(null)
   const [feed, setFeed] = useState(() => ({ posts: [], authors: new Set() }))
-  const [gitPosts, setGitPosts] = useState([])
   const [busy, setBusy] = useState(null)
   const [pending, setPending] = useState(null)
   const [notice, setNotice] = useState(null)
@@ -185,7 +184,6 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const bootstrap = useBootstrapTimeline({ active: active && bootstrapping, blocked, muted: moderation.muted, peerPosts })
   const messages = useMemo(() => {
     const byId = new Map(feed.posts.map(post => [post.id, post]))
-    for (const post of gitPosts) byId.set(post.id, post)
     for (const post of peerPosts) {
       if (!byId.has(post.id) && isFeedPost(post.parsed)) byId.set(post.id, post)
     }
@@ -197,8 +195,8 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     if (localPost && isFeedPost(localPost.parsed) && !archived.has(localPost.id) && !local.some(post => post.id === localPost.id)) local.push(localPost)
     // Keep newly staged cards ahead of remote arrivals and dedupe when synced.
     return indexMessages([...local.sort(newestFirst), ...[...byId.values()].sort(newestFirst)])
-  }, [feed.posts, gitPosts, localPost, peerPosts, sentPosts, sentReplies, bootstrap.records])
-  const authors = useMemo(() => new Set([...feed.authors, ...gitPosts.map(post => post.author), ...peerPosts.map(post => post.author)]), [feed.authors, gitPosts, peerPosts])
+  }, [feed.posts, localPost, peerPosts, sentPosts, sentReplies, bootstrap.records])
+  const authors = useMemo(() => new Set([...feed.authors, ...peerPosts.map(post => post.author)]), [feed.authors, peerPosts])
   const profiles = useMemo(() => {
     const merged = new Map(feed.profiles)
     if (!feed.profiles) for (const post of feed.posts) mergeAuthorProfile(merged, post)
@@ -451,11 +449,8 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     let timer
     let running = false
     let reconnectAttempts = 0
-    let gitCheckpoint
     let siteCheckpoint
-    const siteSync = headsOnly || recordSyncMode === '1'
-      ? createSiteFeedSync((id, signal) => loadVerifiedRecord(id, { signal, priority: 'low', retry: true }), { headsOnly })
-      : null
+    const siteSync = createSiteFeedSync((id, signal) => loadVerifiedRecord(id, { signal, priority: 'low', retry: true }), { headsOnly })
     function showSiteSnapshot(snapshot) {
       if (controller.signal.aborted || snapshot === siteCheckpoint) return
       siteCheckpoint = snapshot
@@ -464,24 +459,12 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
       setLoaded(true)
     }
 
-    async function refreshGit(signal) {
-      try {
-        const value = await readGitFeed(signal, gitCheckpoint)
-        if (controller.signal.aborted || value === gitCheckpoint) return
-        gitCheckpoint = value
-        setGitPosts(value.posts)
-      } catch (error) {
-        if (!signal.aborted) console.warn('Could not refresh Git activity', error)
-      }
-    }
-
     async function refresh() {
       if (controller.signal.aborted || document.hidden || running) return
       running = true
       let nextDelay = feedPollInterval
       try {
         if (siteSync && !bootstrapAuthor) await siteSync(controller.signal, showSiteSnapshot, tipAuthors.current, additionalTipSources())
-        else if (siteApp && !bootstrapAuthor) showSiteSnapshot(await readFeed(false, controller.signal, siteCheckpoint, false))
         setLoaded(true)
         await startPeerSync()
         if (!controller.signal.aborted) {
@@ -489,7 +472,6 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           reconnectAttempts = 0
           setFeedError(null)
         }
-        await refreshGit(AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]))
       } catch (error) {
         if (!controller.signal.aborted) {
           console.warn('Could not refresh feed', error)

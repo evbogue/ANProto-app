@@ -271,7 +271,7 @@ try {
         })
       }, replier.slice(0, 44))
       await page.route('**/api/application?after=*', route => route.abort())
-      const lookup = page.waitForResponse(r => new URL(r.url()).pathname === '/api/record-sync/tips'
+      const lookup = page.waitForResponse(r => new URL(r.url()).pathname === '/gossip/heads/v2'
         && new URL(r.url()).searchParams.get('author') === replier.slice(0, 44) && r.ok())
       const saved = page.waitForResponse(r => new URL(r.url()).pathname === '/api/application' && r.request().method() === 'POST' && r.ok())
       await page.getByRole('button', { name: 'Publish', exact: true }).click()

@@ -1,3 +1,4 @@
+import { syncResponse, generation, readAllRecords } from './fixtures/record-sync.mjs'
 import nacl from '../vendor/anproto/lib/nacl-fast-es.js'
 nacl.setPRNG(bytes => crypto.getRandomValues(bytes))
 import { test } from 'node:test'
@@ -27,7 +28,7 @@ const fixture = async ({ withAPDS = true } = {}) => {
     await fs.writeFile(join(root, name), name.endsWith('.html') ? '<!doctype html><title>ANProto App</title>' : '/* fixture */')
   }
   const apds = withAPDS ? await launchAPDS(join(root, 'apds')) : null
-  const env = { ...process.env, NOTIFICATIONS_PROFILE_FALLBACK_URL: '', APDS_ORIGIN: apds?.origin, HOST: '127.0.0.1', PORT: '0', DATA_DIR: data, VAPID_CONFIG_PATH: join(data, 'vapid.json') }
+  const env = { ...process.env, NOTIFICATIONS_PROFILE_FALLBACK_URL: '', NOTIFICATIONS_RELAY_POLL_MS: '0', APDS_ORIGIN: apds?.origin, HOST: '127.0.0.1', PORT: '0', DATA_DIR: data, VAPID_CONFIG_PATH: join(data, 'vapid.json') }
   return { root, data, env, async close() { await apds?.stop(); await fs.rm(root, { recursive: true, force: true }) } }
 }
 
@@ -141,7 +142,7 @@ test('Node HTTP routes, signatures, media, notifications and disk restart', asyn
       const post = value => get('/api/application', { method: 'POST', body: JSON.stringify(value) })
       assert.equal((await post({ ...record, content: 'changed' })).status, 400)
       assert.equal((await post(record)).status, 200); assert.equal((await post(record)).status, 200)
-      assert.deepEqual((await (await get('/api/application')).json()).records, [record])
+      assert.deepEqual(await readAllRecords(get), [record])
       const tooLarge = await get('/api/application', { method: 'POST', body: 'x'.repeat(2 * 1024 * 1024 + 1) })
       assert.equal(tooLarge.status, 413)
       const streamed = await get('/api/application', { method: 'POST', duplex: 'half', body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array(2 * 1024 * 1024 + 1)); c.close() } }) })
@@ -152,7 +153,7 @@ test('Node HTTP routes, signatures, media, notifications and disk restart', asyn
       aborted.on('error', () => {})
       const closed = once(aborted, 'close').catch(() => {})
       aborted.write('{'); aborted.destroy(); await closed
-      assert.deepEqual((await (await get('/api/application')).json()).records, [record])
+      assert.deepEqual(await readAllRecords(get), [record])
     })
     let attachment, original
     await t.test('signed media upload, verified download, range, HEAD and invalid upload', async () => {
@@ -180,15 +181,14 @@ test('Node HTTP routes, signatures, media, notifications and disk restart', asyn
     })
     const publicKey = (await (await get('/vapid-public-key')).json()).key
     const configBytes = await fs.readFile(f.env.VAPID_CONFIG_PATH)
-    await t.test('subscription persistence, feed rows and no-recipient push', async () => {
+    await t.test('subscription persistence, retired feed rows and no-recipient push', async () => {
       const subscription = { endpoint: 'https://example.invalid/disposable', keys: { p256dh: 'fixture', auth: 'fixture' } }
       for (let i = 0; i < 2; i++) assert.equal((await get('/subscribe', { method: 'POST', body: JSON.stringify(subscription) })).status, 200)
       assert.equal(JSON.parse(await fs.readFile(join(f.data, 'subscriptions.json'), 'utf8')).length, 1)
       assert.equal((await get('/unsubscribe', { method: 'POST', body: JSON.stringify(subscription) })).status, 200)
       assert.deepEqual(await (await get('/push-now', { method: 'POST', body: JSON.stringify({ hash: record.id, text: content }) })).json(), { sent: false, reason: 'no subscriptions' })
       for (const path of ['/feed-rows/home', '/feed-rows/author/' + encodeURIComponent(key.slice(0, 44)), '/feed-rows/alias/test']) {
-        const data = await (await get(path)).json()
-        assert.equal(data.rows[0].hash, record.id); assert.equal(data.rows[0].preview, 'Original body — unchanged'); assert.equal(data.nextSince, 123)
+        assert.equal((await get(path)).status, 404)
       }
     })
     await server.stop(); server = null
@@ -200,7 +200,7 @@ test('Node HTTP routes, signatures, media, notifications and disk restart', asyn
         server = await start(f, runtime)
         assert.equal((await (await get('/vapid-public-key')).json()).key, publicKey)
         assert.deepEqual(await fs.readFile(f.env.VAPID_CONFIG_PATH), configBytes)
-        assert.deepEqual((await (await get('/api/application')).json()).records, expectedRecords)
+        assert.deepEqual(await readAllRecords(get), expectedRecords)
         assert.deepEqual(new Uint8Array(await (await get('/media/' + attachment.andfs)).arrayBuffer()), original)
         assert.equal(await (await get('/blobs/' + encodeURIComponent(blobID))).text(), 'historical bytes')
         assert.deepEqual(JSON.parse(await fs.readFile(join(f.data, 'state.json'), 'utf8')), { lastSeenId: record.id })
@@ -293,8 +293,6 @@ test('relay-fed notifications deliver fresh relay posts once, including content 
     }
     const inline = await sign('Inline relay post')
     const lookup = await sign('Lookup relay post')
-    const lookupContentHash = await an.hash(lookup.content)
-    const nextSince = Date.now()
     const service = await createNotificationsService({
       dataDir: f.data, subsFile: join(f.data, 'subscriptions.json'), configFile: f.env.VAPID_CONFIG_PATH,
       relayUrl: 'https://relay.example', relayPollOverlapMs: 60000,
@@ -302,18 +300,9 @@ test('relay-fed notifications deliver fresh relay posts once, including content 
         generateVAPIDKeys: () => ({ publicKey: 'fixture', privateKey: 'fixture' }), setVapidDetails() {},
         async sendNotification(sub, bytes) { sent.push(JSON.parse(bytes).hash) },
       },
-      fetchImpl: async (url, init = {}) => {
-        const parsed = new URL(url)
-        if (parsed.pathname === '/gossip/poll') {
-          const since = Number(parsed.searchParams.get('since'))
-          return Response.json(since >= nextSince
-            ? { messages: [], nextSince }
-            : { messages: [inline.content, inline.signature, lookup.signature], nextSince })
-        }
-        if (parsed.pathname === '/gossip' && init.body === lookupContentHash) {
-          return Response.json({ messages: [lookup.content] })
-        }
-        return Response.json({ messages: [] })
+      fetchImpl: async url => {
+        assert.equal(new URL(url).pathname, '/records/sync')
+        return syncResponse(url, [inline, lookup])
       },
     })
     await service.handleRequest(new Request('https://local/api/notifications/subscribe', {
@@ -324,11 +313,11 @@ test('relay-fed notifications deliver fresh relay posts once, including content 
     await service.pollRelayOnce()
     assert.equal(sent.length, 2)
     const state = JSON.parse(await fs.readFile(join(f.data, 'notification-relay-state.json'), 'utf8'))
-    assert.ok(Number.isSafeInteger(state.cursor))
+    assert.equal(state.cursor, generation + ':2')
   } finally { await f.close() }
 })
 
-test('relay polling retries still-fresh missing content after cursor advance and restart', async () => {
+test('relay polling retries a missing complete envelope without advancing the cursor', async () => {
   const f = await fixture({ withAPDS: false })
   const delivered = []
   try {
@@ -337,7 +326,6 @@ test('relay polling retries still-fresh missing content after cursor advance and
     const hash = await an.hash(content)
     const signature = await an.sign(hash, key)
     const id = await an.hash(signature)
-    const cursor = Date.now()
     let ready = false
     let lookups = 0
     const options = {
@@ -347,27 +335,24 @@ test('relay polling retries still-fresh missing content after cursor advance and
         generateVAPIDKeys: () => ({ publicKey: 'fixture', privateKey: 'fixture' }), setVapidDetails() {},
         async sendNotification(sub, bytes) { delivered.push(JSON.parse(bytes).hash) },
       },
-      fetchImpl: async (url, init = {}) => {
+      fetchImpl: async url => {
         const { pathname, searchParams } = new URL(url)
-        if (pathname === '/gossip/poll') {
-          return Response.json({
-            messages: Number(searchParams.get('since')) < cursor ? [signature, signature] : [], nextSince: cursor,
-          })
+        assert.equal(pathname, '/records/sync')
+        if (searchParams.has('id')) {
+          lookups++
+          return Response.json({ records: ready ? [{ id, signature, content }] : [] })
         }
-        assert.equal(pathname, '/gossip')
-        assert.equal(init.body, hash)
-        lookups++
-        return Response.json({ messages: ready ? [content] : [] })
+        return syncResponse(url, [{ id, signature, content }])
       },
     }
     const service = await createNotificationsService(options)
     await service.handleRequest(new Request('https://local/api/notifications/subscribe', {
       method: 'POST', body: JSON.stringify({ endpoint: 'https://example.invalid/device', keys: { auth: 'fixture', p256dh: 'fixture' } }),
     }))
-    assert.equal((await service.pollRelayOnce()).seen, 0)
+    await assert.rejects(service.pollRelayOnce(), /Incomplete APDS record sync batch/)
     assert.equal(lookups, 1)
     assert.deepEqual(delivered, [])
-    assert.deepEqual(JSON.parse(await fs.readFile(join(f.data, 'notification-relay-state.json'), 'utf8')).pending, [signature])
+    await assert.rejects(fs.readFile(join(f.data, 'notification-relay-state.json')), { code: 'ENOENT' })
     ready = true
     const restarted = await createNotificationsService(options)
     assert.equal((await restarted.pollRelayOnce()).seen, 1)
@@ -443,8 +428,8 @@ test('app notification worker shows author avatar and background-syncs verified 
     },
     async fetch(path, options = {}) {
       requested.push(path)
-      if (path.startsWith('/api/record-sync?recent=1')) return Response.json({ ids: [hash] })
-      if (path.startsWith('/api/record-sync?')) {
+      if (path.startsWith('/records/sync?recent=1')) return Response.json({ ids: [hash] })
+      if (path.startsWith('/records/sync?')) {
         return recordFetchFails ? new Response(null, { status: 503 }) : Response.json({ records: [record] })
       }
       assert.equal(options.method, 'GET')
@@ -474,7 +459,7 @@ test('app notification worker shows author avatar and background-syncs verified 
   await deliver([corruptImagePath])
   await deliver([imagePath], Date.now() - 1)
   assert.equal(decoded, 2)
-  assert.deepEqual(requested.filter(path => !path.startsWith('/api/record-sync')),
+  assert.deepEqual(requested.filter(path => !path.startsWith('/records/sync')),
     [imagePath, badTypePath, legacyPath, '/media/' + 'e'.repeat(43), corruptImagePath])
   assert.deepEqual(sent, [expectedIcon, expectedIcon, ...Array(3).fill('/anproto-app-192.png?v=2')]
     .map(icon => ({ title: 'Named author', icon })))

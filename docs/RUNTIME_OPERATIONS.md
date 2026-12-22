@@ -110,12 +110,29 @@ soon as the browser's APDS storage is ready. Browser history replay continues
 in parallel. The author-first timeline checks enabled relays for the configured
 author and shows newer verified records as they arrive.
 
-To test the head-based reader on a standalone app, set `ANPROTO_RECORD_SYNC=heads`.
-It walks verified author histories from advertised heads and fetches reply
-parents by ID, including parents by unfollowed authors. It reconstructs
-pending links from its own verified browser store. The author-specific
-bootstrap timeline uses its existing reader. Set `ANPROTO_RECORD_SYNC=1` to
-select the inventory-backed reader for comparison or rollback.
+The App and APDS use the same `GET /records/sync` endpoint for
+complete-record inventory pages and exact signed-record batches, and
+`GET /gossip/heads/v2` for optional author-head discovery. A numeric
+application archive and separate Git records/blocks endpoints are no longer
+served by the App. All Git records, media-bearing posts, profiles and messages
+use the same signed envelope. Workspace can request `/records/sync?repo=<id>`
+and fetch bundles via `/andfs/blocks/<hash>`, just like any AndFS data.
+
+Normal feed sync uses the complete inventory by default. Set
+`ANPROTO_RECORD_SYNC=heads` only for a deliberately author-focused view;
+it follows verified author history and reply links. Both modes continue
+using WebSocket and WebRTC gossip for live delivery and missing-hash lookup.
+Git card metadata is derived from the verified record stream rather than
+a separate poll in the normal feed. Author-bootstrap and heads-only views remain limited to discovered author
+chains and live records; they do not launch a separate Git inventory scan.
+
+Roll out the corresponding APDS and App commits as a pair; verify both
+current masters and test the shared record and block routes before switching
+the App. The remaining legacy APDS CLI transport routes (`/gossip/poll`,
+opaque native ANBot Git push/reader operations, and old numeric APDS
+inventory) still have standalone CLI/service and publication-script callers.
+Migrate those callers to the canonical inventory before deleting their
+server handlers. They must not be used by the current browser feed.
 
 The head-based implementation landed in `49a0e23`. To reproduce its local
 acceptance, build the app and run

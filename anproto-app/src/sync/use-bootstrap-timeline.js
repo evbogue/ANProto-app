@@ -47,7 +47,7 @@ async function firstVerifiedHead(ids, author, options) {
 
 async function readAuthorHead(author, signal, priority, retry) {
   const options = { signal, priority, retry }
-  const primary = '/api/record-sync/tips'
+  const primary = '/gossip/heads/v2'
   if (isLocalRelayPreferred()) {
     const localSignal = AbortSignal.any([signal, AbortSignal.timeout(3000)])
     const ids = await readHeads(primary, author, localSignal).catch(() => [])

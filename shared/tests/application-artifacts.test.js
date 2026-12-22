@@ -1,3 +1,4 @@
+import { syncResponse } from './fixtures/record-sync.mjs'
 import nacl from '../vendor/anproto/lib/nacl-fast-es.js'
 nacl.setPRNG(bytes => crypto.getRandomValues(bytes))
 import { test as nodeTest } from 'node:test'
@@ -38,13 +39,13 @@ test('artifact retry preserves exact bytes across restart, blocks another signat
   let available = false, failStorage = false
   const writes = [], attempts = []
   const fetchImpl = async (url, options) => {
-    assert(new URL(url).pathname === '/api/application')
     if (options.method === 'POST') {
+      assert(new URL(url).pathname === '/api/application')
       assert(available, 'Archive must wait for the attachment transfer')
       const record = JSON.parse(options.body); writes.push(record)
       return Response.json({ id: record.id, saved: true })
     }
-    return Response.json({ scope: 'backend-archive', records: received, cursor: received.length, more: false })
+    return syncResponse(url, received)
   }
   const create = () => createArtifactSession({ protocol, store: { ...store, set: (...args) => { if (failStorage) throw Error('disk full'); return store.set(...args) } }, endpoint: 'http://local/api/application', anbotSocial: true, fetchImpl, beforeDeliver: record => {
     assert(state.get('outbox')?.[0].id === record.id && blobs.has(record.id))
@@ -149,8 +150,7 @@ test('historical image failures retry after archive cursor advances and notify m
       if (attempts === 1) return new Response(null, { status: 503 })
       return Response.json({ source: attempts === 2 ? source + 'tampered' : source })
     }
-    const after = Number(url.searchParams.get('after')); cursors.push(after)
-    return Response.json({ scope: 'backend-archive', records: after === 0 ? [record] : [], cursor: 1, more: false })
+    return syncResponse(url, [record], { onCursor: after => cursors.push(after) })
   } })
   await session.pull()
   assert(attempts === 1 && !blobs.has(hash))
@@ -180,10 +180,8 @@ test('hosted app shares APDS social delivery and keeps Git authorization', async
     endpoint: 'http://local/api/application', anbotSocial: true,
     fetchImpl: async (request, options) => {
       const url = new URL(request)
-      if (url.pathname === '/api/application' && !options.method) {
-        const after = Number(url.searchParams.get('after'))
-        cursors.push(after)
-        return Response.json({ scope: 'backend-archive', records: after ? [] : [existing], cursor: 1, more: false })
+      if (url.pathname === '/records/sync' && !options.method) {
+        return syncResponse(url, [existing], { onCursor: after => cursors.push(after) })
       }
       const record = JSON.parse(options.body)
       writes.push({ path: url.pathname, ...record })

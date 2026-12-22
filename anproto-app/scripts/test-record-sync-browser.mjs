@@ -32,7 +32,8 @@ async function stop(child) {
   if (child.exitCode !== null || child.signalCode !== null) return
   const exited = once(child, 'exit')
   child.kill('SIGTERM')
-  await exited
+  const timer = setTimeout(() => child.kill('SIGKILL'), 5000)
+  try { await exited } finally { clearTimeout(timer) }
 }
 
 async function listening(process, pattern) {
@@ -87,7 +88,7 @@ try {
   async function startApp(relay, syncMode = '1', settings = {}) {
     const process = launch(app, 'serve-app-node.js', {
       HOST: '127.0.0.1', PORT: String(port), DATA_DIR: join(temp, 'app'),
-      APDS_ORIGIN: relay, ANPROTO_RECORD_SYNC: syncMode,
+      APDS_ORIGIN: relay, ANPROTO_RECORD_SYNC: syncMode, NOTIFICATIONS_RELAY_POLL_MS: '0',
       APDS_RELAY_URL: relay.replace('http:', 'ws:'),
       ...settings,
     })
@@ -141,7 +142,7 @@ try {
   }
   const signal = AbortSignal.timeout(90000)
   const nodePeer = createArchiveSync({
-    endpoint: firstApp.origin + '/api/record-sync',
+    endpoint: firstApp.origin + '/records/sync',
     verify: createProtocol({ an, yaml }).verify,
     store: nodeStore,
     onRecord: () => {},
@@ -159,7 +160,7 @@ try {
     ? route.continue() : route.abort())
   await context.routeWebSocket('**/*', route => route.close())
   // Keep the site archive test independent of the third-party module CDN.
-  await context.route('https://esm.sh/gh/evbogue/apds@4934fac/apds.js', route => route.fulfill({
+  await context.route('https://esm.sh/gh/evbogue/apds@895ffe1f07868fe9737cde316b684717ed7dedeb/apds.js', route => route.fulfill({
     contentType: 'application/javascript',
     headers: { 'access-control-allow-origin': '*' },
     body: `export const apds = {
@@ -173,7 +174,7 @@ try {
   let dropped = 0
   let dropsRemaining = 0
   const archiveReady = new Promise(resolveReady => { releaseArchive = resolveReady })
-  await page.route(url => url.pathname === '/api/record-sync' && !url.searchParams.has('id'), async route => {
+  await page.route(url => url.pathname === '/records/sync' && !url.searchParams.has('id'), async route => {
     await archiveReady
     if (dropsRemaining > 0) {
       dropsRemaining--
@@ -182,13 +183,14 @@ try {
     }
     await route.continue()
   })
-  // The disposable app has no Git upstream. Use its poll as the signal
-  // that a feed refresh finished, with a deterministic empty response.
-  await page.route('**/gossip/poll', route => route.fulfill({ json: { records: [] } }))
-  const nextGitPoll = () => page.waitForResponse(response =>
-    new URL(response.url()).pathname === '/gossip/poll', { timeout: 7000 })
+  // The normal record inventory now includes Git activity too.
+  const nextGitPoll = () => page.waitForResponse(response => {
+    const url = new URL(response.url())
+    return url.pathname === '/records/sync' && !url.searchParams.has('id') &&
+      !url.searchParams.has('recent') && response.ok()
+  }, { timeout: 7000 })
   const initialPoll = nextGitPoll()
-  const originalPage = page.waitForResponse(response => response.url().endsWith('/api/record-sync') && response.ok())
+  const originalPage = page.waitForResponse(response => response.url().endsWith('/records/sync') && response.ok())
   await page.goto(firstApp.origin + '/#author/' + encodeURIComponent(publicKey))
   try {
     await page.getByText('Fixture from relay one', { exact: true }).waitFor()
@@ -196,7 +198,7 @@ try {
     releaseArchive()
   }
   const original = await (await originalPage).json()
-  const warm = await fetch(firstApp.origin + '/api/record-sync?' + new URLSearchParams({ cursor: original.cursor }))
+  const warm = await fetch(firstApp.origin + '/records/sync?' + new URLSearchParams({ cursor: original.cursor }))
   assert.deepEqual(await warm.json(), { ids: [], cursor: original.cursor, reset: false, more: false })
   await initialPoll
 
@@ -239,7 +241,7 @@ try {
 
   await stop(firstApp.child)
   const secondApp = await startApp(b)
-  const switched = await page.waitForResponse(response => response.url().includes('/api/record-sync?cursor=') &&
+  const switched = await page.waitForResponse(response => response.url().includes('/records/sync?cursor=') &&
     response.ok(), { timeout: 25000 })
   const discovery = await switched.json()
   assert.equal(discovery.reset, true)
@@ -316,14 +318,15 @@ try {
 
   const headsApp = await startApp(a, 'heads')
   let inventoryRequests = 0
-  await page.route(url => url.pathname === '/api/record-sync' && !url.searchParams.has('id'), route => {
+  await page.route(url => url.origin === headsApp.origin && url.pathname === '/records/sync' &&
+      !url.searchParams.has('id') && !url.searchParams.has('recent'), route => {
     inventoryRequests++
     return route.abort()
   })
   await page.goto('about:blank')
   const headReply = page.waitForResponse(response => {
     const url = new URL(response.url())
-    return url.pathname === '/api/record-sync' && url.searchParams.get('id') === reply.id && response.ok()
+    return url.pathname === '/records/sync' && url.searchParams.get('id') === reply.id && response.ok()
   })
   await page.goto(headsApp.origin + '/#author/' + encodeURIComponent(publicKey))
   assert.deepEqual((await (await headReply).json()).records, [reply])
@@ -345,7 +348,7 @@ try {
   const nextHeadsApp = await startApp(c, 'heads')
   const fetchedRevision = page.waitForResponse(response => {
     const url = new URL(response.url())
-    return url.pathname === '/api/record-sync' && url.searchParams.get('id') === revision.id && response.ok()
+    return url.pathname === '/records/sync' && url.searchParams.get('id') === revision.id && response.ok()
   })
   await page.reload()
   assert.deepEqual((await (await fetchedRevision).json()).records, [revision])
@@ -374,7 +377,7 @@ try {
     ? route.continue() : route.abort())
   // Deliberately never finish replay. Both the newer head and live delivery
   // must reach the author-first timeline while this startup work is pending.
-  await cold.route('https://esm.sh/gh/evbogue/apds@4934fac/apds.js', route => route.fulfill({
+  await cold.route('https://esm.sh/gh/evbogue/apds@895ffe1f07868fe9737cde316b684717ed7dedeb/apds.js', route => route.fulfill({
     contentType: 'application/javascript',
     headers: { 'access-control-allow-origin': '*' },
     body: `const records = new Map()

@@ -77,9 +77,10 @@ async function fixtureDependency(address) {
         const resource = request.pathname
         if (resource === '/seed') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Local fixture</title>' })
         if (resource === '/') return route.fulfill({ contentType: 'text/html', body: html })
-        if (resource === '/api/application') {
-          const records = request.searchParams.get('after') === '2' ? [] : [postA, postB]
-          return route.fulfill({ json: { records, cursor: 2, more: false } })
+        if (resource === '/records/sync') {
+          const ids = request.searchParams.getAll('id')
+          if (ids.length) return route.fulfill({ json: { records: [postA, postB].filter(post => ids.includes(post.id)) } })
+          return route.fulfill({ json: { ids: request.searchParams.has('cursor') ? [] : [postA.id, postB.id], cursor: '00000000-0000-4000-8000-000000000001:2', reset: false, more: false } })
         }
         if (resource.startsWith('/assets/')) return route.fulfill({ path: path.join(dir, resource) })
         if (resource.startsWith('/blobs/')) {

@@ -53,7 +53,7 @@ async function retrieveLocalRecord(id, signal) {
 
 async function retrieveHttpRecord(id, signal) {
   const sources = getRecordSources().map(source => String(source.recordsURL))
-  if (!localRelayConfigured) sources.unshift('/api/record-sync')
+  if (!localRelayConfigured) sources.unshift('/records/sync')
   const ordered = [...new Set(sources)].sort((a, b) =>
     (workingSources.get(b) ?? 0.5) - (workingSources.get(a) ?? 0.5))
   for (const source of ordered.slice(0, 4)) {

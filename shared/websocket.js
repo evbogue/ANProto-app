@@ -1,4 +1,5 @@
 import { apds } from 'apds'
+import { readRecordSyncPage } from './vendor/apds/record-sync.js'
 import { deliverToRenderers } from './client/runtime/render-delivery.js'
 import { noteReceived, registerNetworkSenders } from './network_queue.js'
 import { getModerationState, isBlockedAuthor } from './moderation.js'
@@ -14,9 +15,6 @@ const WS_CONNECT_TIMEOUT_MS = 10000
 const RECENT_LATEST_WINDOW_MS = 24 * 60 * 60 * 1000
 const INCOMING_BATCH_CONCURRENCY = adaptiveConcurrency({ base: 6, min: 2, max: 10, type: 'network' })
 const pollHistory = new Map()
-const DEFAULT_CONFIRM_TIMEOUT_MS = 12000
-const DEFAULT_CONFIRM_INTERVAL_MS = 600
-const DEFAULT_CONFIRM_LOOKBACK_MS = 2 * 60 * 1000
 
 let wsReadyResolver
 const createWsReadyPromise = () => new Promise(resolve => {
@@ -111,23 +109,31 @@ const handleIncoming = async (msg, state) => {
 }
 
 const toHttpBase = (wsUrl) => wsUrl.replace(/^ws:/, 'http:').replace(/^wss:/, 'https:')
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-const normalizeSince = (value) => {
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed)) { return 0 }
-  return Math.max(0, Math.floor(parsed))
-}
-
-const pollHttpSince = async (state, since) => {
-  const url = new URL('/gossip/poll', state.baseUrl)
-  url.searchParams.set('since', String(normalizeSince(since)))
+const pollHttpSince = async (state, cursor) => {
   try {
-    const signal = AbortSignal.any([state.abort.signal, AbortSignal.timeout(5000)])
-    const response = await perfMeasure('net.http.poll', () => fetch(url, { cache: 'no-store', signal }))
-    if (!response.ok) return null
-    const data = await response.json()
-    if (!Array.isArray(data.messages)) return null
-    return { messages: data.messages, nextSince: Number.isFinite(data.nextSince) ? data.nextSince : since }
+    const signal = AbortSignal.any([state.abort.signal, AbortSignal.timeout(10000)])
+    const page = await readRecordSyncPage(async params => {
+      const url = new URL('/records/sync', state.baseUrl)
+      url.search = params
+      const response = await perfMeasure('net.http.poll', () => fetch(url, { cache: 'no-store', signal, redirect: 'error' }))
+      if (!response.ok) throw Error('Record sync unavailable')
+      return response.json()
+    }, cursor, { recent: state.history.startNow, hasRecord: async id => {
+      const signature = await apds.get(id)
+      if (!signature) return false
+      const opened = await apds.open(signature).catch(() => null)
+      return Boolean(opened && await apds.get(opened.slice(13)))
+    } })
+    // Same verified input and delivery path as live gossip.
+    for (const record of page.records) {
+      const opened = await apds.open(record.signature)
+      if (!opened || await apds.hash(record.signature) !== record.id ||
+          await apds.hash(record.content) !== opened.slice(13)) throw Error('Invalid record')
+      await handleIncoming(record.content, state)
+      await handleIncoming(record.signature, state)
+      if (signal.aborted) return null
+    }
+    return page
   } catch {
     return null
   }
@@ -142,15 +148,14 @@ const pollHttp = async state => {
       state.polling = 'Standby'
       return
     }
-    const polled = await pollHttpSince(state, state.history.lastSince)
+    const polled = await pollHttpSince(state, state.history.cursor)
     if (signal.aborted) return
     if (!polled) { state.polling = 'Unavailable'; return }
-    await processIncomingBatch(polled.messages, state)
     if (signal.aborted) return
     state.polling = 'Active'
     state.history.lastPollAt = Date.now()
-    if (state.catchUp && polled.messages.length >= 200 && polled.nextSince > state.history.lastSince) delay = state.catchUpDelay
-    state.history.lastSince = Math.max(state.history.lastSince, polled.nextSince)
+    if (polled.more) delay = state.catchUpDelay || 50
+    state.history.cursor = polled.cursor
   } catch (error) {
     if (!signal.aborted) {
       state.polling = 'Unavailable'
@@ -224,41 +229,6 @@ export const sendWs = async (msg) => {
 
 export const hasWs = () => [...connections.values()].some(state => !state.readOnly)
 
-export const confirmMessagesPersisted = async (messages, options = {}) => {
-  const targets = Array.from(new Set((messages || []).filter((msg) => typeof msg === 'string' && msg.length)))
-  if (!targets.length) { return { ok: true, missing: [], attempts: 0 } }
-  const relay = connections.get(primaryRelay)
-  if (!relay) {
-    return { ok: false, missing: targets, attempts: 0, reason: 'unconfirmed' }
-  }
-
-  const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : DEFAULT_CONFIRM_TIMEOUT_MS
-  const intervalMs = Number.isFinite(options.intervalMs) ? options.intervalMs : DEFAULT_CONFIRM_INTERVAL_MS
-  const lookbackMs = Number.isFinite(options.lookbackMs) ? options.lookbackMs : DEFAULT_CONFIRM_LOOKBACK_MS
-  const deadline = Date.now() + Math.max(500, timeoutMs)
-  const pending = new Set(targets)
-  let cursor = normalizeSince(options.since ?? (Date.now() - lookbackMs))
-  let attempts = 0
-
-  while (!relay.abort.signal.aborted && Date.now() <= deadline && pending.size) {
-    attempts += 1
-    const polled = await pollHttpSince(relay, cursor)
-    if (polled) {
-      polled.messages.forEach((msg) => pending.delete(msg))
-      if (Number.isFinite(polled.nextSince)) {
-        cursor = Math.max(cursor, normalizeSince(polled.nextSince))
-      }
-      if (!pending.size) {
-        return { ok: true, missing: [], attempts }
-      }
-    }
-    if (Date.now() + intervalMs > deadline) { break }
-    await sleep(intervalMs)
-  }
-
-  return { ok: false, missing: Array.from(pending), attempts, reason: 'unconfirmed' }
-}
-
 const lastHashRelay = new Map()
 async function sendWsHash(hash) {
   const available = [...connections.values()].filter(state => !state.readOnly)
@@ -281,7 +251,7 @@ registerNetworkSenders({
 export const makeWs = async (pub, { waitForReady = true, catchUp = false, catchUpDelay = 0, primary = false, readOnly = false, waitForInitialPoll = false, beforePoll, acceptBlob, startNow = false } = {}) => {
   if (connections.has(pub)) return waitForReady ? wsReady : undefined
   if (!readOnly && (primary || !primaryRelay)) primaryRelay = pub
-  if (!pollHistory.has(pub)) pollHistory.set(pub, { lastSince: startNow ? Date.now() : 0, lastPollAt: null })
+  if (!pollHistory.has(pub)) pollHistory.set(pub, { cursor: null, startNow, lastPollAt: null })
   const state = {
     delayMs: 1000, timer: null, socket: null, abort: new AbortController(),
     baseUrl: toHttpBase(pub), catchUp, catchUpDelay, readOnly, acceptBlob, history: pollHistory.get(pub), polling: 'Waiting', pollTimer: null,

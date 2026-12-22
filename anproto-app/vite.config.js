@@ -5,14 +5,12 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 
 function browseFeedProxy(origin, backend) {
-  const upstream = new URL('/gossip/poll', origin)
-
   function install(server) {
     server.middlewares.use(async (request, response, next) => {
       const url = new URL(request.url, 'http://localhost')
       const media = /^\/(?:blobs|media)\/[A-Za-z0-9_-]{43}$/.test(url.pathname)
-      if (!media && url.pathname !== '/api/preview-feed') return next()
-      const methods = media ? ['GET', 'HEAD'] : ['GET']
+      if (!media) return next()
+      const methods = ['GET', 'HEAD']
       if (!methods.includes(request.method)) {
         response.writeHead(405, { Allow: methods.join(', ') }).end()
         return
@@ -44,25 +42,7 @@ function browseFeedProxy(origin, backend) {
         }
         return
       }
-      const cursor = url.searchParams.get('since') ?? '0'
-      if (!/^\d{1,16}$/.test(cursor)) {
-        response.writeHead(400).end()
-        return
-      }
-      const target = new URL(upstream)
-      target.searchParams.set('since', cursor)
-      try {
-        const result = await fetch(target, { redirect: 'error', signal: AbortSignal.timeout(12000) })
-        if (!result.ok || !result.headers.get('content-type')?.startsWith('application/json')) {
-          await result.body?.cancel()
-          response.writeHead(502).end()
-          return
-        }
-        const body = await result.text()
-        response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(body)
-      } catch {
-        response.writeHead(502).end()
-      }
+
     })
   }
 
@@ -80,7 +60,7 @@ export default defineConfig(({ mode }) => {
     throw new Error('ANPROTO_GIT_REPO must be a full ANProto repository hash in URL-safe Base64.')
   }
   const proxy = Object.fromEntries(
-    ['/api/git-records', '/api/git-blocks', '/api/notifications', '/vapid-public-key', '/api/application', '/sync/status', '/gossip/poll', '/posts']
+    ['/records/sync', '/gossip/heads/v2', '/andfs/blocks', '/api/notifications', '/vapid-public-key', '/api/application', '/sync/status', '/gossip/poll', '/posts']
       .map(path => [path, { target: backend, changeOrigin: true }]),
   )
   proxy['/api/git'] = { target: gitBackend, changeOrigin: true }

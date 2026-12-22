@@ -46,11 +46,14 @@ export function isFeedPost(parsed) {
 export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
   const store = createBrowserStore(databaseName(false) + (headsOnly ? ':verified-head-records-v1' : ':verified-site-records-v1'))
   const posts = new Map()
+  // Git cards are derived from the same verified records as social cards.
+  const gitRecords = new Map()
+  const gitJobs = []
   const authors = new Set()
   const profiles = new Map()
   let changed = false
   const archive = createArchiveSync({
-    endpoint: new URL('/api/record-sync', endpoint),
+    endpoint: new URL('/records/sync', endpoint),
     verify: protocol.verify,
     loadRecord: headsOnly ? undefined : loadRecord,
     followReplies: headsOnly,
@@ -58,6 +61,9 @@ export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
     onRecord(post) {
       authors.add(post.author)
       mergeAuthorProfile(profiles, post)
+      if (post.parsed.anbot === 1 && String(post.parsed.type || '').startsWith('git-')) {
+        gitJobs.push(post)
+      }
       if (isFeedPost(post.parsed)) posts.set(post.id, post)
       changed = true
     },
@@ -68,7 +74,9 @@ export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
     function publish() {
       if (!changed || signal.aborted) return
       changed = false
-      onSnapshot({ posts: [...posts.values()].sort(newestFirst), authors: new Set(authors), profiles: new Map(profiles) })
+      const combined = new Map(posts)
+      for (const post of withGitActivity(gitRecords)) combined.set(post.id, post)
+      onSnapshot({ posts: [...combined.values()].sort(newestFirst), authors: new Set(authors), profiles: new Map(profiles) })
     }
     if (!hydrated) {
       const legacy = headsOnly ? null : await readStoredFeed(false).catch(() => null)
@@ -103,12 +111,20 @@ export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
         }
       })
     } finally {
+      if (gitJobs.length) {
+        for (const post of gitJobs.splice(0)) await acceptGitActivity(gitRecords, post)
+        changed = true
+      }
+      for (const update of [...gitRecords.values()].filter(post => post.parsed.type === 'git-update' && !post.gitAvailable).slice(-32)) {
+        await refreshGitAvailability(update)
+        if (update.gitAvailable) changed = true
+      }
       publish()
     }
   }
 }
 
-export async function fetchSiteRecord(id, signal, source = '/api/record-sync') {
+export async function fetchSiteRecord(id, signal, source = '/records/sync') {
   const url = new URL(source, endpoint)
   url.searchParams.set('id', id)
   const { records } = await readJSON(url, AbortSignal.any([signal, AbortSignal.timeout(2500)]))
@@ -120,7 +136,7 @@ export async function fetchSiteRecord(id, signal, source = '/api/record-sync') {
 
 async function readPublishingHead(author) {
   const signal = AbortSignal.timeout(10000)
-  const url = new URL('/api/record-sync/tips', endpoint)
+  const url = new URL('/gossip/heads/v2', endpoint)
   url.searchParams.set('author', author)
   const seen = new Set()
   let latest
@@ -150,96 +166,18 @@ async function readPublishingHead(author) {
   }
 }
 
-export async function readFeed(hosted, signal, previous, browsing) {
-  const feedCache = browsing ? browseFeedCache : writableFeedCache
-  if (previous?.version !== 2) previous = undefined
-  const polls = hosted || browsing
-  const source = polls ? 'gossip' : 'apds-records-v1'
-  const posts = new Map(previous?.posts.map(post => [post.id, post]))
-  const authors = new Set(previous?.authors)
-  const profiles = new Map(previous?.profiles)
-  const path = browsing ? '/api/preview-feed' : hosted ? '/gossip/poll' : '/api/application'
-  let cursor = previous?.source === source || (polls && !previous?.source) ? previous?.cursor ?? 0 : 0
-  while (true) {
-    const url = new URL(path, endpoint)
-    url.searchParams.set(polls ? 'since' : 'after', cursor)
-    const page = await readJSON(url, signal)
-    const pairs = polls ? page.messages : null
-    if (polls && (!Array.isArray(pairs) || pairs.length % 2 || pairs.length > 512)) {
-      throw new Error('Invalid hosted feed page')
-    }
-    const records = polls
-      ? pairs.filter((_, index) => index % 2 === 0).map((signature, index) => ({ signature, content: pairs[index * 2 + 1] }))
-      : page.records
-    const next = polls ? page.nextSince : page.cursor
-    const more = polls ? records.length > 0 : page.more
-    if (!Array.isArray(records) || !Number.isSafeInteger(next) || next < cursor || (more && next === cursor)) {
-      throw new Error('Invalid archive cursor')
-    }
-    for (const record of records) {
-      if (!record || typeof record !== 'object') continue
-      const { id, signature, content } = record
-      if (!polls && typeof id !== 'string') continue
-      signal.throwIfAborted()
-      const post = await protocol.verify(signature, content, { maxBytes: 2 * 1024 * 1024 }).catch(() => null)
-      if (!post || (!polls && post.id !== id)) continue
-      if (posts.has(post.id)) continue
-      authors.add(post.author)
-      mergeAuthorProfile(profiles, post)
-      if (!isFeedPost(post.parsed)) continue
-      posts.set(post.id, post)
-    }
-    if (!more) {
-      if (previous?.source === source && previous.cursor === next) return previous
-      const snapshot = { posts: [...posts.values()].sort(newestFirst), authors, profiles, cursor: next, source, version: 2 }
-      await feedCache.set(checkpointKey, snapshot).catch(() => {})
-      return snapshot
-    }
-    cursor = next
-  }
-}
-
-// ANBot's opaque cursor includes Git receipts and updates. Its numeric
-// Legacy Social poll includes the repository record only.
-export async function readGitFeed(signal, previous) {
-  previous ||= await gitStore.get('feed-checkpoint') || { cursor: null, records: new Map(), posts: [] }
-  let cursor = previous.cursor
-  const records = new Map(previous.records)
-  while (true) {
-    const url = new URL('/gossip/poll', endpoint)
-    if (cursor) url.searchParams.set('since', cursor)
-    const response = await fetch(url, { signal, cache: 'no-store' }).catch(() => null)
-    if (!response || response.status === 404) return previous
-    if (!response.ok) throw new Error(`Git activity request failed (${response.status})`)
-    const page = await response.json()
-    if (!Array.isArray(page.records)) return previous
-    if (!page.records.length) {
-      await Promise.all([...records.values()].filter(post => post.parsed.type === 'git-update' && post.gitAvailable !== true).slice(-32)
-        .map(post => refreshGitAvailability(post)))
-      const state = { cursor, records, posts: withGitActivity(records) }
-      await gitStore.set('feed-checkpoint', state).catch(() => {})
-      return state
-    }
-    if (typeof page.nextSince !== 'string' || !page.nextSince || page.nextSince === cursor) {
-      throw new Error('Invalid Git activity cursor')
-    }
-    for (const record of page.records) {
-      signal.throwIfAborted()
-      const post = await readLocalPost(record).catch(() => null)
-      if (post?.parsed.anbot !== 1) continue
-      if (post.parsed.type === 'git-update') await refreshGitAvailability(post)
-      if (gitCardType(post.parsed) || post.parsed.type === 'git-update') records.set(post.id, post)
-      if (post.parsed.type !== 'git-push-receipt') continue
-      const push = await readLocalPost(post.parsed.announcement).catch(() => null)
-      if (gitCardType(push?.parsed) === 'Git push' && post.parsed.repo?.format === 'anproto'
-        && push.parsed.repoId === post.parsed.repo.id) {
-        const { commits, count } = post.parsed
-        const recent = Array.isArray(commits) ? commits.slice(0, 20).filter(commit =>
-          /^[a-f0-9]{40}$/.test(commit?.hash) && typeof commit?.subject === 'string') : []
-        records.set(post.id, { ...post, push: { ...push, gitSummary: { recent, count: Number.isSafeInteger(count) ? Math.max(count, recent.length) : recent.length } } })
-      }
-    }
-    cursor = page.nextSince
+async function acceptGitActivity(records, post) {
+  if (post?.parsed.anbot !== 1) return
+  if (post.parsed.type === 'git-update') await refreshGitAvailability(post)
+  if (gitCardType(post.parsed) || post.parsed.type === 'git-update') records.set(post.id, post)
+  if (post.parsed.type !== 'git-push-receipt') return
+  const push = await readLocalPost(post.parsed.announcement).catch(() => null)
+  if (gitCardType(push?.parsed) === 'Git push' && post.parsed.repo?.format === 'anproto'
+    && push.parsed.repoId === post.parsed.repo.id) {
+    const { commits, count } = post.parsed
+    const recent = Array.isArray(commits) ? commits.slice(0, 20).filter(commit =>
+      /^[a-f0-9]{40}$/.test(commit?.hash) && typeof commit?.subject === 'string') : []
+    records.set(post.id, { ...post, push: { ...push, gitSummary: { recent, count: Number.isSafeInteger(count) ? Math.max(count, recent.length) : recent.length } } })
   }
 }
 

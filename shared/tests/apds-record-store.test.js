@@ -1,3 +1,4 @@
+import { syncResponse, generation, readAllRecords } from './fixtures/record-sync.mjs'
 import nacl from '../vendor/anproto/lib/nacl-fast-es.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -39,8 +40,8 @@ test('application adapter requires a matching durable receipt and preserves curs
         assert.deepEqual(JSON.parse(options.body), record)
         return Response.json(receipt, { status })
       }
-      assert.equal(url.search, '?after=0')
-      return Response.json({ records: [record], cursor: '1', more: false })
+      assert.equal(url.pathname, '/records/sync')
+      return syncResponse(url, [record])
     }
   })
   const write = () => store.handleRequest(request('/api/application', record))
@@ -52,9 +53,8 @@ test('application adapter requires a matching durable receipt and preserves curs
   status = 200
   assert.equal((await write()).status, 200)
   assert.deepEqual(notifications, [record])
-  assert.deepEqual(await (await store.handleRequest(request('/api/application'))).json(), {
-    scope: 'backend-archive', records: [record], cursor: 1, more: false
-  })
+  assert.equal((await store.handleRequest(request('/api/application'))).status, 405)
+  assert.deepEqual(await store.readRecords(), { records: [record], cursor: generation + ':1', more: false, reset: false })
   assert.equal((await store.handleRequest(request('/api/application', { ...record, content: 'changed' }))).status, 400)
 })
 
@@ -63,7 +63,7 @@ test('ANProto App records, shares, and media survive both restarts', async t => 
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const data = join(root, 'app')
   const app = origin => createAnprotoAppHandler({ root, env: {
-    APDS_ORIGIN: origin, DATA_DIR: data, PUBLIC_SHARE_ORIGIN: appOrigin,
+    APDS_ORIGIN: origin, NOTIFICATIONS_RELAY_POLL_MS: '0', DATA_DIR: data, PUBLIC_SHARE_ORIGIN: appOrigin,
     PUBLIC_SHARE_FEED_ORIGIN: 'https://unused.example'
   } })
   await assert.rejects(app(undefined), /APDS_ORIGIN/)
@@ -90,7 +90,7 @@ test('ANProto App records, shares, and media survive both restarts', async t => 
   assert.equal((await upload(bytes)).status, 201)
   assert.equal((await upload(bytes)).status, 200)
   await apds.stop()
-  assert.equal((await handler(request('/api/application'))).status, 503)
+  assert.equal((await handler(request('/records/sync'))).status, 503)
   assert.equal((await handler(request('/api/application', record))).status, 503)
   await assert.rejects(fs.stat(join(data, 'application')), { code: 'ENOENT' })
   assert.equal((await handler(request('/media/' + manifestHash))).status, 502)
@@ -99,8 +99,7 @@ test('ANProto App records, shares, and media survive both restarts', async t => 
 
   apds = await launchAPDS(join(root, 'apds'))
   handler = await app(apds.origin)
-  const page = await (await handler(request('/api/application'))).json()
-  assert.deepEqual(page.records, [record])
+  assert.deepEqual(await readAllRecords(path => handler(request(path))), [record])
   const share = await handler(request('/' + Buffer.from(record.id, 'base64').toString('base64url')))
   assert.equal(share.status, 200)
   assert.match(await share.text(), /A durable public post/)
@@ -111,4 +110,47 @@ test('ANProto App records, shares, and media survive both restarts', async t => 
   assert.equal(range.status, 206)
   assert.deepEqual(new Uint8Array(await range.arrayBuffer()), bytes.subarray(20, 52))
   await apds.stop()
+})
+
+test('Git, media and social records share the app and APDS sync contract', async t => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'anproto-common-sync-'))
+  const relay = await launchAPDS(join(root, 'apds'))
+  t.after(async () => { await relay.stop(); await fs.rm(root, { recursive: true, force: true }) })
+  const app = await createAnprotoAppHandler({ root, env: {
+    APDS_ORIGIN: relay.origin, DATA_DIR: join(root, 'app'), NOTIFICATIONS_RELAY_POLL_MS: '0',
+  } })
+  const author = await an.gen()
+  async function sign(meta, body) {
+    const content = await yaml.create(meta, body)
+    const signature = await an.sign(await an.hash(content), author)
+    return { id: await an.hash(signature), signature, content }
+  }
+  const plain = await sign({}, 'Ordinary post')
+  const repository = await sign({ anbot: 1, type: 'git-repo', name: 'Same inventory', defaultRef: 'refs/heads/main' }, '')
+  const store = memoryStore()
+  const { manifestHash } = await createAndFS({ store }).add(Uint8Array.of(42, 11, 3))
+  const manifest = await store.get(manifestHash)
+  assert.equal((await fetch(relay.origin + '/andfs/blocks/' + manifestHash, { method: 'PUT', body: manifest })).status, 201)
+  const photo = await sign({ andfs: manifestHash }, '![](/#' + manifestHash + ')')
+  for (const record of [plain, repository, photo]) {
+    assert.equal((await app(request('/api/application', record))).status, 200)
+  }
+  const read = async path => app(request(path))
+  const page = await (await read('/records/sync')).json()
+  const relayPage = await (await fetch(relay.origin + '/records/sync')).json()
+  assert.deepEqual(page, relayPage)
+  assert.deepEqual(page.ids, [plain.id, repository.id, photo.id])
+  const repo = Buffer.from(repository.id, 'base64').toString('base64url')
+  const scoped = await (await read('/records/sync?repo=' + repo)).json()
+  assert.deepEqual(scoped.ids, [repository.id])
+  assert.deepEqual(await readAllRecords(read), [plain, repository, photo])
+  const exact = '/records/sync?' + new URLSearchParams({ id: repository.id })
+  assert.deepEqual(await (await read(exact)).json(), await (await fetch(relay.origin + exact)).json())
+  const block = '/andfs/blocks/' + manifestHash
+  assert.deepEqual(new Uint8Array(await (await read(block)).arrayBuffer()), new Uint8Array(await (await fetch(relay.origin + block)).arrayBuffer()))
+  // The old read and Git-only routes no longer serve an alternate archive.
+  assert.equal((await read('/api/application')).status, 405)
+  assert.equal((await read('/api/record-sync')).status, 404)
+  assert.equal((await read('/api/git-records?repo=' + repo)).status, 404)
+  assert.equal((await read('/api/git-blocks/' + manifestHash)).status, 404)
 })

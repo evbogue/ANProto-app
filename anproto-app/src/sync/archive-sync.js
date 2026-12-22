@@ -64,11 +64,20 @@ export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecor
       const wanted = missing.slice(offset, offset + batchSize)
       const batch = new URLSearchParams()
       for (const id of wanted) batch.append('id', id)
-      const records = loadRecord
-        ? (await Promise.all(wanted.map(id => loadRecord(id, signal)))).filter(Boolean)
-        : (await request(batch, signal)).records
+      // One batch for every signed record type. WebSocket/WebRTC lookup
+      // remains a fallback for a record the HTTP archive cannot deliver.
+      const response = await request(batch, signal).catch(error => {
+        signal.throwIfAborted()
+        if (!loadRecord) throw error
+        return { records: [] }
+      })
+      const records = response.records
       if (!Array.isArray(records) || records.length > wanted.length) throw Error('Invalid record sync batch')
       const byId = new Map(records.map(record => [record?.id, record]))
+      if (loadRecord) await Promise.all(wanted.filter(id => !byId.has(id)).map(async id => {
+        const record = await loadRecord(id, signal)
+        if (record) byId.set(id, record)
+      }))
       const unresolved = await reconcilePage(peer, wanted, id => byId.get(id), { signal })
       if (unresolved.length) complete = false
       onPage()
@@ -119,7 +128,7 @@ export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecor
 
   async function refreshTips(authors, signal, source = {}) {
     const recordsURL = source.recordsURL ?? endpoint
-    const tipsURL = source.tipsURL ?? new URL(new URL(endpoint).pathname + '/tips', endpoint)
+    const tipsURL = source.tipsURL ?? new URL('/gossip/heads/v2', endpoint)
     async function readRecord(id, requestSignal) {
       if (loadRecord) return loadRecord(id, requestSignal)
       const { records } = await request(new URLSearchParams({ id }), requestSignal, recordsURL)

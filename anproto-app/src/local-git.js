@@ -4,6 +4,7 @@ import { createTwoFilesPatch, diffLines } from 'diff'
 import { gitRepositoryDisplayName, gitStore as store } from './git-records'
 import { hash, parseManifest, validHash } from '../../shared/vendor/andfs/core.js'
 import { protocol } from './social'
+import { readRecordSyncPage } from '../../shared/vendor/apds/record-sync.js'
 
 // isomorphic-git uses Buffer in its browser build.
 globalThis.Buffer ??= Buffer
@@ -18,15 +19,18 @@ const conflict = tips => Object.assign(Error('Conflicting signed Git history'), 
 
 const synchronizations = new Map()
 async function syncRecords(repo) {
-  const records = new Map()
-  let cursor = '0'
+  // This repo filter is just a selection of the ordinary record inventory.
+  // Keep the verified index and its cursor together; on a reset replay the
+  // scope before exposing the new snapshot.
+  const saved = await store.get('record-sync:' + repo)
+  let records = new Map(saved?.records || await store.get('records:' + repo) || [])
+  let cursor = saved?.cursor
   for (;;) {
-    const query = new URLSearchParams({ repo, after: cursor })
-    const response = await fetch('/api/git-records?' + query, { signal: AbortSignal.timeout(5000), cache: 'no-store' })
-    if (!response.ok) throw pending()
-    const page = await response.json()
-    if (page.repo !== repo || !Array.isArray(page.records) || typeof page.more !== 'boolean' ||
-        typeof page.cursor !== 'string' || (page.more && page.cursor === cursor)) throw pending()
+    const page = await readRecordSyncPage(async params => {
+      const response = await fetch('/records/sync?' + params, { signal: AbortSignal.timeout(5000), cache: 'no-store' })
+      if (!response.ok) throw pending()
+      return response.json()
+    }, cursor, { repo })
     for (const envelope of page.records) {
       if (!/^type: git-(repo|update|writers)$/m.test(envelope.content)) continue
       const record = await protocol.verify(envelope.signature, envelope.content).catch(() => null)
@@ -35,11 +39,11 @@ async function syncRecords(repo) {
       const id = parsed.type === 'git-repo' ? record.id : parsed.repo?.id
       if (id === canonical(repo)) records.set(record.id, record)
     }
-    if (!page.more) break
     cursor = page.cursor
+    if (!page.more) break
   }
   if (!records.has(canonical(repo))) throw pending()
-  await store.set('records:' + repo, records)
+  await store.set('record-sync:' + repo, { records, cursor })
 }
 
 function refresh(repo) {
@@ -144,7 +148,7 @@ async function block(id, signal, localOnly) {
   if (bytes && await hash(bytes) === id) return bytes
   if (localOnly) throw pending()
   const { bundlePeerOrigins } = await import('./peer-connections')
-  for (const url of ['/api/git-blocks/' + id, '/blocks/' + id, ...bundlePeerOrigins().map(origin => origin + '/andfs/blocks/' + id)]) {
+  for (const url of ['/andfs/blocks/' + id, '/blocks/' + id, ...bundlePeerOrigins().map(origin => origin + '/andfs/blocks/' + id)]) {
     try {
       const timeout = AbortSignal.timeout(5000)
       const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
@@ -359,7 +363,7 @@ async function readRepository(request, { signal, localOnly = false } = {}) {
   const { repo, kind, path = '' } = request
   if (!repoPattern.test(repo)) throw missing()
   const repoId = canonical(repo)
-  const readRecords = async () => await store.get('records:' + repo) || new Map()
+  const readRecords = async () => (await store.get('record-sync:' + repo))?.records || await store.get('records:' + repo) || new Map()
   let records = await readRecords()
   // Retain previously verified data when the transport is offline.
   if (!localOnly && (!records.size || !request.rev || !commitPattern.test(request.rev))) {

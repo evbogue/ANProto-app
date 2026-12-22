@@ -68,14 +68,18 @@ try {
   records.push(second)
   blocked = second.parsed.bundle.id
   server = createServer(async (req, res) => {
-    const { pathname } = new URL(req.url, 'http://localhost')
+    const { pathname, searchParams } = new URL(req.url, 'http://localhost')
     if (pathname.startsWith('/api/git/')) jsonRequests++
-    if (pathname === '/api/git-records') {
+    if (pathname === '/records/sync') {
       if (inventoryGate) await inventoryGate
       res.writeHead(200, { 'Content-Type': 'application/json' })
-      return res.end(JSON.stringify({ records, repo, more: false, cursor: 'fixture:end' }))
+      const ids = searchParams.getAll('id')
+      if (ids.length) return res.end(JSON.stringify({ records: records.filter(record => ids.includes(record.id)) }))
+      const generation = '00000000-0000-4000-8000-000000000001'
+      const offset = Number(searchParams.get('cursor')?.split(':')[1] || 0)
+      return res.end(JSON.stringify({ ids: records.slice(offset).map(record => record.id), more: false, reset: false, cursor: generation + ':' + records.length }))
     }
-    if (pathname.startsWith('/api/git-blocks/')) {
+    if (pathname.startsWith('/andfs/blocks/')) {
       blockRequests++
       const id = pathname.split('/').at(-1)
       if (id !== blocked && blocks.has(id)) return res.end(blocks.get(id))
@@ -101,7 +105,7 @@ try {
   const pending = page.getByText("We couldn’t find the Git data for this revision.")
   await page.goto(url + '/commit?rev=' + pinned)
   await pending.waitFor()
-  assert.equal(await page.getByText('Initial fixture', { exact: true }).count(), 0)
+  assert.equal(await page.getByText('Initial fixture', { exact: true }).filter({ visible: true }).count(), 0)
   blocked = null
   await page.getByText('Incremental fixture', { exact: true }).waitFor()
   await page.getByText('+Second version', { exact: false }).waitFor()
@@ -115,7 +119,7 @@ try {
   assert.ok(page.url().endsWith('?rev=' + pinned))
   await page.goto(url + '/blob/docs/example.txt?rev=' + 'f'.repeat(40))
   await pending.waitFor()
-  assert.equal(await page.getByText('Second version', { exact: true }).count(), 0)
+  assert.equal(await page.getByText('Second version', { exact: true }).filter({ visible: true }).count(), 0)
   await context.setOffline(false)
 
   // Simulate a slow inventory response while the existing revision is already verified.

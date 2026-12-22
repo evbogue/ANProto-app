@@ -22,7 +22,7 @@ export async function createRecoveryExercise() {
     const apdsData = path.join(directory, name, 'apds')
     const apds = await launchAPDS(apdsData)
     const handler = await createAnprotoAppHandler({ root: repository, env: {
-      DATA_DIR: data, APDS_ORIGIN: apds.origin, VAPID_CONFIG_PATH: path.join(directory, name, 'config.json'),
+      DATA_DIR: data, NOTIFICATIONS_RELAY_POLL_MS: '0', APDS_ORIGIN: apds.origin, VAPID_CONFIG_PATH: path.join(directory, name, 'config.json'),
     }, notificationsOptions: { sendNotification: async () => { throw Error('Recovery must not send notifications') } } })
     const server = createNodeServer(async request => {
       const url = new URL(request.url)

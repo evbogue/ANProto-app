@@ -1,3 +1,4 @@
+import { readRecordSyncPage } from '../vendor/apds/record-sync.js'
 import { an } from '../vendor/anproto/an.js'
 
 const MAX_BYTES = 2 * 1024 * 1024
@@ -11,16 +12,12 @@ export const createApdsRecordStore = ({ origin, fetchImpl = fetch, onSaved = () 
     redirect: 'error', signal: AbortSignal.timeout(10000), ...options
   })
 
-  async function readRecords(after = 0) {
-    const response = await requestAPDS('/records?after=' + after)
-    if (!response.ok) throw Error('APDS record inventory unavailable')
-    const { records, cursor, more } = await response.json()
-    const next = Number(cursor)
-    if (!Array.isArray(records) || records.length > 100 || !Number.isSafeInteger(next) ||
-        next < after || (more && next === after) || typeof more !== 'boolean') {
-      throw Error('Invalid APDS record page')
-    }
-    return { records, cursor: next, more }
+  async function readRecords(cursor) {
+    return readRecordSyncPage(async params => {
+      const response = await requestAPDS('/records/sync?' + params)
+      if (!response.ok) throw Error('APDS record inventory unavailable')
+      return response.json()
+    }, cursor)
   }
 
   const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type', 'content-type': 'application/json', 'cache-control': 'no-store' }
@@ -29,41 +26,25 @@ export const createApdsRecordStore = ({ origin, fetchImpl = fetch, onSaved = () 
 
   const handleRequest = async request => {
     const url = new URL(request.url)
-    if (url.pathname === '/api/git-records' || /^\/api\/git-blocks\/[A-Za-z0-9_-]{43}$/.test(url.pathname)) {
+    if (/^\/andfs\/blocks\/[A-Za-z0-9_-]{43}$/.test(url.pathname)) {
       if (request.method !== 'GET') return new Response(null, { status: 405, headers: { allow: 'GET' } })
-      const inventory = url.pathname === '/api/git-records'
-      if (inventory && !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('repo') || '')) {
-        return json({ error: 'Invalid Git repository ID' }, 400)
-      }
-      const path = inventory ? '/records' + url.search : url.pathname.replace('/api/git-blocks/', '/andfs/blocks/')
       try {
-        const response = await requestAPDS(path)
+        const response = await requestAPDS(url.pathname)
         return new Response(response.body, { status: response.status, headers: {
-          'content-type': inventory ? 'application/json' : 'application/octet-stream',
-          'cache-control': 'no-store',
+          'content-type': 'application/octet-stream', 'cache-control': 'no-store',
         } })
       } catch { return unavailable() }
     }
-    if (url.pathname === '/api/record-sync' || url.pathname === '/api/record-sync/tips') {
+    if (url.pathname === '/records/sync' || url.pathname === '/gossip/heads/v2') {
       if (request.method !== 'GET') return new Response(null, { status: 405, headers: { allow: 'GET' } })
       try {
-        const target = url.pathname.endsWith('/tips') ? '/gossip/heads/v2' : '/records/sync'
-        const response = await requestAPDS(target + url.search)
+        const response = await requestAPDS(url.pathname + url.search)
         return new Response(response.body, { status: response.status, headers })
       } catch { return unavailable() }
     }
     if (url.pathname !== '/api/application') return null
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers })
     try {
-      if (request.method === 'GET') {
-        const after = Math.max(0, Number(url.searchParams.get('after')) || 0)
-        try {
-          const page = await readRecords(after)
-          // The scope label is preserved for reader compatibility (the
-          // legacy reader rejects any other value); the source is APDS.
-          return json({ ...page, scope: 'backend-archive' })
-        } catch { return unavailable() }
-      }
       if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
       if (Number(request.headers.get('content-length')) > MAX_BYTES) return json({ error: 'Artifact too large' }, 413)
       const reader = request.body?.getReader()

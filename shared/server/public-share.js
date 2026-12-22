@@ -49,7 +49,7 @@ function compareWebIDs(a, b) {
   return left === right ? 0 : left < right ? -1 : 1
 }
 
-export async function createPublicShare({ origin, appOrigin, upstream, dataDir, readRecords, readMedia, siteFeedAuthor, browserDatabase }) {
+export async function createPublicShare({ origin, appOrigin, dataDir, readRecords, readMedia, siteFeedAuthor, browserDatabase }) {
   const homepageAuthor = siteFeedAuthor && webID(siteFeedAuthor)
   if (siteFeedAuthor && (!origin || !fullID.test(homepageAuthor))) {
     throw new Error('SITE_FEED_AUTHOR requires an ANProto public key and PUBLIC_SHARE_ORIGIN')
@@ -58,7 +58,6 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
   const canonicalOrigin = publicOrigin(origin)
   const appURL = appOrigin && publicOrigin(appOrigin)
   const appHref = id => homepageAuthor ? "/app#" + id : appURL ? appURL + "/#" + id : "/?enter=shared#" + id
-  const upstreamOrigin = upstream && publicOrigin(upstream)
   await fs.mkdir(dataDir, { recursive: true })
   const aliasFile = join(dataDir, 'aliases.json')
   let aliases
@@ -72,34 +71,15 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
   const edits = new Map()
   const authors = new Map()
   const authorProfiles = new Map()
-  let cursor = 0
-  let loadedAt = -Infinity
+  let cursor
   let refreshing
 
   function refresh() {
     if (refreshing) return refreshing
-    if (upstreamOrigin && Date.now() - loadedAt < 5000) return Promise.resolve()
     refreshing = (async () => {
       while (true) {
-        let page
-        if (upstreamOrigin) {
-          const url = new URL('/gossip/poll', upstreamOrigin)
-          url.searchParams.set('since', cursor)
-          const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(10000) })
-          if (!response.ok) throw Error('Public feed unavailable')
-          const { messages, nextSince } = await response.json()
-          if (!Array.isArray(messages) || messages.length % 2 || messages.length > 512) throw Error('Invalid public feed')
-          const records = []
-          for (let index = 0; index < messages.length; index += 2) {
-            records.push({ signature: messages[index], content: messages[index + 1] })
-          }
-          page = { records, cursor: nextSince, more: Boolean(records.length) }
-        } else {
-          page = await readRecords(cursor)
-        }
-        if (!Number.isSafeInteger(page.cursor) || page.cursor < cursor || (page.more && page.cursor === cursor)) {
-          throw Error('Invalid public feed cursor')
-        }
+        const page = await readRecords(cursor ?? 0)
+        if (!Array.isArray(page.records) || (page.more && page.cursor === cursor)) throw Error('Invalid public feed cursor')
         for (const record of page.records) {
           const post = await protocols.verify(record.signature, record.content, { maxBytes: 2 * 1024 * 1024 }).catch(() => null)
           if (!post || (record.id && post.id !== record.id) || String(post.parsed?.type || '').startsWith('git-')) continue
@@ -123,7 +103,6 @@ export async function createPublicShare({ origin, appOrigin, upstream, dataDir, 
         cursor = page.cursor
         if (!page.more) break
       }
-      loadedAt = Date.now()
     })().finally(() => { refreshing = null })
     return refreshing
   }

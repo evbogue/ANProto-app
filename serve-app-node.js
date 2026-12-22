@@ -75,7 +75,7 @@ const shareAssetPaths = new Set([
   '/client/andfs.js', '/vendor/andfs/andfs.js', '/vendor/andfs/core.js', '/vendor/andfs/stores.js',
   '/vendor/material-symbols/outlined-v382.ttf',
 ])
-const apiPaths = new Set(['/api/application', '/api/record-sync', '/api/record-sync/tips', '/api/media', '/api/share', '/api/git-records'])
+const apiPaths = new Set(['/api/application', '/records/sync', '/gossip/heads/v2', '/api/media', '/api/share'])
 const notificationWrites = new Set(['/api/notifications/subscribe', '/api/notifications/unsubscribe'])
 const previewFiles = new Set(['/post-notifications.js', '/vapid-public-key', '/manifest.webmanifest', '/dove512x512.png',
   '/anproto-icon.svg', '/anproto-icon-16.png', '/anproto-apple-touch.png', '/anproto-app-192.png', '/anproto-app-512.png',
@@ -145,7 +145,7 @@ const server = createNodeServer(async request => {
   }
   if (shareAssetPaths.has(pathname)) return shareAssets(request)
   if ((request.method === 'POST' && notificationWrites.has(pathname)) || apiPaths.has(pathname) || (read && readPaths.test(pathname))
-      || (read && (previewFiles.has(pathname) || pathname.startsWith('/assets/') || /^\/api\/git-blocks\/[A-Za-z0-9_-]{43}$/.test(pathname)))) {
+      || (read && (previewFiles.has(pathname) || pathname.startsWith('/assets/') || /^\/andfs\/blocks\/[A-Za-z0-9_-]{43}$/.test(pathname)))) {
     return backend(request)
   }
   return new Response(null, { status: 404 })

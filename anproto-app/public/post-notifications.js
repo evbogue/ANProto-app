@@ -211,7 +211,7 @@ async function syncRecordIds(ids, state) {
     for (const id of batch) params.append('id', id)
     let records
     try {
-      records = (await fetchJson('/api/record-sync?' + params)).records
+      records = (await fetchJson('/records/sync?' + params)).records
     } catch {
       unresolved.push(...batch)
       continue
@@ -241,7 +241,7 @@ async function syncRecent(limit, firstId) {
   if (hashPattern.test(firstId)) ids.push(firstId)
   ids.push(...state.pendingIds)
   try {
-    const recent = await fetchJson('/api/record-sync?recent=1')
+    const recent = await fetchJson('/records/sync?recent=1')
     if (Array.isArray(recent?.ids)) ids.push(...recent.ids.slice(0, limit))
   } catch {
     // A push for one post can still sync that post when recent discovery fails.

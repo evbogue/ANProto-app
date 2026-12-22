@@ -1,3 +1,4 @@
+import { readAllRecords } from './record-sync.mjs'
 // Direct assertions on B with A offline. Use the existing verified AndFS reader
 // for HTTP bytes and the vendor reader for disk bytes; never reimplement chunks.
 import assert from 'node:assert/strict'
@@ -10,11 +11,9 @@ import { diskStore } from '../../vendor/andfs/stores.js'
 import { readAndFSMedia } from '../../client/andfs.js'
 
 export async function assertRecoveryIntegrity({ aOrigin, origin, data, apdsOrigin, images, fixtures, inventory, imageURL = origin + '/api/image' }) {
-  await assert.rejects(fetch(aOrigin + '/api/application'), 'Node A must be offline')
+  await assert.rejects(fetch(aOrigin + '/records/sync'), 'Node A must be offline')
   const before = JSON.parse(await fs.readFile(path.join(fixtures, 'records.json'), 'utf8'))
-  const response = await fetch(origin + '/api/application')
-  assert.equal(response.status, 200)
-  const { records } = await response.json()
+  const records = await readAllRecords(path => fetch(origin + path))
   assert.deepEqual(records, before, 'Recovered records preserve exact signed bytes')
   assert.deepEqual((await (await fetch(apdsOrigin + '/records')).json()).records, before)
   for (const record of records) {
@@ -52,7 +51,7 @@ export async function assertRecoveryIntegrity({ aOrigin, origin, data, apdsOrigi
   const url = new URL(imageURL)
   url.searchParams.set('hash', image.hash)
   const served = await fetch(url)
-  assert.equal(served.status, 200)
+  assert.equal(served.status, 200, 'B image adapter must return HTTP 200')
   const { source } = await served.json()
   assert.equal(source, restored, 'B image adapter must serve the restored bytes')
   assert.equal(await an.hash(source), image.hash)

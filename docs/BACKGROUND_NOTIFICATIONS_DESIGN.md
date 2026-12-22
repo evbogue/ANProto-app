@@ -40,7 +40,7 @@ The browser controls the schedule, so closed-app alerts rely on Web Push.
 Implemented first slice: relay-fed Web Push wakes
 `anproto-app/public/post-notifications.js`; the worker shows the notification,
 then bounded-syncs the pushed post plus recent record IDs from same-origin
-`/api/record-sync`, verifies each signed envelope, and stores exact records in
+`/records/sync`, verifies each signed envelope, and stores exact records in
 the foreground verified-record IndexedDB store. Failed IDs persist as pending
 for the next push, one-off Background Sync retry, Periodic Background Sync, or
 foreground sync. The settings toggle registers Periodic Background Sync where

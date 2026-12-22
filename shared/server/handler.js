@@ -159,9 +159,8 @@ export async function createAnprotoAppHandler({ env = processEnv, root = cwd(), 
     legacyUpstream: env.LEGACY_BLOB_UPSTREAM })
   const notifications = await createNotificationsService({
     dataDir, subsFile: `${dataDir}/subscriptions.json`, stateFile: `${dataDir}/state.json`, configFile,
-    vapidSubject: env.VAPID_SUBJECT, pushIconUrl: env.PUSH_ICON_URL, feedRowsUpstream: env.FEED_ROWS_UPSTREAM,
+    vapidSubject: env.VAPID_SUBJECT, pushIconUrl: env.PUSH_ICON_URL,
     relayUrl: env.NOTIFICATIONS_RELAY_URL, relayPollIntervalMs: env.NOTIFICATIONS_RELAY_POLL_MS,
-    relayPollOverlapMs: env.NOTIFICATIONS_RELAY_POLL_OVERLAP_MS,
     authorProfileOrigin: env.APDS_ORIGIN,
     authorProfileFallbackOrigin: env.NOTIFICATIONS_PROFILE_FALLBACK_URL ?? 'https://apds.anproto.com',
     readAvatar: (path, signal) => media.handleRequest(new Request('http://localhost' + path, { signal })),

@@ -68,7 +68,7 @@ try {
         getOpenedLog: async () => rows, getHashLog: async () => rows.map(r => r.hash),
         get: async () => null, getLatest: async () => null, make: async () => {}, add: async () => {} };`,
   }))
-  await context.route('**/api/record-sync?*', route => {
+  await context.route('**/records/sync?*', route => {
     const id = new URL(route.request().url()).searchParams.get('id')
     if (!byId.has(id)) return route.fulfill({ json: { records: [] } })
     requested.push(id)

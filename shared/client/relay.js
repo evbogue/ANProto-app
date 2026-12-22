@@ -27,16 +27,7 @@ export function createGossipClient(
         throw new Error("The relay has not confirmed the signature");
       }
     },
-    async poll(since = 0) {
-      const response = await fetchImpl(
-        new URL(`/gossip/poll?since=${encodeURIComponent(since)}`, baseURL),
-        { signal: AbortSignal.timeout(timeoutMs) },
-      );
-      if (!response.ok) {
-        throw new Error(`Gossip relay returned ${response.status}`);
-      }
-      return await response.json();
-    },
+
   };
 }
 

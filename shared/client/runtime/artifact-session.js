@@ -1,4 +1,5 @@
 import { an } from '../../vendor/anproto/an.js'
+import { readRecordSyncPage } from '../../vendor/apds/record-sync.js'
 
 // Transport and storage contracts contain exact signed artifacts. All untrusted
 // backend records are checked before reaching APDS or a renderer.
@@ -6,7 +7,7 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
   const listeners = new Set()
   const changed = () => { for (const listener of listeners) listener() }
   const missingImages = new Map()
-  let cursor = 0
+  let cursor
   let pulling
   let stopped = false
   let lastError = null
@@ -153,9 +154,11 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
       pulling = (async () => {
         let more = true
         while (more && !stopped) {
-          const url = new URL(endpoint); url.searchParams.set('after', cursor)
-          const page = await request(url)
-          if (page.scope !== 'backend-archive' || !Array.isArray(page.records) || page.records.length > 100 || !Number.isInteger(page.cursor) || page.cursor < cursor || (page.more && page.cursor <= cursor)) throw Error('Unsupported backend response')
+          const page = await readRecordSyncPage(params => {
+            const url = new URL('/records/sync', endpoint)
+            url.search = params
+            return request(url)
+          }, cursor)
           for (const record of page.records) { if (stopped) return; await ingest(record) }
           cursor = page.cursor; more = page.more === true
           lastError = null
