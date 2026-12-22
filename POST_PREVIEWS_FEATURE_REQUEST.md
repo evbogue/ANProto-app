@@ -4,13 +4,13 @@ Requested by Ev, 2026-11-10. Implementation approach is up to the implementer (C
 
 ## Wish
 
-When a Wiredove post link is shared (Messages, Slack, social), the preview should
+When an ANProto App post link is shared (Messages, Slack, social), the preview should
 show the post itself — author, text, image — not just the generic
-"Wiredove on ANProto" shell.
+"ANProto App on ANProto" shell.
 
 ## Desired shape
 
-Each post gets a real HTTP URL on the Wiredove server that serves a static,
+Each post gets a real HTTP URL on the ANProto App server that serves a static,
 self-contained page: plain content (author, body text, image) as actual HTML,
 readable without JavaScript and without loading the full application, distinct
 from the client-side app render. The page carries the metadata link unfurlers
@@ -18,7 +18,7 @@ read (Open Graph / Twitter Card) so previews show the content. The static
 pages are navigable: from a post you can reach the author's other posts, the
 thread and its replies, and the surrounding feed — a full browsable view of
 everything on the server through static pages alone, with an "Open in
-Wiredove" link to the full app for the live experience. (This is about the
+ANProto App" link to the full app for the live experience. (This is about the
 pages the links open, not the unfurl card other apps show — that is just the
 preview snippet.) The information is all available on the server already —
 the point is to serve it there instead of only in the client.

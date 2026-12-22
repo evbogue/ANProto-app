@@ -1,6 +1,6 @@
 # Independent host HTTPS proxy migration
 
-Open, separated from the Wiredove application runtime migration on 2026-11-04.
+Open, separated from the ANProto App application runtime migration on 2026-11-04.
 Owner: Ev / host operator. Target: review and migrate before October 2027.
 This work requires a separate release from the application cutover.
 
@@ -15,15 +15,15 @@ Read-only inspection on 2026-11-04 found:
 - `http-redirect.service`: separate Deno HTTP → HTTPS service.
 - WebSocket upgrade forwarding includes binary SSB handshakes; do not test only HTTP.
 - Optional raw TCP forwarding (`tcp_proxy.js`); `tcp.json` currently empty.
-- Domains include evbogue.com, bogbook.com, anproto.com, Wiredove, SSB, presentations,
-  meetup applications and redirects. The proxy does not belong solely to Wiredove.
+- Domains include evbogue.com, bogbook.com, anproto.com, wiredove.net, SSB, presentations,
+  meetup applications and redirects. The proxy does not belong solely to ANProto App.
 
 Other observed Deno process working directories: `/root/apds`, `/root/ANProto`
 (two processes), `/root/evbogue.com`, `/root/sideeffects`, `/root/codeandcoffee`,
 `/root/doorman`, `/root/presentation-anproto`, `/root/bogbook-v3`. These are explicit
-exceptions outside the Wiredove application migration, owned by Ev / each project's
+exceptions outside the ANProto App application migration, owned by Ev / each project's
 operator. Inventory/review them before October 2027; migrate in their own repositories.
-Do not remove the host Deno executable or modify these apps during Wiredove releases.
+Do not remove the host Deno executable or modify these apps during ANProto App releases.
 
 ## Completion
 
@@ -38,4 +38,4 @@ Do not remove the host Deno executable or modify these apps during Wiredove rele
 - [ ] Verify all domains, TLS renewals, WebSockets, redirect paths/query and logs;
   record actual source/service revisions in host operations instructions.
 
-No proxy or unrelated application changes have been made by the Wiredove migration.
+No proxy or unrelated application changes have been made by the ANProto App migration.

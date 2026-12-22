@@ -39,7 +39,7 @@ try {
       ...process.env, HOST: '127.0.0.1', PORT: String(port), DATA_DIR: join(dir, 'app-' + authorHome),
       APDS_ORIGIN: relay.origin, FEED_ROWS_UPSTREAM: relay.origin, ANPROTO_RECORD_SYNC: '0',
       APDS_RELAY_URL: relay.origin.replace('http:', 'ws:'), APDS_ALTERNATE_RELAY_URL: '',
-      WIREDOVE_PUBLIC_SHARE_ORIGIN: origin, SITE_FEED_AUTHOR: authorHome ? author : '',
+      PUBLIC_SHARE_ORIGIN: origin, SITE_FEED_AUTHOR: authorHome ? author : '',
     } })
     await new Promise((ready, fail) => {
       let logs = ''

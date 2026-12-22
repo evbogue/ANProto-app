@@ -1,16 +1,16 @@
-# Wiredove shared styles and buttons
+# ANProto App shared styles and buttons
 
 Use the [ANProto App styles](../../anproto-app/src/index.css) for shared
 control variants. Limit view-specific CSS to layout and content needs such
 as diff overflow or feed width.
 
-| Role | Existing Wiredove source |
+| Role | Existing ANProto App source |
 |---|---|
-| Page, panels and text | `--wiredove-page`, `--wiredove-surface`, `--wiredove-text`, `--wiredove-muted` |
-| Borders and corners | `--wiredove-border`, `--wiredove-control-border`, `--wiredove-radius` |
-| Neutral commands | `--wiredove-control` and `--wiredove-control-hover` |
+| Page, panels and text | `--anproto-app-page`, `--anproto-app-surface`, `--anproto-app-text`, `--anproto-app-muted` |
+| Borders and corners | `--anproto-app-border`, `--anproto-app-control-border`, `--anproto-app-radius` |
+| Neutral commands | `--anproto-app-control` and `--anproto-app-control-hover` |
 | Primary action | Existing `.primary-action` purple, `#6552d9` |
-| Keyboard focus | Existing Wiredove focus outline, `#796afd` |
+| Keyboard focus | Existing ANProto App focus outline, `#796afd` |
 
 Use the existing light and dark theme values. Check text and focus contrast
 on both backgrounds before applying a style to a new control.

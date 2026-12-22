@@ -5,7 +5,7 @@ export const showScopedDialog = (dialog, anchor) => {
   let tree = anchor?.getRootNode()
   let root = doc
   while (tree?.host) {
-    if (tree.querySelector('.wiredove-application')) { root = tree; break }
+    if (tree.querySelector('.anproto-application')) { root = tree; break }
     tree = tree.host.getRootNode()
   }
   if (root === doc) {

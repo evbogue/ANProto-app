@@ -65,7 +65,7 @@ try {
     ...process.env, HOST: '127.0.0.1', PORT: String(port), DATA_DIR: join(dir, 'app'),
     // Use verified HTTP records; the preview test does not exercise WebSocket sync.
     APDS_ORIGIN: relay.origin, FEED_ROWS_UPSTREAM: relay.origin, ANPROTO_RECORD_SYNC: '0',
-    SITE_FEED_AUTHOR: author.slice(0, 44), WIREDOVE_PUBLIC_SHARE_ORIGIN: origin,
+    SITE_FEED_AUTHOR: author.slice(0, 44), PUBLIC_SHARE_ORIGIN: origin,
     APDS_RELAY_URL: relay.origin.replace('http:', 'ws:'), APDS_ALTERNATE_RELAY_URL: '',
   } })
   await new Promise((ready, fail) => {

@@ -22,7 +22,7 @@ const squareFrames = new Map();
 const maxRememberedFrames = 192;
 
 // Registration is explicit/lazy: importing body/gallery modules has no app effects.
-class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
+class ImageGallery extends (globalThis.HTMLElement || class {}) {
   set options(value) { this._options = value; this.render(); }
   get items() { return this._options?.images || []; }
   connectedCallback() { ensureSymbolFont(this.ownerDocument); this.observe(); }
@@ -230,8 +230,8 @@ class WiredoveImageGallery extends (globalThis.HTMLElement || class {}) {
 
 export function createImageGallery({ images, resolveImage, onOpen, mediaOptions, showUnavailableAlt, layout, document: doc = globalThis.document }) {
   const registry = doc.defaultView.customElements;
-  if (!registry.get('wiredove-image-gallery')) registry.define('wiredove-image-gallery', WiredoveImageGallery);
-  const gallery = doc.createElement('wiredove-image-gallery');
+  if (!registry.get('anproto-image-gallery')) registry.define('anproto-image-gallery', ImageGallery);
+  const gallery = doc.createElement('anproto-image-gallery');
   gallery.options = { images, resolveImage, onOpen, mediaOptions, showUnavailableAlt, layout };
   return gallery;
 }

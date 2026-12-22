@@ -16,7 +16,7 @@ current=/opt/anproto-app-current
 release="$releases/$commit"
 units=(anproto-app-anproto.service anproto-app-wiredove.service anproto-app-evbogue.service)
 domains=(anproto.com wiredove.net evbogue.com)
-titles=(Anproto Wiredove Ev)
+titles=(Anproto "ANProto App" Ev)
 entry_routes=(/ / /app)
 
 exec 9>/run/lock/anproto-app-release.lock
@@ -69,7 +69,7 @@ if [[ ! -d $release ]]; then
     cd "$stage/source"
     nice -n 10 npm --prefix shared ci --omit=dev --no-audit --no-fund
     nice -n 10 npm --prefix anproto-app ci --no-audit --no-fund
-    ANPROTO_GIT_REPO="$repo" WIREDOVE_PREVIEW_FEED_BACKEND= VITE_WIREDOVE_HOSTED=0 \
+    ANPROTO_GIT_REPO="$repo" ANPROTO_PREVIEW_FEED_BACKEND= VITE_ANBOT_HOSTED=0 \
       nice -n 10 npm --prefix anproto-app run build
     node --check serve-app-node.js
     test -s anproto-app/dist/index.html

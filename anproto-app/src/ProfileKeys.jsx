@@ -43,7 +43,7 @@ export function ProfileKeys({ identity, onRestore, disabled }) {
           }, 'Backup restored.')
         }}>
           <Field>
-            <FieldLabel htmlFor="profile-backup-file">Restore a Wiredove backup</FieldLabel>
+            <FieldLabel htmlFor="profile-backup-file">Restore an ANProto App backup</FieldLabel>
             <Input id="profile-backup-file" type="file" accept=".txt,.json,text/plain,application/json"
               disabled={busy || disabled} onChange={event => setFile(event.target.files[0] || null)} />
           </Field>

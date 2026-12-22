@@ -52,7 +52,7 @@ function compareWebIDs(a, b) {
 export async function createPublicShare({ origin, appOrigin, upstream, dataDir, readRecords, readMedia, siteFeedAuthor, browserDatabase }) {
   const homepageAuthor = siteFeedAuthor && webID(siteFeedAuthor)
   if (siteFeedAuthor && (!origin || !fullID.test(homepageAuthor))) {
-    throw new Error('SITE_FEED_AUTHOR requires an ANProto public key and WIREDOVE_PUBLIC_SHARE_ORIGIN')
+    throw new Error('SITE_FEED_AUTHOR requires an ANProto public key and PUBLIC_SHARE_ORIGIN')
   }
   if (!origin) return null
   const canonicalOrigin = publicOrigin(origin)

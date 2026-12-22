@@ -197,7 +197,7 @@ export default function App() {
             <div className="hidden min-w-0 items-center gap-1 sm:flex sm:gap-2">
               <label className="relative flex min-w-8 items-center">
                 <Search aria-hidden="true" className="pointer-events-none absolute left-2 size-4" />
-                <Input ref={searchInput} type="search" aria-label="Search Wiredove" autoComplete="off" placeholder="Search"
+                <Input ref={searchInput} type="search" aria-label="Search ANProto App" autoComplete="off" placeholder="Search"
                   className="w-40 pl-7"
                   onChange={event => {
                     const value = event.target.value
@@ -214,7 +214,7 @@ export default function App() {
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button asChild variant="ghost" size="icon" className="size-8 shrink-0 sm:size-10">
-                      <a href={sourceHref} aria-label="Wiredove source code" aria-current={hash === sourceHref.slice(1) ? 'page' : undefined}>
+                      <a href={sourceHref} aria-label="ANProto App source code" aria-current={hash === sourceHref.slice(1) ? 'page' : undefined}>
                         <FolderGit2 aria-hidden="true" />
                       </a>
                     </Button>
@@ -237,7 +237,7 @@ export default function App() {
                   </SheetHeader>
                   <label className="relative flex items-center">
                     <Search aria-hidden="true" className="pointer-events-none absolute left-2 size-4" />
-                    <Input type="search" aria-label="Search Wiredove" autoComplete="off" placeholder="Search" defaultValue={searchQuery(hash) ?? ''}
+                    <Input type="search" aria-label="Search ANProto App" autoComplete="off" placeholder="Search" defaultValue={searchQuery(hash) ?? ''}
                       className="w-full pl-7"
                       onChange={event => {
                         const value = event.target.value

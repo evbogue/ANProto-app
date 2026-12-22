@@ -1,5 +1,5 @@
 /* The same sheet applies inside message shadow roots and the document-level dialog. */
-wiredove-image-gallery.image-gallery {
+anproto-image-gallery.image-gallery {
   display: flex; flex-wrap: wrap; align-items: flex-start;
   gap: 6px; width: 100%; min-width: 0; margin-block: 10px;
 }
@@ -10,8 +10,8 @@ wiredove-image-gallery.image-gallery {
 .image-gallery[data-count="1"] .image-gallery-cell { flex-basis: min(220px, 100%); }
 .image-gallery .image-gallery-tile {
   display: block; position: relative; width: 100%; height: 100%; min-height: inherit;
-  margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--wiredove-surface, #eee);
-  color: var(--wiredove-text, #444); overflow: hidden; cursor: zoom-in; font: inherit;
+  margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--anproto-app-surface, #eee);
+  color: var(--anproto-app-text, #444); overflow: hidden; cursor: zoom-in; font: inherit;
 }
 .image-gallery .image-gallery-tile img {
   display: block; width: 100%; height: 100%; min-height: inherit; margin: 0;
@@ -31,17 +31,17 @@ wiredove-image-gallery.image-gallery {
 .image-gallery .image-gallery-retry {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
   width: 40px; height: 40px; min-height: 0; margin: 0; padding: 8px;
-  border: 0; border-radius: 6px; background: transparent; color: var(--wiredove-muted, #777);
+  border: 0; border-radius: 6px; background: transparent; color: var(--anproto-app-muted, #777);
   cursor: pointer;
 }
 .image-gallery .image-pending .image-gallery-tile:hover,
-.image-gallery .image-gallery-retry:hover { background: var(--wiredove-control-hover, #ddd); }
+.image-gallery .image-gallery-retry:hover { background: var(--anproto-app-control-hover, #ddd); }
 .image-gallery .image-pending img { display: none; }
 .image-gallery .image-pending .image-gallery-status { position: static; padding: 0; }
-wiredove-image-gallery.image-gallery-card {
+anproto-image-gallery.image-gallery-card {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px;
 }
-wiredove-image-gallery.image-gallery-card[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
+anproto-image-gallery.image-gallery-card[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
 .image-gallery-card .image-gallery-cell,
 .image-gallery-card .image-gallery-cell.image-pending {
   display: block; width: 100%; aspect-ratio: 1; overflow: hidden; border-radius: 8px;
@@ -64,14 +64,14 @@ wiredove-image-gallery.image-gallery-card[data-count="1"] { grid-template-column
 }
 .image-gallery-card .image-gallery-cell .image-gallery-status { position: absolute; padding: 8px; }
 .image-gallery-card .image-gallery-retry {
-  position: absolute; bottom: 4px; right: 4px; background: var(--wiredove-surface, #eee);
+  position: absolute; bottom: 4px; right: 4px; background: var(--anproto-app-surface, #eee);
 }
 .image-gallery-card .image-gallery-overflow {
   position: absolute; inset: 0; display: grid; place-items: center;
   background: #0009; color: white; font-size: clamp(1.125rem, 4vw, 2rem); font-weight: 600;
 }
 .image-gallery .image-gallery-symbol {
-  font-family: 'Wiredove Symbols', 'Material Symbols Outlined'; font-size: 20px;
+  font-family: 'ANProto App Symbols', 'Material Symbols Outlined'; font-size: 20px;
   font-weight: normal; font-style: normal; line-height: 1; letter-spacing: normal;
   text-transform: none; white-space: nowrap; font-feature-settings: 'liga';
 }

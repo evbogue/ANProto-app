@@ -27,7 +27,7 @@ documented in [ANProto App production deployment](#anproto-app-production-deploy
 
 ## Enable public share pages
 
-Set `WIREDOVE_PUBLIC_SHARE_ORIGIN` to the public HTTPS origin that owns
+Set `PUBLIC_SHARE_ORIGIN` to the public HTTPS origin that owns
 the links. Loopback HTTP works for local review. Share pages read the local
 APDS inventory. Configure the local APDS to receive the public records that
 the site should serve. This includes ANBot posts when the site and ANBot
@@ -46,8 +46,8 @@ and starts local sync. Each post timestamp also opens its post in the app.
 Readers can create an identity from the app.
 
 ANProto App can use the same public share server by starting Vite
-with `WIREDOVE_PREVIEW_SHARE_BACKEND` set to that server's origin. Set
-`WIREDOVE_PUBLIC_SHARE_APP_ORIGIN` on the share server to the prototype's
+with `ANPROTO_PREVIEW_SHARE_BACKEND` set to that server's origin. Set
+`PUBLIC_SHARE_APP_ORIGIN` on the share server to the prototype's
 origin to send App and timestamp links to its hash routes. Configure the
 prototype to read the same archive as the share server. Loopback HTTP is
 supported for local review.
@@ -85,8 +85,8 @@ WebSocket relay URL. `VAPID_CONFIG_PATH` can point at an existing notification k
 file when upgrading a deployment. On wiredove.net, set
 `APDS_BROWSER_DATABASE=wiredovedbversion1` to retain same-origin browser
 identities and APDS storage from the legacy site. Set
-`WIREDOVE_PUBLIC_SHARE_ORIGIN` and `WIREDOVE_PUBLIC_SHARE_APP_ORIGIN` to the
-site's HTTPS origin. Set `APDS_ORIGIN` to the loopback origin of Node APDS.
+`PUBLIC_SHARE_ORIGIN` and `PUBLIC_SHARE_APP_ORIGIN` to the
+site's HTTPS origin. The previous `WIREDOVE_PUBLIC_SHARE_*` names are accepted for existing installations. Set `APDS_ORIGIN` to the loopback origin of Node APDS.
 Web Push is fed from relay gossip as well as app-server saves by default
 (every 5s), so posts submitted directly to the relay (for example by
 assistants) notify subscribers. Set `NOTIFICATIONS_RELAY_POLL_MS=0` to
@@ -139,7 +139,7 @@ All three domains use the verified release selected by
 | evbogue.com | `anproto-app-evbogue.service` | 8797 | `/var/lib/anproto-app-evbogue` |
 
 Run `git push` through the local publishing remote. Verify the signed
-announcement and that the public Wiredove Git replica serves the exact
+announcement and that the public ANProto App Git replica serves the exact
 published `master` commit. Then run from that checkout:
 
 ```sh
@@ -155,7 +155,7 @@ pointer and restarts any services already switched. The command prints
 the backup path containing the previous release and unit settings.
 
 The proxy redirects shadcn.anproto.com to anproto.com, retaining path and query.
-Wiredove uses its existing VAPID configuration and media storage.
+ANProto App uses its existing VAPID configuration and media storage.
 
 ### Production APDS relay
 
@@ -293,7 +293,7 @@ upstreams. Verify the bootstrap clone independently from other Git pages.
 
 Use the local signed Git writer on port 8793 and APDS on port 9000.
 Start APDS before the writer so ANBot can recover the selected Git bundle.
-Start the Wiredove writer from the APDS checkout:
+Start the ANProto App Git writer from the APDS checkout:
 
 ```sh
 ANBOT_APDS_ORIGIN=http://127.0.0.1:9000 node cli/apds.mjs serve \

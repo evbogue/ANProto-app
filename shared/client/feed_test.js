@@ -1,4 +1,4 @@
-import { loadWiredoveFeed } from "./feed.js";
+import { loadAuthorFeed } from "./feed.js";
 import { createProtocol } from "./protocol.js";
 
 // Run with Deno, or Node's built-in runner: node --test client/feed_test.js
@@ -37,30 +37,30 @@ const data = new Map([
 const relay = { gossip: async (key) => data.get(key) || [] };
 
 test("loads authenticated author history, keeps replies and bounds reads", async () => {
-  const posts = await loadWiredoveFeed({ feed: author, relay, protocol });
+  const posts = await loadAuthorFeed({ feed: author, relay, protocol });
   assert(posts.length === 2 && posts.some(p => p.id === older.id), "missing history");
   assert(posts.some(p => p.parsed.reply === older.id), "lost reply");
-  assert((await loadWiredoveFeed({ feed: author, relay, protocol, limit: 1 })).length === 1, "limit ignored");
+  assert((await loadAuthorFeed({ feed: author, relay, protocol, limit: 1 })).length === 1, "limit ignored");
 });
 test("rejects content tampering and a substituted previous signature", async () => {
   for (const key of [latest.contentHash, older.id]) {
     const saved = data.get(key);
     data.set(key, key === older.id ? [latest.signature] : ["tampered"]);
     let failed = false;
-    try { await loadWiredoveFeed({ feed: author, relay, protocol }); } catch { failed = true; }
+    try { await loadAuthorFeed({ feed: author, relay, protocol }); } catch { failed = true; }
     data.set(key, saved);
     assert(failed, "unverified content accepted");
   }
 });
 test("empty feeds, bad configuration, relay failures and cancellation", async () => {
-  assert((await loadWiredoveFeed({ feed: author, protocol, relay: { gossip: async () => [] } })).length === 0, "empty feed failed");
+  assert((await loadAuthorFeed({ feed: author, protocol, relay: { gossip: async () => [] } })).length === 0, "empty feed failed");
   for (const options of [
     { feed: "invalid" }, { baseURL: "javascript:alert(1)" },
     { relay: { gossip: async () => { throw Error("offline"); } } },
     { signal: AbortSignal.abort() },
   ]) {
     let failed = false;
-    try { await loadWiredoveFeed({ feed: author, protocol, relay, ...options }); } catch { failed = true; }
+    try { await loadAuthorFeed({ feed: author, protocol, relay, ...options }); } catch { failed = true; }
     assert(failed, "error swallowed");
   }
 });

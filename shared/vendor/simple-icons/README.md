@@ -8,4 +8,4 @@ Upstream collection license: CC0-1.0 (LICENSE.md). Brand names and marks belong
 to their respective owners; see the upstream DISCLAIMER.md included here.
 To update, replace the selected paths from a pinned upstream release and
 review its license/disclaimer and brand guidelines. Never load SVG supplied
-by profile authors into the document. The generic globe is Wiredove's own path.
+by profile authors into the document. The generic globe is ANProto App's own path.

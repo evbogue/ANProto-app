@@ -14,7 +14,7 @@ async function registerSubscription(subscription, enabled) {
   if (response.status === 404 || response.status === 405) {
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
     throw Error(local
-      ? 'This local backend does not serve notification subscriptions. Restart the Wiredove backend with the current code, then try again.'
+      ? 'This local backend does not serve notification subscriptions. Restart the ANProto App backend with the current code, then try again.'
       : 'This server does not serve notification subscriptions. Contact the site operator.')
   }
   const action = enabled ? 'enable' : 'disable'

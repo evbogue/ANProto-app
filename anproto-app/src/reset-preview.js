@@ -17,7 +17,7 @@ const databases = [
   'wiredove-shadcn-background-sync-v1',
 ]
 const ownsStore = name => databases.includes(name) || prefixes.some(prefix => name.startsWith(prefix + ':'))
-const blockedMessage = 'Close other ANProto or Wiredove tabs and installed app windows, then retry.'
+const blockedMessage = 'Close other ANProto App tabs and installed app windows, then retry.'
 
 export function resetRequested() {
   try { return sessionStorage.getItem(resetKey) === 'yes' }

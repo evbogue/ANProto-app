@@ -1,4 +1,4 @@
-// Rendering primitives shared by Wiredove and its embeddable elements.
+// Rendering primitives shared by ANProto App and its embeddable elements.
 // `visual` is APDS's Visualize Buffer encoder (Dominic Tarr, MIT), copied
 // exactly so an author key always produces the same avatar in both contexts.
 export const human = (timestamp) => {

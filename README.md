@@ -1,6 +1,6 @@
 # ANProto App
 
-ANProto App is the source of truth for the shared ANProto experience. It brings Social and Workspace together in one application. It will ship as **Anproto** on anproto.com and **Wiredove** on wiredove.net. The same app is intended to power evbogue.com in a later rollout.
+ANProto App is the source of truth for the shared ANProto experience. It brings Social and Workspace together in one application. It runs on anproto.com and has a demo instance on wiredove.net. The same app is intended to power evbogue.com in a later rollout.
 
 **ANapp** for short, especially when it needs a nap.
 

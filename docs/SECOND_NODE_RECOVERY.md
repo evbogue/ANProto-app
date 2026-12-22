@@ -59,7 +59,7 @@ their exact bytes/hashes, restore the store and configure the application's
 responses against signed hashes before caching them.
 
 The test's `recovery-apds-images/` companion directory and `/api/image` adapter
-are fixture-only examples. They are not production Wiredove storage APIs.
+are fixture-only examples. They are not production ANProto App storage APIs.
 Production inventory and a separate-machine restore are recorded below.
 
 Regenerate dependencies and build assets from the reviewed source. Browser
@@ -98,7 +98,7 @@ The earlier sections describe fixture scope; production observations follow.
 
 ## Production media audit and restore — 2026-11-07
 
-The retained Wiredove data snapshot contains 14 AndFS media manifests and 170
+The retained ANProto App data snapshot contains 14 AndFS media manifests and 170
 blocks; verified reconstruction yields 38,739,718 file bytes. There are no stored
 legacy anblob files. All seven AndFS references found in the verified content
 snapshot resolve from those restored blocks. Legacy readers remain supported.

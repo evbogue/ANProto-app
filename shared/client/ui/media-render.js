@@ -13,7 +13,7 @@ export const renderAndFSMedia = (yaml, container, options = {}) => {
   if (!yaml?.andfs || !['image', 'audio', 'video'].includes(yaml.type)) return false;
   if (yaml.type === 'image' && !options.inlineImage) {
     const source = yaml.media_url;
-    if ([...container.querySelectorAll('wiredove-image-gallery')].some(gallery =>
+    if ([...container.querySelectorAll('anproto-image-gallery')].some(gallery =>
       gallery.items.some(item => item.src === source))) return true;
     const wrap = document.createElement('div');
     wrap.className = 'media-post';

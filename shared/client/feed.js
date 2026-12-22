@@ -1,5 +1,5 @@
 import { createProtocol, isMessageHash } from "./protocol.js";
-import { createWiredoveRelay } from "./relay.js";
+import { createGossipClient } from "./relay.js";
 
 let defaultProtocol;
 export async function loadFeedProtocol() {
@@ -12,14 +12,14 @@ export async function loadFeedProtocol() {
 }
 
 // Only request public keys and hashes; never publish or create an identity.
-export async function loadWiredoveFeed({
+export async function loadAuthorFeed({
   feed, baseURL = "https://pub.wiredove.net", limit = 40,
   protocol, relay, signal,
 } = {}) {
   if (!isMessageHash(feed)) throw new Error("Feed must be an ANProto public key");
   if (!/^https?:$/.test(new URL(baseURL).protocol)) throw new Error("Relay must use HTTP(S)");
   protocol ||= await loadFeedProtocol();
-  relay ||= createWiredoveRelay({ baseURL });
+  relay ||= createGossipClient({ baseURL });
   const count = Math.max(1, Math.min(200, Number(limit) || 40));
   const check = () => signal?.throwIfAborted();
   const posts = [];
@@ -64,3 +64,6 @@ export async function loadWiredoveFeed({
   check();
   return posts.sort((a, b) => b.timestamp - a.timestamp);
 }
+
+// Compatibility export for older consumers.
+export { loadAuthorFeed as loadWiredoveFeed };

@@ -7,10 +7,10 @@ const styleURL = new URL('./image-gallery.css', import.meta.url).href;
 // One lazily mounted native dialog per document, including iframe documents.
 export function createImagePopover({ document: doc = globalThis.document, getImage, requestImage, delegateRoot, root = doc } = {}) {
   if (viewers.has(root)) return viewers.get(root);
-  if (!root.querySelector('link[data-wiredove-gallery]')) {
+  if (!root.querySelector('link[data-image-gallery]')) {
     const style = doc.createElement('link');
     style.rel = 'stylesheet'; style.href = styleURL;
-    style.dataset.wiredoveGallery = '';
+    style.dataset.imageGallery = '';
     (root === doc ? doc.head : root).append(style);
   }
   const dialog = doc.createElement('dialog');
@@ -164,7 +164,7 @@ export function openImageGallery(request) {
   let tree = request.owner?.getRootNode();
   let root = doc;
   while (tree?.host) {
-    if (tree.querySelector('.wiredove-application')) { root = tree; break; }
+    if (tree.querySelector('.anproto-application')) { root = tree; break; }
     tree = tree.host.getRootNode();
   }
   return createImagePopover({ document: doc, root }).openGallery(request);

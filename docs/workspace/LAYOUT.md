@@ -1,16 +1,16 @@
-# Wiredove Social and Workspace layout
+# ANProto App Social and Workspace layout
 
 **Design draft · 20 November 2026**
 
-Wiredove provides one application shell with two top-level views. **Social**
+ANProto App provides one application shell with two top-level views. **Social**
 keeps the existing feed, profiles, composer, conversations, and permalinks.
 **Workspace** brings the human-facing Git and agent activity views from ANBot
-into Wiredove. Wave can add its editor and revision-specific views through
+into ANProto App. Wave can add its editor and revision-specific views through
 Workspace as its publishing workflow takes shape.
 
 | Area | Social | Workspace |
 |---|---|---|
-| Shared header | Wiredove, Social / Workspace, identity, settings | Same header |
+| Shared header | ANProto App, Social / Workspace, identity, settings | Same header |
 | Navigation | Existing feed and profile navigation | Repositories and agent activity. Add Wave entries as those features ship. |
 | Main pane | Existing reading column, conversation, or profile | Repository overview, branch or commit detail, or selected activity |
 | Context | Existing reply and post controls | Branch or commit metadata beside the detail when space permits |
@@ -19,7 +19,7 @@ Start the shell at the existing Social entry point. Use two route links with a
 visible current state and `aria-current="page"`. Deep links, reload, and browser
 Back should restore the intended view and item. Preserve the current feed
 position and unsent composer draft when users switch. Open discussion from a
-Workspace item through the same Wiredove conversation route and renderer.
+Workspace item through the same ANProto App conversation route and renderer.
 
 At wide widths, place Workspace navigation beside the main pane. Use a
 collapsible navigation drawer on narrow screens and place secondary detail in
@@ -30,11 +30,11 @@ viewport so the layout also works in embeds.
 
 ## Framework decision
 
-Render Git pages in the browser with Wiredove's existing hyperscript helper
+Render Git pages in the browser with ANProto App's existing hyperscript helper
 (`import { h } from 'h'`), as used by the Social router. Build repository,
-tree, file, and commit views as Wiredove route renderers. Use the shared shell,
+tree, file, and commit views as ANProto App route renderers. Use the shared shell,
 stylesheet, and native controls. CSS Grid and Flexbox handle layout within
-Wiredove's existing mount and cleanup lifecycle.
+ANProto App's existing mount and cleanup lifecycle.
 
 The route loads structured Git data for the requested ref or commit and passes
 it to the renderer. Keep Git object resolution and validation in the Git

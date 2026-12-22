@@ -1,8 +1,8 @@
-// The existing Wiredove gossip protocol: content first, signature second.
-export function createWiredoveRelay(
+// The existing ANProto App gossip protocol: content first, signature second.
+export function createGossipClient(
   { baseURL, fetchImpl = fetch, timeoutMs = 10000 },
 ) {
-  if (!baseURL) throw new Error("A Wiredove relay URL is required");
+  if (!baseURL) throw new Error("A gossip relay URL is required");
   const gossip = async (value) => {
     const response = await fetchImpl(new URL("/gossip", baseURL), {
       method: "POST",
@@ -11,7 +11,7 @@ export function createWiredoveRelay(
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) {
-      throw new Error(`Wiredove relay returned ${response.status}`);
+      throw new Error(`Gossip relay returned ${response.status}`);
     }
     const result = await response.json();
     return Array.isArray(result.messages)
@@ -24,7 +24,7 @@ export function createWiredoveRelay(
       await gossip(content);
       await gossip(signature);
       if (!(await gossip(id)).includes(signature)) {
-        throw new Error("Wiredove has not confirmed the signature");
+        throw new Error("The relay has not confirmed the signature");
       }
     },
     async poll(since = 0) {
@@ -33,9 +33,12 @@ export function createWiredoveRelay(
         { signal: AbortSignal.timeout(timeoutMs) },
       );
       if (!response.ok) {
-        throw new Error(`Wiredove relay returned ${response.status}`);
+        throw new Error(`Gossip relay returned ${response.status}`);
       }
       return await response.json();
     },
   };
 }
+
+// Compatibility export for older consumers.
+export { createGossipClient as createWiredoveRelay };

@@ -1,4 +1,4 @@
-// Data-only helpers: safe to import without booting Wiredove or its storage.
+// Data-only helpers: safe to import without booting ANProto App or its storage.
 export function normalizeProfileLinks(value, { strict = false } = {}) {
   if (!Array.isArray(value)) {
     if (strict) throw new Error('Links must be a list.');

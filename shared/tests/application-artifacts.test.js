@@ -187,7 +187,7 @@ test('hosted app shares APDS social delivery and keeps Git authorization', async
         cursors.push(after)
         return Response.json({ scope: 'backend-archive', records: after ? [] : [existing], cursor: 1, more: false })
       }
-      if (url.pathname === '/wiredove/image') {
+      if (url.pathname === '/api/legacy-post-image') {
         assert(url.searchParams.get('hash') === imageHash && url.searchParams.get('id') === existing.id)
         return new Response(Uint8Array.of(0, 0, 0), { headers: { 'content-type': 'image/png' } })
       }

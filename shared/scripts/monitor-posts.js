@@ -4,7 +4,7 @@ import { createProtocol } from "../client/protocol.js";
 import { an } from "../vendor/anproto/an.js";
 import { yaml } from "../vendor/apds/yaml.js";
 // Read-only, one-shot monitor. Schedule externally; stdout contains verified posts.
-import { createWiredoveRelay } from "../client/relay.js";
+import { createGossipClient } from "../client/relay.js";
 import { isMessageHash } from "../client/protocol.js";
 import {
   consumeNotifications,
@@ -91,7 +91,7 @@ export async function runMonitor(
         "Baseline saved; subsequent runs report newly received, verified posts.",
       );
     } else {
-      relay ||= createWiredoveRelay({ baseURL: "https://pub.wiredove.net" });
+      relay ||= createGossipClient({ baseURL: "https://pub.wiredove.net" });
       await consumeNotifications(entries, {
         state,
         save: (next) => save({ version: 1, ...next }),

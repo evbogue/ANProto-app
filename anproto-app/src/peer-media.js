@@ -3,7 +3,7 @@ import { memoryStore } from '../../shared/vendor/andfs/stores.js'
 import { an } from '../../shared/vendor/anproto/an.js'
 import { previewMediaStore } from './social'
 
-const wiredoveMediaOrigin = 'https://wiredove.net'
+const demoMediaOrigin = 'https://wiredove.net'
 const anprotoMediaOrigin = 'https://anproto.com'
 export const maxLegacyImageBytes = 32 * 1024 * 1024
 export const legacyImage = /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp);base64,/i
@@ -158,7 +158,7 @@ export async function fetchPeerMedia(url, { signal } = {}) {
   const id = primary.pathname.split('/').at(-1)
   if (!validHash(id)) return new Response(null, { status: 404 })
   const candidates = new Set([primary.href, ...[...relayOrigins.values()].map(origin => origin + '/blobs/' + id)])
-  if (primary.origin === location.origin) candidates.add(wiredoveMediaOrigin + '/blobs/' + id)
+  if (primary.origin === location.origin) candidates.add(demoMediaOrigin + '/blobs/' + id)
   const controller = new AbortController()
   const scoped = AbortSignal.any([controller.signal, AbortSignal.timeout(5000), ...(signal ? [signal] : [])])
   const sources = [...candidates].map(async candidate => {
@@ -186,8 +186,8 @@ export async function fetchPeerMedia(url, { signal } = {}) {
 export async function fetchConventionalImage(id, { source, signal, maxBytes }) {
   if (!validHash(id)) return null
   const origins = new Set([source])
-  if ([wiredoveMediaOrigin, anprotoMediaOrigin].includes(new URL(source).origin)) {
-    origins.add(wiredoveMediaOrigin)
+  if ([demoMediaOrigin, anprotoMediaOrigin].includes(new URL(source).origin)) {
+    origins.add(demoMediaOrigin)
     origins.add(anprotoMediaOrigin)
   }
   const controller = new AbortController()

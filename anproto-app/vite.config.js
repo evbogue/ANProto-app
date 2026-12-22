@@ -66,15 +66,15 @@ function browseFeedProxy(origin, backend) {
     })
   }
 
-  return { name: 'wiredove-preview-feed', enforce: 'pre', configureServer: install, configurePreviewServer: install }
+  return { name: 'preview-feed-proxy', enforce: 'pre', configureServer: install, configurePreviewServer: install }
 }
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), ['WIREDOVE_PREVIEW_', 'ANPROTO_GIT_'])
-  const backend = env.WIREDOVE_PREVIEW_BACKEND || 'http://127.0.0.1:8000'
-  const feedBackend = env.WIREDOVE_PREVIEW_FEED_BACKEND
-  const shareBackend = env.WIREDOVE_PREVIEW_SHARE_BACKEND
-  const gitBackend = env.WIREDOVE_PREVIEW_GIT_BACKEND || backend
+  const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), ['ANPROTO_PREVIEW_', 'WIREDOVE_PREVIEW_', 'ANPROTO_GIT_', 'VITE_ANBOT_HOSTED', 'VITE_WIREDOVE_HOSTED'])
+  const backend = (env.ANPROTO_PREVIEW_BACKEND ?? env.WIREDOVE_PREVIEW_BACKEND) || 'http://127.0.0.1:8000'
+  const feedBackend = env.ANPROTO_PREVIEW_FEED_BACKEND ?? env.WIREDOVE_PREVIEW_FEED_BACKEND
+  const shareBackend = env.ANPROTO_PREVIEW_SHARE_BACKEND ?? env.WIREDOVE_PREVIEW_SHARE_BACKEND
+  const gitBackend = (env.ANPROTO_PREVIEW_GIT_BACKEND ?? env.WIREDOVE_PREVIEW_GIT_BACKEND) || backend
   const sourceRepo = env.ANPROTO_GIT_REPO?.trim() || ''
   if (sourceRepo && !/^[A-Za-z0-9_-]{43}$/.test(sourceRepo)) {
     throw new Error('ANPROTO_GIT_REPO must be a full ANProto repository hash in URL-safe Base64.')
@@ -83,6 +83,9 @@ export default defineConfig(({ mode }) => {
     ['/api/git-records', '/api/git-blocks', '/api/notifications', '/vapid-public-key', '/api/application', '/sync/status', '/gossip/poll', '/posts', '/wiredove/image']
       .map(path => [path, { target: backend, changeOrigin: true }]),
   )
+  proxy['/api/legacy-post-image'] = { target: backend, changeOrigin: true,
+    rewrite: path => path.replace(/^\/api\/legacy-post-image/, '/wiredove/image'),
+  }
   proxy['/api/git'] = { target: gitBackend, changeOrigin: true }
   proxy['/git/'] = { target: gitBackend, changeOrigin: true }
   proxy['^/media/[A-Za-z0-9_-]{43}$'] = { target: backend, changeOrigin: true }
@@ -104,9 +107,10 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react(), tailwindcss(), feedBackend && browseFeedProxy(feedBackend, backend)],
     define: {
+      'import.meta.env.VITE_ANBOT_HOSTED': JSON.stringify(env.VITE_ANBOT_HOSTED ?? env.VITE_WIREDOVE_HOSTED ?? ''),
       'import.meta.env.ANPROTO_GIT_REPO': JSON.stringify(sourceRepo),
-      'import.meta.env.WIREDOVE_PREVIEW_REMOTE_FEED': JSON.stringify(Boolean(feedBackend)),
-      'import.meta.env.WIREDOVE_PREVIEW_SHARE_ORIGIN': JSON.stringify(shareBackend ? new URL(shareBackend).origin : null),
+      'import.meta.env.ANPROTO_PREVIEW_REMOTE_FEED': JSON.stringify(Boolean(feedBackend)),
+      'import.meta.env.ANPROTO_PREVIEW_SHARE_ORIGIN': JSON.stringify(shareBackend ? new URL(shareBackend).origin : null),
     },
     resolve: {
       alias: {

@@ -59,7 +59,7 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
             url.searchParams.set('hash', hash)
             source = (await request(url)).source
           } else {
-            const url = new URL('/wiredove/image', endpoint)
+            const url = new URL('/api/legacy-post-image', endpoint)
             url.search = new URLSearchParams({ id: post, hash })
             const response = await fetchImpl(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) })
             const mime = response.headers.get('content-type')

@@ -12,7 +12,7 @@ const configuredURL = name => {
 export const alternateRelay = configuredURL('apds-alternate-relay')
 export const defaultRelay = configuredURL('apds-relay') || 'wss://pub.wiredove.net/'
 export const presetRelays = [
-  { url: 'wss://pub.wiredove.net/', name: 'Wiredove Pub' },
+  { url: 'wss://pub.wiredove.net/', name: 'pub.wiredove.net' },
   { url: 'wss://apds.anproto.com/', name: 'ANProto APDS' },
 ]
 const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]'])

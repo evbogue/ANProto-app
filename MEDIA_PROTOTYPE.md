@@ -1,6 +1,6 @@
-# Wiredove audio and video prototype
+# ANProto App audio and video prototype
 
-New Wiredove post images and audio/video attachments use AndFS v1, matching the media contract implemented by the evbogue.com timeline. Historical `blob: anblob:v1:...` attachments remain readable through the legacy ANProto reader.
+New ANProto App post images and audio/video attachments use AndFS v1, matching the media contract implemented by the evbogue.com timeline. Historical `blob: anblob:v1:...` attachments remain readable through the legacy ANProto reader.
 
 ## Local smoke path
 
@@ -42,16 +42,16 @@ signed upload authorization
           v
 persistent server AndFS store
           |
-          +──> signed Wiredove artifact (`andfs` metadata)
+          +──> signed ANProto App artifact (`andfs` metadata)
                      |
                      v
-              another Wiredove
+              another ANProto App
                      |
                      v
            fetch blocks + verify + play
 ```
 
-AndFS authenticates the media bytes. Wiredove signs the attachment metadata and upload intent, and owns the media UI.
+AndFS authenticates the media bytes. ANProto App signs the attachment metadata and upload intent, and owns the media UI.
 
 ## Inline post images
 

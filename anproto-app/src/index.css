@@ -57,22 +57,22 @@
 }
 
 :root {
-    --background: var(--wiredove-light-background);
-    --foreground: var(--wiredove-light-foreground);
-    --card: var(--wiredove-light-card);
+    --background: var(--anproto-app-light-background);
+    --foreground: var(--anproto-app-light-foreground);
+    --card: var(--anproto-app-light-card);
     --card-foreground: var(--foreground);
     --popover: var(--card);
     --popover-foreground: var(--foreground);
-    --primary: var(--wiredove-light-primary);
-    --primary-foreground: var(--wiredove-light-primary-foreground);
+    --primary: var(--anproto-app-light-primary);
+    --primary-foreground: var(--anproto-app-light-primary-foreground);
     --secondary: #ebe9e4;
     --secondary-foreground: var(--foreground);
-    --muted: var(--wiredove-light-muted);
-    --muted-foreground: var(--wiredove-light-muted-foreground);
+    --muted: var(--anproto-app-light-muted);
+    --muted-foreground: var(--anproto-app-light-muted-foreground);
     --accent: #e7e4de;
     --accent-foreground: var(--foreground);
     --destructive: oklch(0.577 0.245 27.325);
-    --border: var(--wiredove-light-border);
+    --border: var(--anproto-app-light-border);
     --input: #d4d0c8;
     --ring: #78746c;
     --chart-1: oklch(0.87 0 0);
@@ -81,7 +81,7 @@
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
     --radius: 0.625rem;
-    --sidebar: var(--wiredove-light-sidebar);
+    --sidebar: var(--anproto-app-light-sidebar);
     --sidebar-foreground: var(--foreground);
     --sidebar-primary: var(--primary);
     --sidebar-primary-foreground: var(--primary-foreground);
@@ -92,22 +92,22 @@
 }
 
 .dark {
-    --background: var(--wiredove-dark-background);
-    --foreground: var(--wiredove-dark-foreground);
-    --card: var(--wiredove-dark-card);
+    --background: var(--anproto-app-dark-background);
+    --foreground: var(--anproto-app-dark-foreground);
+    --card: var(--anproto-app-dark-card);
     --card-foreground: var(--foreground);
     --popover: #2e2e2c;
     --popover-foreground: var(--foreground);
-    --primary: var(--wiredove-dark-primary);
-    --primary-foreground: var(--wiredove-dark-primary-foreground);
+    --primary: var(--anproto-app-dark-primary);
+    --primary-foreground: var(--anproto-app-dark-primary-foreground);
     --secondary: #30302e;
     --secondary-foreground: var(--foreground);
-    --muted: var(--wiredove-dark-muted);
-    --muted-foreground: var(--wiredove-dark-muted-foreground);
+    --muted: var(--anproto-app-dark-muted);
+    --muted-foreground: var(--anproto-app-dark-muted-foreground);
     --accent: #373735;
     --accent-foreground: var(--foreground);
     --destructive: oklch(0.704 0.191 22.216);
-    --border: var(--wiredove-dark-border);
+    --border: var(--anproto-app-dark-border);
     --input: #494843;
     --ring: #929087;
     --chart-1: oklch(0.87 0 0);
@@ -115,7 +115,7 @@
     --chart-3: oklch(0.439 0 0);
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
-    --sidebar: var(--wiredove-dark-sidebar);
+    --sidebar: var(--anproto-app-dark-sidebar);
     --sidebar-foreground: var(--foreground);
     --sidebar-primary: var(--primary);
     --sidebar-primary-foreground: var(--primary-foreground);

@@ -15,7 +15,7 @@ export async function announceConfirmedPost({ hash, signature, content, opened, 
   return true
 }
 
-// Accept only Wiredove post links. Old signature links are resolved and verified
+// Accept only ANProto App post links. Old signature links are resolved and verified
 // by the caller; old raw-YAML links and unrelated public-topic messages are ignored.
 export function notificationReference(message) {
   try {

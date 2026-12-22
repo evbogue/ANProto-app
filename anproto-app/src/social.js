@@ -24,11 +24,11 @@ async function readJSON(url, signal) {
   return response.json()
 }
 
-export const remotePreviewFeed = import.meta.env.WIREDOVE_PREVIEW_REMOTE_FEED
+export const remotePreviewFeed = import.meta.env.ANPROTO_PREVIEW_REMOTE_FEED
 
 // Replay verified history so earlier repository records can appear in Social.
 const checkpointKey = 'checkpoint-with-git-cards'
-export const hostedPreview = import.meta.env.VITE_WIREDOVE_HOSTED === '1'
+export const hostedPreview = import.meta.env.VITE_ANBOT_HOSTED === '1'
 const writableFeedCache = createBrowserStore(databaseName(hostedPreview)
   + (remotePreviewFeed && hostedPreview ? ':gateway-feed' : ':feed'))
 const browseFeedCache = createBrowserStore(databaseName(true) + ':feed')
@@ -200,7 +200,7 @@ export async function readFeed(hosted, signal, previous, browsing) {
 }
 
 // ANBot's opaque cursor includes Git receipts and updates. Its numeric
-// Wiredove-compatible Social poll includes the repository record only.
+// Legacy Social poll includes the repository record only.
 export async function readGitFeed(signal, previous) {
   previous ||= await gitStore.get('feed-checkpoint') || { cursor: null, records: new Map(), posts: [] }
   let cursor = previous.cursor
@@ -305,10 +305,10 @@ export async function createPreviewIdentity(candidate) {
 }
 
 export async function importPreviewIdentity(file, expectedKey) {
-  if (file.size > 16 * 1024) throw new Error('Choose a Wiredove identity backup file.')
+  if (file.size > 16 * 1024) throw new Error('Choose an ANProto App identity backup file.')
   let keypair
   try { keypair = await validateIdentityBackup(await file.text()) }
-  catch { throw new Error('This file is not a valid Wiredove identity backup.') }
+  catch { throw new Error('This file is not a valid ANProto App identity backup.') }
   return navigator.locks.request(databaseName(hostedPreview), async () => {
     const apds = await openIdentity(hostedPreview)
     const current = await apds.pubkey() || null

@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { ShareQr } from './ShareQr'
 
 const shareOrigin = document.querySelector('meta[name="public-share-origin"]')?.content ||
-  import.meta.env.WIREDOVE_PREVIEW_SHARE_ORIGIN
+  import.meta.env.ANPROTO_PREVIEW_SHARE_ORIGIN
 
 export function ShareLink({ id, kind = 'post', className, variant = 'ghost' }) {
   const [dialog, setDialog] = useState(null)

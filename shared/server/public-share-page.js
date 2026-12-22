@@ -39,7 +39,7 @@ const siteNameOf = canonicalOrigin => {
   try {
     const host = new URL(canonicalOrigin).hostname
     if (host.endsWith('anproto.com')) return 'Anproto'
-    if (host.endsWith('wiredove.net')) return 'Wiredove'
+    if ((host === 'wiredove.net' || host.endsWith('.wiredove.net'))) return 'ANProto App'
     return host
   } catch { return 'ANProto' }
 }

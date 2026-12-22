@@ -74,7 +74,7 @@ export default function Peers() {
         <div className="flex items-center gap-1">
           <h1 className="text-xl font-semibold">Peers</h1>
           <HelpPopover label="About peers and decentralization">
-            The same signed post can reach you through different relays or directly from another peer. Wiredove checks who signed it and whether its contents match what they signed, without asking a central server.
+            The same signed post can reach you through different relays or directly from another peer. ANProto App checks who signed it and whether its contents match what they signed, without asking a central server.
           </HelpPopover>
         </div>
         <p className="text-sm text-muted-foreground">

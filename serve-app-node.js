@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createWiredoveHandler, createWorkspaceGitGateway } from './shared/server/handler.js'
+import { createAnprotoAppHandler, createWorkspaceGitGateway } from './shared/server/handler.js'
 import { createNodeServer } from './shared/server/node-http.js'
 import { createStaticHandler } from './shared/server/static.js'
 
@@ -9,7 +9,9 @@ const project = fileURLToPath(new URL('.', import.meta.url))
 const root = resolve(project, 'anproto-app/dist')
 const {
   DATA_DIR, HOST = '127.0.0.1', PORT = '8793', SITE_TITLE, APDS_RELAY_URL, APDS_ALTERNATE_RELAY_URL, APDS_BROWSER_DATABASE,
-  VAPID_CONFIG_PATH, WIREDOVE_PUBLIC_SHARE_ORIGIN, WIREDOVE_PUBLIC_SHARE_APP_ORIGIN, SITE_FEED_AUTHOR,
+  VAPID_CONFIG_PATH, SITE_FEED_AUTHOR,
+  PUBLIC_SHARE_ORIGIN = process.env.WIREDOVE_PUBLIC_SHARE_ORIGIN,
+  PUBLIC_SHARE_APP_ORIGIN = process.env.WIREDOVE_PUBLIC_SHARE_APP_ORIGIN,
 } = process.env
 
 if (!DATA_DIR) throw new Error('Set DATA_DIR to a dedicated ANProto App state directory')
@@ -17,8 +19,10 @@ const escapeHtml = value => value.replace(/[&<>"]/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;',
 })[character])
 let shell = await readFile(resolve(root, 'index.html'), 'utf8')
-if (SITE_TITLE?.trim()) {
-  shell = shell.replace(/<title>[^<]*<\/title>/, () => '<title>' + escapeHtml(SITE_TITLE.trim()) + '</title>')
+const configuredTitle = SITE_TITLE?.trim()
+const siteTitle = /^wiredove$/i.test(configuredTitle) ? 'ANProto App' : configuredTitle || 'ANProto App'
+if (configuredTitle) {
+  shell = shell.replace(/<title>[^<]*<\/title>/, () => '<title>' + escapeHtml(siteTitle) + '</title>')
 }
 for (const [name, address] of Object.entries({ APDS_RELAY_URL, APDS_ALTERNATE_RELAY_URL })) {
   if (address && !['ws:', 'wss:'].includes(new URL(address).protocol)) {
@@ -34,12 +38,11 @@ const siteMetadata = [
   ['anproto-record-sync', ['1', 'heads'].includes(process.env.ANPROTO_RECORD_SYNC) ? process.env.ANPROTO_RECORD_SYNC : ''],
   ['apds-relay', APDS_RELAY_URL], ['apds-alternate-relay', APDS_ALTERNATE_RELAY_URL],
   ['apds-browser-database', APDS_BROWSER_DATABASE],
-  ['public-share-origin', WIREDOVE_PUBLIC_SHARE_ORIGIN || WIREDOVE_PUBLIC_SHARE_APP_ORIGIN],
+  ['public-share-origin', PUBLIC_SHARE_ORIGIN || PUBLIC_SHARE_APP_ORIGIN],
   ['author-homepage', SITE_FEED_AUTHOR ? '1' : ''],
 ].filter(([, value]) => value).map(([name, value]) =>
   '<meta name="' + name + '" content="' + escapeHtml(value) + '">').join('\n')
-const siteTitle = SITE_TITLE?.trim() || 'ANProto App'
-const siteOrigin = (WIREDOVE_PUBLIC_SHARE_ORIGIN || WIREDOVE_PUBLIC_SHARE_APP_ORIGIN || '').replace(/\/$/, '')
+const siteOrigin = (PUBLIC_SHARE_ORIGIN || PUBLIC_SHARE_APP_ORIGIN || '').replace(/\/$/, '')
 const siteDescription = 'ANProto is a decentralized social protocol: signed posts, on-proto Git, and social agents you can run yourself. Publish on your own domain with portable authorship.'
 const previewMetadata = [
   '<meta name="description" content="' + escapeHtml(siteDescription) + '">',
@@ -57,7 +60,7 @@ const previewMetadata = [
   '<meta name="twitter:description" content="' + escapeHtml(siteDescription) + '">',
 ].join('\n')
 shell = shell.replace('</head>', () => previewMetadata + (siteMetadata ? '\n' + siteMetadata : '') + '\n</head>')
-const backend = await createWiredoveHandler({
+const backend = await createAnprotoAppHandler({
   root,
   siteFeedAuthor: SITE_FEED_AUTHOR,
   env: { ...process.env, DATA_DIR: resolve(DATA_DIR), VAPID_CONFIG_PATH: VAPID_CONFIG_PATH ? resolve(VAPID_CONFIG_PATH) : resolve(DATA_DIR, 'vapid.json') },
@@ -139,6 +142,9 @@ const server = createNodeServer(async request => {
   }
   if (sourceGateway && request.method === 'GET' && pathname === '/gossip/poll') {
     return await sourceGateway(request) || new Response(null, { status: 404 })
+  }
+  if (workspaceGateway && ['/api/legacy-post-image', '/wiredove/image'].includes(pathname)) {
+    return await workspaceGateway(request) || new Response(null, { status: 404 })
   }
   if (shareAssetPaths.has(pathname)) return shareAssets(request)
   if ((request.method === 'POST' && notificationWrites.has(pathname)) || apiPaths.has(pathname) || (read && readPaths.test(pathname))

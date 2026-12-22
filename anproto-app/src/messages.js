@@ -20,7 +20,7 @@ export const authorHref = id => '#author/' + encodeURIComponent(id)
 export const replyParentId = post => [post.parsed.replyHash, post.parsed.reply].find(isMessageHash)
 
 export function socialTarget(hash) {
-  // Recognize links from earlier preview builds as well as Wiredove's bare IDs.
+  // Recognize links from earlier preview builds as well as ANProto App's bare IDs.
   const [, legacy, value] = /^(author|message|post)\/(.*)$/.exec(hash) || []
   let id
   try { id = decodeURIComponent(legacy ? value : hash) }

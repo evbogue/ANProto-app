@@ -10,16 +10,16 @@
 
 :root {
   color-scheme: light dark;
-  --background: light-dark(var(--wiredove-light-background), var(--wiredove-dark-background));
-  --foreground: light-dark(var(--wiredove-light-foreground), var(--wiredove-dark-foreground));
-  --card: light-dark(var(--wiredove-light-card), var(--wiredove-dark-card));
-  --muted: light-dark(var(--wiredove-light-muted), var(--wiredove-dark-muted));
-  --muted-foreground: light-dark(var(--wiredove-light-muted-foreground), var(--wiredove-dark-muted-foreground));
-  --border: light-dark(var(--wiredove-light-border), var(--wiredove-dark-border));
+  --background: light-dark(var(--anproto-app-light-background), var(--anproto-app-dark-background));
+  --foreground: light-dark(var(--anproto-app-light-foreground), var(--anproto-app-dark-foreground));
+  --card: light-dark(var(--anproto-app-light-card), var(--anproto-app-dark-card));
+  --muted: light-dark(var(--anproto-app-light-muted), var(--anproto-app-dark-muted));
+  --muted-foreground: light-dark(var(--anproto-app-light-muted-foreground), var(--anproto-app-dark-muted-foreground));
+  --border: light-dark(var(--anproto-app-light-border), var(--anproto-app-dark-border));
   --input: light-dark(#d4d0c8, #494843);
-  --bar: light-dark(var(--wiredove-light-sidebar), var(--wiredove-dark-sidebar));
-  --button: light-dark(var(--wiredove-light-primary), var(--wiredove-dark-primary));
-  --button-text: light-dark(var(--wiredove-light-primary-foreground), var(--wiredove-dark-primary-foreground));
+  --bar: light-dark(var(--anproto-app-light-sidebar), var(--anproto-app-dark-sidebar));
+  --button: light-dark(var(--anproto-app-light-primary), var(--anproto-app-dark-primary));
+  --button-text: light-dark(var(--anproto-app-light-primary-foreground), var(--anproto-app-dark-primary-foreground));
   font-family: "Source Sans 3", system-ui, sans-serif;
 }
 

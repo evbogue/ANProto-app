@@ -36,7 +36,7 @@ try {
     // Exercise share routes with the signed HTTP archive; gossip sync is tested separately.
     APDS_ORIGIN: relay.origin, FEED_ROWS_UPSTREAM: relay.origin, ANPROTO_RECORD_SYNC: '0',
     APDS_RELAY_URL: relay.origin.replace('http:', 'ws:'),
-    WIREDOVE_PUBLIC_SHARE_ORIGIN: origin, WIREDOVE_PUBLIC_SHARE_APP_ORIGIN: '', SITE_FEED_AUTHOR: key,
+    PUBLIC_SHARE_ORIGIN: origin, PUBLIC_SHARE_APP_ORIGIN: '', SITE_FEED_AUTHOR: key,
   } })
   await new Promise((ready, fail) => {
     let logs = ''

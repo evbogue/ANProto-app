@@ -1,9 +1,9 @@
-# Browser-rendered Git in Wiredove
+# Browser-rendered Git in ANProto App
 
 **Design draft · 20 November 2026**
 
-Wiredove Workspace renders Git pages with the same hyperscript helper as
-Social (`import { h } from 'h'`). It uses Wiredove routing, styles, controls,
+ANProto App Workspace renders Git pages with the same hyperscript helper as
+Social (`import { h } from 'h'`). It uses ANProto App routing, styles, controls,
 and application lifecycle. The Git capability layer supplies verified read
 models from native Git. APDS and AndFS retain their storage, replication, and
 file reconstruction responsibilities. Reuse the current Git readers before
@@ -60,7 +60,7 @@ repository content out of the app's executable DOM.
 
 ## Browser state and delivery
 
-Load through the Wiredove router. Cancel or ignore stale route requests
+Load through the ANProto App router. Cancel or ignore stale route requests
 after navigation and after unmount. For the same view, keep the last
 successful data visible during refresh and show a retryable error if it
 fails. On successful branch refresh, replace data from one commit with
@@ -71,7 +71,7 @@ work from a copied URL without prior app state.
 Begin with overview → tree → file and explicit Refresh. Compare against
 the server-rendered path using the same disposable repository. Extend to
 refs, history, commit, diff, and compare once the first contract holds.
-Use one Wiredove session across Social and Workspace. Server peer
+Use one ANProto App session across Social and Workspace. Server peer
 replication remains independent of browser refresh.
 
 ## Acceptance

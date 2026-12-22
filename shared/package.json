@@ -1,5 +1,5 @@
 {
-  "name": "wiredove",
+  "name": "anproto-app-shared",
   "private": true,
   "type": "module",
   "scripts": {

@@ -5,8 +5,8 @@ import { pathToFileURL } from 'node:url';
 import { createAndFsMediaService } from '../andfs_media_server.js';
 import { createAndFSMediaClient, readAndFSMedia } from '../client/andfs.js';
 import { createProtocol } from '../client/protocol.js';
-import { createWiredoveRelay } from '../client/relay.js';
-import { loadWiredoveFeed } from '../client/feed.js';
+import { createGossipClient } from '../client/relay.js';
+import { loadAuthorFeed } from '../client/feed.js';
 import { createAndFS } from '../vendor/andfs/andfs.js';
 import { memoryStore } from '../vendor/andfs/stores.js';
 import { an } from '../vendor/anproto/an.js';
@@ -40,7 +40,7 @@ const relayURL = listen(async request => {
   } catch { /* A content value. */ }
   return Response.json({ messages: [] });
 });
-const relay = createWiredoveRelay({ baseURL: relayURL });
+const relay = createGossipClient({ baseURL: relayURL });
 const config = { owner: key.slice(0, 44), relay: relayURL, maxMediaBytes: 33554432, mediaQuotaBytes: 1073741824 };
 let timeline = await createTimeline({ directory: temp + '/timeline', config });
 let wiredove = await createAndFsMediaService({ dataDir: temp + '/wiredove' });
@@ -77,11 +77,11 @@ try {
     assert.ok(sync.added >= 1);
     let rows = (await (await fetch(timelineURL + '/api/posts')).json()).posts;
     const received = rows.find(row => row.id === root.id);
-    assert.ok(received, 'Timeline did not replicate Wiredove post');
+    assert.ok(received, 'Timeline did not replicate ANProto App post');
     assert.equal(received.signature, root.signature);
     assert.equal(received.content, root.content);
     await timelineVerify(received.signature, received.content);
-    // The Timeline syncs the post, not the blocks: only the Wiredove host
+    // The Timeline syncs the post, not the blocks: only the ANProto App host
     // holds the original upload at this point. Origin-free `/#hash`
     // references (since fcab6e8, 2026-10-31) carry no source, so the
     // consumer must name it.
@@ -93,16 +93,16 @@ try {
     assert.equal(saved.relayed, true);
     timeline = await createTimeline({ directory: temp + '/timeline', config });
     wiredove = await createAndFsMediaService({ dataDir: temp + '/wiredove' });
-    const loaded = await loadWiredoveFeed({ feed: root.author, baseURL: relayURL, protocol });
+    const loaded = await loadAuthorFeed({ feed: root.author, baseURL: relayURL, protocol });
     const back = loaded.find(row => row.id === reply.id);
-    assert.ok(back, 'Wiredove did not retrieve Timeline reply');
+    assert.ok(back, 'ANProto App did not retrieve Timeline reply');
     assert.equal(back.content, reply.content);
     assert.equal(back.signature, reply.signature);
     assert.equal(back.parsed.reply, root.id);
     assert.equal(back.parsed.replyto, root.author);
     assert.equal(back.parsed.previous, root.id);
     // The reply media was uploaded to the Timeline host only; the original
-    // upload lives on the Wiredove host. Each read names its source.
+    // upload lives on the ANProto App host. Each read names its source.
     assert.deepEqual(await readAndFSMedia(back.parsed, { baseURL: timelineURL }), data);
     assert.deepEqual(await readAndFSMedia(meta, { baseURL: wiredoveURL }), data);
     // Both hosts return the same stored block bytes, beyond just matching manifest IDs.
@@ -112,7 +112,7 @@ try {
       assert.deepEqual(new Uint8Array(await left.arrayBuffer()), new Uint8Array(await right.arrayBuffer()));
     }
     previous = reply.id;
-    report.push(`${mime}: matching blocks; Wiredove → local gossip relay → Timeline; Timeline reply → relay → Wiredove; exact signatures/content; media verified after both services restart`);
+    report.push(`${mime}: matching blocks; ANProto App → local gossip relay → Timeline; Timeline reply → relay → ANProto App; exact signatures/content; media verified after both services restart`);
   }
   console.log(JSON.stringify(report, null, 2));
 } finally {

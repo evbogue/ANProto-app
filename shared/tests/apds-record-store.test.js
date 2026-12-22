@@ -10,7 +10,7 @@ import { createAndFS } from '../vendor/andfs/andfs.js'
 import { memoryStore } from '../vendor/andfs/stores.js'
 import { yaml } from '../vendor/apds/yaml.js'
 import { createApdsRecordStore } from '../server/apds-record-store.js'
-import { createWiredoveHandler } from '../server/handler.js'
+import { createAnprotoAppHandler } from '../server/handler.js'
 
 nacl.setPRNG(bytes => crypto.getRandomValues(bytes))
 
@@ -58,13 +58,13 @@ test('application adapter requires a matching durable receipt and preserves curs
   assert.equal((await store.handleRequest(request('/api/application', { ...record, content: 'changed' }))).status, 400)
 })
 
-test('Wiredove records, shares, and media survive both restarts', async t => {
+test('ANProto App records, shares, and media survive both restarts', async t => {
   const root = await fs.mkdtemp(join(tmpdir(), 'wiredove-records-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
   const data = join(root, 'app')
-  const app = origin => createWiredoveHandler({ root, env: {
-    APDS_ORIGIN: origin, DATA_DIR: data, WIREDOVE_PUBLIC_SHARE_ORIGIN: appOrigin,
-    WIREDOVE_PUBLIC_SHARE_FEED_ORIGIN: 'https://unused.example'
+  const app = origin => createAnprotoAppHandler({ root, env: {
+    APDS_ORIGIN: origin, DATA_DIR: data, PUBLIC_SHARE_ORIGIN: appOrigin,
+    PUBLIC_SHARE_FEED_ORIGIN: 'https://unused.example'
   } })
   await assert.rejects(app(undefined), /APDS_ORIGIN/)
   let apds = await launchAPDS(join(root, 'apds'))

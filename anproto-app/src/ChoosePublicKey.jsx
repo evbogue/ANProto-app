@@ -93,14 +93,14 @@ export function ChoosePublicKey({ open, setOpen, unavailable, onReady, onChoose,
           <div className="flex items-center gap-1 pr-8">
             <DialogTitle className="text-lg">{restoring ? 'Restore backup' : 'Choose your public key'}</DialogTitle>
             {!restoring && <HelpPopover label="About choosing a public key">
-              <p>Your public key identifies your profile. Wiredove saves your choice when you select Use this key.</p>
+              <p>Your public key identifies your profile. ANProto App saves your choice when you select Use this key.</p>
               <p>For a matching prefix, use two case-sensitive letters, digits, or the characters + and /.</p>
             </HelpPopover>}
           </div>
         </DialogHeader>
         {unavailable ? (
           <div className="space-y-3">
-            <Alert variant="destructive"><AlertDescription>Wiredove couldn’t load the identity stored in this browser.</AlertDescription></Alert>
+            <Alert variant="destructive"><AlertDescription>ANProto App couldn’t load the identity stored in this browser.</AlertDescription></Alert>
             <Button disabled={busy} onClick={() => run(async () => onReady(await readPublicIdentity() || null))}>Retry loading identity</Button>
           </div>
         ) : restoring ? (
@@ -109,7 +109,7 @@ export function ChoosePublicKey({ open, setOpen, unavailable, onReady, onChoose,
             if (backup && !busy) void run(async () => onRestore(await importPreviewIdentity(backup, null)))
           }}>
             <Field>
-              <FieldLabel htmlFor="restore-key-backup">Wiredove backup file</FieldLabel>
+              <FieldLabel htmlFor="restore-key-backup">ANProto App backup file</FieldLabel>
               <Input id="restore-key-backup" type="file" accept=".txt,.json,text/plain,application/json" disabled={busy}
                 onChange={event => { setBackup(event.target.files[0] || null); setError('') }} />
             </Field>

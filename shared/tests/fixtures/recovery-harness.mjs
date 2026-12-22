@@ -1,12 +1,12 @@
 // Disposable recovery nodes. /api/image is a TEST-ONLY companion-store adapter;
-// Wiredove's production handler does not persist or serve raw APDS image blobs.
+// ANProto App's production handler does not persist or serve raw APDS image blobs.
 import * as fs from 'node:fs/promises'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
 import { buildRecoveryFixtures } from './build-recovery-fixtures.mjs'
 import { ingestRecoveryFixtures } from './ingest-recovery-fixtures.mjs'
 import { assertRecoveryIntegrity } from './assert-recovery-integrity.mjs'
-import { createWiredoveHandler } from '../../server/handler.js'
+import { createAnprotoAppHandler } from '../../server/handler.js'
 import { launchAPDS } from './apds.mjs'
 import { createNodeServer } from '../../server/node-http.js'
 
@@ -21,7 +21,7 @@ export async function createRecoveryExercise() {
     const images = path.join(data, 'recovery-apds-images')
     const apdsData = path.join(directory, name, 'apds')
     const apds = await launchAPDS(apdsData)
-    const handler = await createWiredoveHandler({ root: repository, env: {
+    const handler = await createAnprotoAppHandler({ root: repository, env: {
       DATA_DIR: data, APDS_ORIGIN: apds.origin, VAPID_CONFIG_PATH: path.join(directory, name, 'config.json'),
     }, notificationsOptions: { sendNotification: async () => { throw Error('Recovery must not send notifications') } } })
     const server = createNodeServer(async request => {

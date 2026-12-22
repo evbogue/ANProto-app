@@ -24,7 +24,7 @@ const fixture = async ({ withAPDS = true } = {}) => {
   await fs.mkdir(data)
   for (const name of ['index.html', 'client/test.js', 'vendor/test.js']) {
     await fs.mkdir(resolve(root, name, '..'), { recursive: true })
-    await fs.writeFile(join(root, name), name.endsWith('.html') ? '<!doctype html><title>Wiredove</title>' : '/* fixture */')
+    await fs.writeFile(join(root, name), name.endsWith('.html') ? '<!doctype html><title>ANProto App</title>' : '/* fixture */')
   }
   const apds = withAPDS ? await launchAPDS(join(root, 'apds')) : null
   const env = { ...process.env, NOTIFICATIONS_PROFILE_FALLBACK_URL: '', APDS_ORIGIN: apds?.origin, HOST: '127.0.0.1', PORT: '0', DATA_DIR: data, VAPID_CONFIG_PATH: join(data, 'vapid.json') }
@@ -52,7 +52,7 @@ async function start(f, runtime = 'node') {
   } }
 }
 
-test('Workspace Git gateway sends legacy page links to Wiredove and forwards status', async () => {
+test('Workspace Git gateway sends legacy page links to ANProto App and forwards status', async () => {
   const f = await fixture()
   const upstream = createServer((req, res) => {
     if (req.url !== '/sync/status') {
@@ -88,6 +88,15 @@ test('Workspace Git gateway sends legacy page links to Wiredove and forwards sta
     const id = 'a'.repeat(43)
     for (const route of ['/gossip/poll', '/gossip/poll?since=0', '/gossip/heads', '/posts/' + id, '/blocks/' + id, '/profiles?author=test']) {
       assert.deepEqual(await (await fetch(server.origin + route)).json(), { path: route, method: 'GET' })
+    }
+    const imageQuery = '?id=' + id + '&hash=' + id
+    for (const route of ['/api/legacy-post-image', '/wiredove/image']) {
+      const response = await fetch(server.origin + route + imageQuery)
+      assert.deepEqual(await response.json(), { path: '/wiredove/image' + imageQuery, method: 'GET' })
+      assert.equal((await fetch(server.origin + route, { method: 'POST' })).status, 405)
+      const head = await fetch(server.origin + route + imageQuery, { method: 'HEAD' })
+      assert.equal(head.status, 200)
+      assert.equal(await head.text(), '')
     }
     const media = '/media/' + id + '/' + id
     assert.deepEqual(await (await fetch(server.origin + media, { headers: { range: 'bytes=0-5' } })).json(),
@@ -498,7 +507,7 @@ test('app notification worker shows author avatar and background-syncs verified 
 })
 
 test('archive and hosted gateway receipts trigger preview delivery for the exact post', async () => {
-  const { createWiredoveHandler } = await import('../server/handler.js')
+  const { createAnprotoAppHandler } = await import('../server/handler.js')
   const f = await fixture()
   const records = new Map()
   const upstream = createServer(async (request, response) => {
@@ -518,7 +527,7 @@ test('archive and hosted gateway receipts trigger preview delivery for the exact
     upstream.listen(0, '127.0.0.1')
     await once(upstream, 'listening')
     const messages = []
-    const handler = await createWiredoveHandler({
+    const handler = await createAnprotoAppHandler({
       root: f.root, env: { ...f.env, WORKSPACE_GIT_UPSTREAM: 'http://127.0.0.1:' + upstream.address().port },
       notificationsOptions: { webpush: {
         generateVAPIDKeys: () => ({ publicKey: 'fixture', privateKey: 'fixture' }), setVapidDetails() {},
@@ -546,12 +555,12 @@ test('archive and hosted gateway receipts trigger preview delivery for the exact
 
 
 test('application push preloads verified profile attachment before notifying subscribers', async () => {
-  const { createWiredoveHandler } = await import('../server/handler.js')
+  const { createAnprotoAppHandler } = await import('../server/handler.js')
   const f = await fixture()
   try {
     const key = await an.gen()
     const sent = []
-    const handler = await createWiredoveHandler({
+    const handler = await createAnprotoAppHandler({
       root: f.root, env: { ...f.env, NOTIFICATIONS_RELAY_POLL_MS: '0' },
       notificationsOptions: {
         webpush: {
@@ -593,7 +602,7 @@ test('application push preloads verified profile attachment before notifying sub
 })
 
 test('notification uses a verified remote profile and keeps the Git label separate from sender name', async () => {
-  const { createWiredoveHandler } = await import('../server/handler.js')
+  const { createAnprotoAppHandler } = await import('../server/handler.js')
   const f = await fixture()
   const author = await an.gen(), repoAuthor = await an.gen(), other = await an.gen()
   const sign = async (key, metadata, body) => {
@@ -627,7 +636,7 @@ test('notification uses a verified remote profile and keeps the Git label separa
   const origin = 'http://127.0.0.1:' + upstream.address().port
   try {
     let alternateAborted = false
-    const handler = await createWiredoveHandler({
+    const handler = await createAnprotoAppHandler({
       root: f.root, env: { ...f.env, NOTIFICATIONS_PROFILE_FALLBACK_URL: origin,
         NOTIFICATIONS_RELAY_POLL_MS: '0', LEGACY_BLOB_UPSTREAM: origin },
       notificationsOptions: {

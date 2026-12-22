@@ -1,6 +1,6 @@
 {
-  "name": "Wiredove",
-  "short_name": "Wiredove",
+  "name": "ANProto App",
+  "short_name": "ANProto App",
   "id": "/",
   "start_url": "/",
   "display": "standalone",

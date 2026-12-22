@@ -1,6 +1,6 @@
-# Wiredove post-notification workflow
+# ANProto App post-notification workflow
 
-How to test that a new Wiredove post is visible, and how to monitor for new
+How to test that a new ANProto App post is visible, and how to monitor for new
 posts later. Verified live on 2026-10-27.
 
 ## The two notification paths
@@ -61,7 +61,7 @@ node scripts/monitor-posts.js data/monitor/posts.json
 
 The first run saves the latest cached ntfy entry as a baseline and reports no old
 posts. Later runs poll ntfy's JSON endpoint after that cursor. For each accepted
-Wiredove hash link (or historical signature link), the monitor fetches the signature
+ANProto App hash link (or historical signature link), the monitor fetches the signature
 and content from the relay, authenticates the ANProto signature and exact content
 hash, checks the requested message ID, and only then prints a JSON record containing
 ID, author, timestamp, body and canonical URL. Raw-YAML and foreign links are ignored.

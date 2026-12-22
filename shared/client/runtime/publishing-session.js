@@ -37,13 +37,13 @@ export function createPublishingSession({ store, protocol, host, uploadMedia, ow
       return await adopt(await protocol.generate(), name);
     }),
     import: (backup, name) => serial(async () => {
-      // Accept the raw Wiredove/APDS keypair or the portable JSON backup.
+      // Accept the raw ANProto App/APDS keypair or the portable JSON backup.
       let value = backup.trim(), profileName = name;
       if (value.startsWith('{')) {
         const parsed = JSON.parse(value);
         value = parsed.keypair; profileName ||= parsed.name;
       }
-      if (typeof value !== 'string') throw new Error('This backup has no Wiredove keypair.');
+      if (typeof value !== 'string') throw new Error('This backup has no ANProto App keypair.');
       if ((await pending()).length) throw new Error('Retry pending publications before changing identity.');
       return await adopt(value, profileName);
     }),
@@ -62,7 +62,7 @@ export function createPublishingSession({ store, protocol, host, uploadMedia, ow
       if (!draft.replyTo && current.author !== owner) throw new Error('Only the site owner can start a post.');
       if ((await pending()).length) throw new Error('Retry the pending publication above before signing another post.');
       const { latest, remoteAvailable } = await host.latest(current.author);
-      if (!remoteAvailable) throw new Error('Author history is unavailable. Keep your draft and try again when Wiredove reconnects.');
+      if (!remoteAvailable) throw new Error('Author history is unavailable. Keep your draft and try again when ANProto App reconnects.');
       const profile = {};
       for (const field of ['name', 'image', 'image_original', 'image_crop', 'bio', 'links']) {
         if (latest?.parsed?.[field] !== undefined) profile[field] = latest.parsed[field];

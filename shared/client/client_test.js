@@ -1,7 +1,7 @@
 import { test as nodeTest } from "node:test";
 const test = globalThis.Deno?.test || nodeTest;
 import { createAndFSMediaClient } from "./andfs.js";
-import { createWiredoveRelay } from "./relay.js";
+import { createGossipClient } from "./relay.js";
 
 test("AndFS client signs the exact Timeline upload contract", async () => {
   let signed, request;
@@ -36,7 +36,7 @@ test("AndFS client signs the exact Timeline upload contract", async () => {
 
 test("relay publishes content before signature and confirms message ID", async () => {
   const writes = [];
-  const relay = createWiredoveRelay({
+  const relay = createGossipClient({
     baseURL: "https://relay.example",
     fetchImpl: async (_url, init = {}) => {
       if (init.method === "POST") {

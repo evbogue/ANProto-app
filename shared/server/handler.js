@@ -105,7 +105,7 @@ export function createWorkspaceGitGateway(value) {
     const binary = raw || bundle
     const socialWrite = url.pathname === '/posts' || url.pathname === '/profiles'
     const socialRecord = url.pathname === '/raw' && url.searchParams.has('post')
-    const socialImage = url.pathname === '/wiredove/image'
+    const socialImage = ['/api/legacy-post-image', '/wiredove/image'].includes(url.pathname)
     const socialBlock = /^\/blobs\/[A-Za-z0-9_-]{43}$/.test(url.pathname) && ['GET', 'HEAD'].includes(request.method)
     if (!raw && !socialWrite && !socialRecord && !socialImage && !socialBlock && url.pathname !== '/sync/status' && !workspaceGitRead.test(url.pathname)) return null
     if (!(socialWrite ? ['POST'] : ['GET', 'HEAD']).includes(request.method)) {
@@ -115,7 +115,8 @@ export function createWorkspaceGitGateway(value) {
       'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
     })
     try {
-      const response = await fetch(new URL(url.pathname + url.search, upstream.origin), {
+      const upstreamPath = socialImage ? '/wiredove/image' : url.pathname
+      const response = await fetch(new URL(upstreamPath + url.search, upstream.origin), {
         redirect: 'error', signal: AbortSignal.any([request.signal, AbortSignal.timeout(bundle ? 120000 : 15000)]),
         headers: { accept: binary || socialBlock || socialImage ? '*/*' : 'application/json', ...(socialWrite ? { 'content-type': 'application/json' } : {}) },
         ...(socialWrite ? { method: 'POST', body: request.body, duplex: 'half' } : {}),
@@ -145,7 +146,7 @@ export function createWorkspaceGitGateway(value) {
 }
 
 // Both listeners use this exact route graph and on-disk formats.
-export async function createWiredoveHandler({ env = processEnv, root = cwd(), notificationsOptions = {}, siteFeedAuthor } = {}) {
+export async function createAnprotoAppHandler({ env = processEnv, root = cwd(), notificationsOptions = {}, siteFeedAuthor } = {}) {
   const application = createApdsRecordStore({ origin: env.APDS_ORIGIN, onSaved })
   const workspaceGit = createWorkspaceGitGateway(env.WORKSPACE_GIT_UPSTREAM)
   root = await fs.realpath(root)
@@ -182,8 +183,8 @@ export async function createWiredoveHandler({ env = processEnv, root = cwd(), no
     const record = await raw.json()
     if (record.id === receipt.id) await notifications.confirmPost(record)
   }
-  const publicShare = await createPublicShare({ origin: env.WIREDOVE_PUBLIC_SHARE_ORIGIN,
-    appOrigin: env.WIREDOVE_PUBLIC_SHARE_APP_ORIGIN, siteFeedAuthor, browserDatabase: env.APDS_BROWSER_DATABASE,
+  const publicShare = await createPublicShare({ origin: env.PUBLIC_SHARE_ORIGIN ?? env.WIREDOVE_PUBLIC_SHARE_ORIGIN,
+    appOrigin: env.PUBLIC_SHARE_APP_ORIGIN ?? env.WIREDOVE_PUBLIC_SHARE_APP_ORIGIN, siteFeedAuthor, browserDatabase: env.APDS_BROWSER_DATABASE,
     dataDir: resolve(dataDir, 'public-share'),
     readRecords: application.readRecords, readMedia: media.handleRequest })
   await fs.mkdir(blobDir, { recursive: true })
@@ -237,3 +238,6 @@ export async function createWiredoveHandler({ env = processEnv, root = cwd(), no
     return response
   }
 }
+
+// Compatibility export for older consumers.
+export { createAnprotoAppHandler as createWiredoveHandler };

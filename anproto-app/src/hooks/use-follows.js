@@ -25,7 +25,7 @@ export async function adoptGuestFollows(identity) {
       for (const author of guests) if (author !== identity) own.add(author)
       localStorage.setItem(key, JSON.stringify([...own]))
       localStorage.removeItem(guestKey)
-      window.dispatchEvent(new Event('wiredove-follows'))
+      window.dispatchEvent(new Event('anproto-follows'))
     })
   } catch {
     toast.error('Could not move your guest follows to this identity.')
@@ -34,10 +34,10 @@ export async function adoptGuestFollows(identity) {
 
 function subscribe(listener) {
   window.addEventListener('storage', listener)
-  window.addEventListener('wiredove-follows', listener)
+  window.addEventListener('anproto-follows', listener)
   return () => {
     window.removeEventListener('storage', listener)
-    window.removeEventListener('wiredove-follows', listener)
+    window.removeEventListener('anproto-follows', listener)
   }
 }
 
@@ -57,7 +57,7 @@ export function useFollows(identity) {
         if (selected) updated.add(author)
         else updated.delete(author)
         localStorage.setItem(key, JSON.stringify([...updated]))
-        window.dispatchEvent(new Event('wiredove-follows'))
+        window.dispatchEvent(new Event('anproto-follows'))
       })
     } catch {
       toast.error('Could not save follows on this device.')
