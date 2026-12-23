@@ -2,7 +2,6 @@ import { ActivityPanel } from './ActivityPanel'
 import { ReactionStrip } from './ReactionStrip'
 import { human } from '../../shared/client/ui/format.js'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { readBrowserGit } from './local-git'
 import { gitHref } from './git-route.js'
 import { ChevronDown, ChevronUp, Ellipsis, FolderGit2, GitBranch, GitCommitHorizontal, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -172,7 +171,11 @@ function GitCardBody({ post, links, repoName }) {
     if (!commit) return
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
-    readBrowserGit({ repo, kind: 'commit', rev: commit }, { signal, localOnly: true })
+    import('./local-git')
+      .then(({ readBrowserGit }) => {
+        signal.throwIfAborted()
+        return readBrowserGit({ repo, kind: 'commit', rev: commit }, { signal, localOnly: true })
+      })
       .then(data => {
         if (signal.aborted || data.repository.id !== repo || data.revision.commit !== commit) return
         setDetails({

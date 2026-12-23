@@ -20,12 +20,12 @@ import { adoptGuestFollows } from './hooks/use-follows'
 import { Profile } from './Profile'
 import { ChoosePublicKey } from './ChoosePublicKey'
 import { Settings } from './Settings'
-import { Repository } from './Workspace'
 
 const sourceRepo = import.meta.env.ANPROTO_GIT_REPO
 const sourceHref = sourceRepo && gitHref({ repo: sourceRepo, kind: 'tree', path: 'anproto-app' })
 
 const Peers = lazy(() => import('./Peers'))
+const Repository = lazy(() => import('./Workspace').then(module => ({ default: module.Repository })))
 
 function WorkspaceSidebar({ active, profile }) {
   const { setOpenMobile } = useSidebar()
@@ -294,8 +294,10 @@ export default function App() {
             {repository && (
               <section aria-label="Repository" className="mx-auto w-full min-w-0 max-w-7xl space-y-4 p-4 sm:p-6">
                 <Button asChild variant="outline" size="sm"><a href="#"><MessagesSquare /> Feed</a></Button>
-                <Repository hash={hash} onDiscuss={readOnly ? undefined : discussCommit}
-                  identity={identity} readOnly={readOnly} />
+                <Suspense fallback={<p role="status">Loading repository…</p>}>
+                  <Repository hash={hash} onDiscuss={readOnly ? undefined : discussCommit}
+                    identity={identity} readOnly={readOnly} />
+                </Suspense>
               </section>
             )}
           </SidebarInset>

@@ -14,6 +14,9 @@ else void import('./App').then(({ default: App }) => {
     void (async () => {
       await navigator.serviceWorker.register('/post-notifications.js')
       const registration = await navigator.serviceWorker.ready
+      // The offline shell must include the lazily loaded Git viewer. Fetch it
+      // after the first render so its files are listed below.
+      await Promise.all([import('./Workspace'), import('./peer-connections')])
       const assets = performance.getEntriesByType('resource').map(entry => new URL(entry.name))
         .filter(url => url.origin === location.origin && url.pathname.startsWith('/assets/'))
         .map(url => url.pathname)
