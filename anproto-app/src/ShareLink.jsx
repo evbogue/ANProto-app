@@ -1,8 +1,8 @@
 import { publicPathID, reservePublicShare } from '../../shared/client/share-link.js'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link2, QrCode } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { ShareQr } from './ShareQr'
@@ -16,6 +16,11 @@ export function ShareLink({ id, kind = 'post', className, compact, variant = 'gh
   const [copyStatus, setCopyStatus] = useState('')
   const open = dialog !== null
   const fieldID = useId()
+  const opener = useRef(null)
+  const content = useRef(null)
+  useEffect(() => {
+    if (dialog === 'qr') content.current?.querySelector('[data-slot="dialog-close"]')?.focus()
+  }, [dialog])
   const profile = kind === 'profile'
   const title = profile ? 'Share profile' : 'Share message'
   const qrTitle = profile ? 'Profile QR code' : 'Post QR code'
@@ -60,10 +65,11 @@ export function ShareLink({ id, kind = 'post', className, compact, variant = 'gh
     }
   }
 
-  function changeDialog(kind, isOpen) {
-    setDialog(isOpen ? kind : null)
+  function showDialog(kind, event) {
+    opener.current = event.currentTarget
     setResult(null)
     setCopyStatus('')
+    setDialog(kind)
   }
 
   const linkStatus = (
@@ -74,35 +80,32 @@ export function ShareLink({ id, kind = 'post', className, compact, variant = 'gh
 
   return (
     <div className={compact ? 'compact-share' : profile ? 'profile-share-controls' : 'inline-flex items-center gap-0.5'}>
-      <Dialog open={dialog === 'share'} onOpenChange={value => changeDialog('share', value)}>
-        <DialogTrigger asChild>
-          <Button variant={variant} size="sm" className={className} aria-label={profile || compact ? title : undefined} title={title}>
-            <Link2 aria-hidden="true" />{!compact && " Share"}
-          </Button>
-        </DialogTrigger>
-        <DialogContent aria-describedby={undefined} className="max-h-[calc(100dvh-2rem)]">
-          <DialogHeader className="pr-8">
-            <DialogTitle>{title}</DialogTitle>
+      <Button variant={variant} size="sm" className={className} aria-label={profile || compact ? title : undefined} title={title}
+        aria-haspopup="dialog" onClick={event => showDialog('share', event)}>
+        <Link2 aria-hidden="true" />{!compact && " Share"}
+      </Button>
+      {!compact && <Button variant={variant} size="icon-sm" className={className} aria-label={qrTitle} title={qrTitle}
+        aria-haspopup="dialog" onClick={event => showDialog('qr', event)}>
+        <QrCode aria-hidden="true" />
+      </Button>}
+      <Dialog open={open} onOpenChange={value => { if (!value) setDialog(null) }}>
+        <DialogContent ref={content} aria-describedby={undefined} className={`share-dialog ${dialog === 'qr' ? 'share-dialog-qr' : ''}`}
+          onCloseAutoFocus={event => { event.preventDefault(); opener.current?.focus() }}>
+          <DialogHeader className={dialog === 'qr' ? 'sr-only' : 'pr-8'}>
+            <DialogTitle className={dialog === 'qr' ? 'sr-only' : undefined}>{dialog === 'qr' ? qrTitle : title}</DialogTitle>
           </DialogHeader>
-          <Field className="min-w-0">
+          {dialog === 'qr' ? <>
+            <ShareQr key={link} link={link} />
+            <div role="status" aria-atomic="true" className="sr-only">{status}</div>
+          </> : <Field className="min-w-0">
             <FieldLabel htmlFor={fieldID} className={selected.app ? 'sr-only' : undefined}>{selected.app ? 'App link' : 'Share link'}</FieldLabel>
             <Input id={fieldID} readOnly value={link} onFocus={event => event.target.select()} />
-            <Button className="self-start" onClick={copy}>Copy link</Button>
+            <div className="share-dialog-actions">
+              <Button onClick={copy}>Copy link</Button>
+              <Button variant="outline" onClick={() => setDialog('qr')}><QrCode />QR code</Button>
+            </div>
             {linkStatus}
-            {compact && <Button variant="outline" onClick={() => setDialog('qr')}><QrCode />QR code</Button>}
-          </Field>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={dialog === 'qr'} onOpenChange={value => changeDialog('qr', value)}>
-        {!compact && <DialogTrigger asChild>
-          <Button variant={variant} size="icon-sm" className={className} aria-label={qrTitle} title={qrTitle}>
-            <QrCode aria-hidden="true" />
-          </Button>
-        </DialogTrigger>}
-        <DialogContent aria-describedby={undefined} className="max-h-[calc(100dvh-2rem)] max-w-[min(17rem,calc(100vw-2rem))] pt-11 sm:max-w-[17rem]">
-          <DialogTitle className="sr-only">{qrTitle}</DialogTitle>
-          <ShareQr key={link} link={link} />
-          <div role="status" aria-atomic="true" className="sr-only">{status}</div>
+          </Field>}
         </DialogContent>
       </Dialog>
     </div>

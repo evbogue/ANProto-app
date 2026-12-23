@@ -99,7 +99,7 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert.ok(homeHTML.includes('Open ANProto App'))
   const homeProfileAlias = (await home(new Request(origin + '/api/share?id=' + webID(parent.author), { method: 'POST' })))
   const { url: homeProfileURL } = await homeProfileAlias.json()
-  assert.ok(homeHTML.includes('data-copy="' + homeProfileURL + '"'))
+  assert.ok(homeHTML.includes('data-share-url="' + homeProfileURL + '"'))
   assert.equal(new URL(homeProfileURL).pathname.length, 9)
   assert.equal((await home(new Request(homeProfileURL))).status, 200)
   const homeMark = homeHTML.match(/<a class="bar-brand" href="\/" aria-label="[^"]+ home">(<svg[\s\S]*?<\/svg>)/)?.[1]
@@ -149,7 +149,7 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert(!html.includes('<script>'))
   assert(html.includes('aria-hidden="true">AU</a>'))
   assert(html.includes('class="thread-child depth-1"'))
-  assert(html.includes('data-copy="' + a.url + '"'))
+  assert(html.includes('data-share-url="' + a.url + '"'))
   assert(html.includes('>1 reply</a>') || html.includes('>0 replies</a>'))
   const withPhotoHTML = await (await request('/' + webID(withPhoto.id))).text()
   // Text-only post preview: post text in OG description, author avatar
@@ -186,10 +186,10 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert(!profileHTML.includes('/wiredove-share-bird.png'))
   assert(profileHTML.includes('<link rel="icon" type="image/svg+xml"'))
   assert(profileHTML.includes('data-copy-label="Copy public key"'))
-  assert(profileHTML.includes('data-copy="' + profile.url + '"'))
+  assert(profileHTML.includes('data-share-url="' + profile.url + '"'))
   assert(profileHTML.includes('data-copy="' + reply.author + '"'))
   assert(profileHTML.includes('aria-label="Profile QR code"'))
-  assert(profileHTML.includes('aria-label="QR code for the profile link"'))
+  assert(profileHTML.includes('data-share-show-qr'))
   assert(profileHTML.includes('<meta property="og:description" content="I&#39;m here &amp; well">'))
   assert(profileHTML.includes('<meta name="twitter:description" content="I&#39;m here &amp; well">'))
   const records = await (await request('/api/public-record?id=' + pathID)).json()
@@ -247,7 +247,7 @@ test('static profile cursors include every post with a shared timestamp', async 
     assert.equal(posts.length, size)
     for (const post of posts) {
       const url = (await (await share(new Request(origin + '/api/share?id=' + post, { method: 'POST' }))).json()).url
-      assert.ok(html.includes('data-copy="' + url + '"'))
+      assert.ok(html.includes('data-share-url="' + url + '"'))
       assert.ok(new URL(url).pathname.length < 44)
       assert.equal((await share(new Request(url))).status, 200)
     }
@@ -358,20 +358,20 @@ test('static share reservations are batched, reused, and safely fall back when s
   // Simulate a write/rename failure without changing any actual site files.
   await fs.mkdir(file)
   const fallback = await (await share(new Request(profile))).text()
-  assert.ok(fallback.includes('data-copy="' + profile + '"'))
-  for (const record of records) assert.ok(fallback.includes('data-copy="' + origin + '/' + webID(record.id) + '"'))
+  assert.ok(fallback.includes('data-share-url="' + profile + '"'))
+  for (const record of records) assert.ok(fallback.includes('data-share-url="' + origin + '/' + webID(record.id) + '"'))
   await fs.rmdir(file)
   // Concurrent page and API requests must observe the same durable reservation.
   const [html, response] = await Promise.all([
     share(new Request(profile)).then(response => response.text()),
     share(new Request(origin + '/api/share?id=' + webID(records[0].id), { method: 'POST' })).then(response => response.json()),
   ])
-  assert.ok(html.includes('data-copy="' + response.url + '"'))
+  assert.ok(html.includes('data-share-url="' + response.url + '"'))
   const aliases = JSON.parse(await fs.readFile(file, 'utf8'))
   assert.equal(aliases.length, 4)
   const before = await fs.stat(file)
   const same = await (await share(new Request(profile))).text()
-  assert.deepEqual([...same.matchAll(/data-copy="[^"]+"/g)].map(match => match[0]), [...html.matchAll(/data-copy="[^"]+"/g)].map(match => match[0]))
+  assert.deepEqual([...same.matchAll(/data-share-url="[^"]+"/g)].map(match => match[0]), [...html.matchAll(/data-share-url="[^"]+"/g)].map(match => match[0]))
   assert.equal((await fs.stat(file)).mtimeMs, before.mtimeMs)
   const restarted = await createPublicShare(options)
   assert.equal((await restarted(new Request(response.url))).status, 200)

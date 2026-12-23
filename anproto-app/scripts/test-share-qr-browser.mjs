@@ -102,11 +102,18 @@ try {
       assert.ok(await signin.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
       assert.equal(await target.locator('.bar-search:visible').count(), 1)
       assert.equal(await target.locator('.bar-search-link:visible').count(), 0)
-      const qr = target.locator('.profile-qr > summary')
+      const qr = target.getByRole('button', { name: 'Profile QR code' })
       await qr.click()
-      const box = await target.locator('.profile-qr-body').boundingBox()
-      assert.ok(box.x >= 0 && box.x + box.width <= width, 'QR popover is in the viewport')
-      await qr.click()
+      const modal = target.getByRole('dialog', { name: 'Profile QR code' })
+      const code = modal.getByRole('img', { name: 'QR code for the share link' })
+      await code.waitFor()
+      const box = await code.boundingBox()
+      assert.ok(box.x >= 0 && box.x + box.width <= width, 'QR is in the viewport')
+      assert.ok(box.width >= width - 68, 'QR uses available width')
+      await target.keyboard.press('Escape')
+      await modal.waitFor({ state: 'hidden' })
+      assert.ok(await qr.evaluate(el => el === document.activeElement))
+
     }
   }
   const staticPage = await context.newPage()
@@ -175,31 +182,63 @@ try {
       URL.revokeObjectURL(source)
       return { pixels: Array.from(ctx.getImageData(0, 0, size, size).data), size }
     })
-    // Dark mode draws a light code on a dark background, which jsQR cannot read.
-    const inverted = pixels.map((value, i) => i % 4 === 3 ? value : 255 - value)
-    return jsQR(Uint8ClampedArray.from(inverted), size, size, { inversionAttempts: 'dontInvert' })?.data
+    return jsQR(Uint8ClampedArray.from(pixels), size, size, { inversionAttempts: 'dontInvert' })?.data
   }
   // The signed-out page already contains persisted short links, so copying
   // and showing a QR code do not require a session or a network round trip.
   const staticProfileLink = origin + '/' + publicPathID(key).slice(0, 8)
   const staticPostLink = origin + '/' + publicPathID(post.id).slice(0, 8)
-  await staticPage.getByRole('button', { name: 'Share profile' }).click()
-  await staticPage.getByRole('button', { name: 'Share profile' }).filter({ hasText: 'Copied' }).waitFor()
-  assert.equal(await staticPage.evaluate(() => navigator.clipboard.readText()), staticProfileLink)
-  await staticPage.locator('.profile-qr > summary').click()
-  assert.equal(await decodeVisibleCode(staticPage.getByRole('img', { name: 'QR code for the profile link' })), staticProfileLink)
-  await staticPage.locator('.profile-qr > summary').click()
+  for (const [trigger, title, qrTitle, link] of [
+    [staticPage.getByRole('button', { name: 'Share profile' }), 'Share profile', 'Profile QR code', staticProfileLink],
+    [staticPage.locator('article.card').filter({ hasText: 'Share QR fixture' }).getByRole('button', { name: 'Share message' }), 'Share message', 'Post QR code', staticPostLink],
+  ]) {
+    await trigger.click()
+    const share = staticPage.getByRole('dialog', { name: title })
+    assert.equal(await share.getByRole('textbox', { name: 'Share link' }).inputValue(), link)
+    if (process.env.PROFILE_LAYOUT_SCREENSHOTS && title === 'Share message') await staticPage.screenshot({ path: process.env.PROFILE_LAYOUT_SCREENSHOTS + '-static-share.png' })
+    await share.getByRole('button', { name: 'Copy link' }).click()
+    await share.getByText('Link copied.').waitFor()
+    assert.equal(await staticPage.evaluate(() => navigator.clipboard.readText()), link)
+    await share.getByRole('button', { name: 'QR code' }).click()
+    const modal = staticPage.getByRole('dialog', { name: qrTitle })
+    const code = modal.getByRole('img', { name: 'QR code for the share link' })
+    await code.waitFor()
+    assert.equal(await decodeVisibleCode(code), link)
+    await staticPage.keyboard.press('Escape')
+    await modal.waitFor({ state: 'hidden' })
+    assert.ok(await trigger.evaluate(el => el === document.activeElement))
+  }
   await staticPage.getByRole('button', { name: 'Copy public key' }).click()
   await staticPage.getByRole('button', { name: 'Copy public key' }).filter({ hasText: 'Copied' }).waitFor()
   assert.equal(await staticPage.evaluate(() => navigator.clipboard.readText()), key)
-  await staticPage.locator('article.card').filter({ hasText: 'Share QR fixture' }).getByRole('button', { name: 'Copy link' }).click()
-  await staticPage.locator('article.card').filter({ hasText: 'Share QR fixture' }).getByRole('button', { name: 'Copy link' }).filter({ hasText: 'Copied' }).waitFor()
-  assert.equal(await staticPage.evaluate(() => navigator.clipboard.readText()), staticPostLink)
   assert.ok((await (await fetch(staticProfileLink)).text()).includes('Profile for the QR test.'))
   assert.ok((await (await fetch(staticPostLink)).text()).includes('Share QR fixture'))
   console.log('Signed-out profile, QR and post copy links use the same short URLs as the app.')
-  await signedInPage.getByRole('button', { name: 'Profile QR code' }).click()
-  await signedInPage.getByRole('dialog', { name: 'Profile QR code' }).waitFor()
+  // Actual sizes match for both renderers, across mobile and desktop.
+  for (const [width, height] of [[320, 844], [390, 844], [430, 844], [1024, 768], [844, 390]]) {
+    const bounds = []
+    for (const target of [staticPage, signedInPage]) {
+      await target.setViewportSize({ width, height })
+      await target.emulateMedia({ colorScheme: width === 1024 ? 'light' : 'dark' })
+      const trigger = target.getByRole('button', { name: 'Profile QR code' })
+      await trigger.click()
+      const modal = target.getByRole('dialog', { name: 'Profile QR code' })
+      const code = modal.getByRole('img', { name: 'QR code for the share link' })
+      await modal.getByText('Preparing short link…').waitFor({ state: 'hidden' })
+      await code.waitFor()
+      await modal.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished.catch(() => {}))))
+      const box = await code.boundingBox()
+      assert.ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= height)
+      assert.equal(await decodeVisibleCode(code), staticProfileLink)
+      bounds.push(box.width)
+      if (process.env.PROFILE_LAYOUT_SCREENSHOTS && width === 390) {
+        await target.screenshot({ path: process.env.PROFILE_LAYOUT_SCREENSHOTS + (target === staticPage ? '-static-qr.png' : '-app-qr.png') })
+      }
+      await target.keyboard.press('Escape')
+      await modal.waitFor({ state: 'hidden' })
+    }
+    assert.ok(Math.abs(bounds[0] - bounds[1]) <= 2, 'same QR size in both views: ' + bounds)
+  }
   await signedInPage.close()
   await signedInContext.unroute(identityModule, visitorRoute)
   await signedInContext.route(identityModule, identityRoute(author))
@@ -228,8 +267,9 @@ try {
     await dialog.getByText('Preparing short link…').waitFor({ state: 'hidden' })
     assert.equal(await qr.count(), 0)
     // Posts have one compact button, with the QR code inside the share dialog.
-    assert.equal(await dialog.getByRole('button', { name: 'QR code' }).count(), qrTrigger ? 0 : 1)
+    assert.equal(await dialog.getByRole('button', { name: 'QR code' }).count(), 1)
     const link = await dialog.getByRole('textbox', { name: 'Share link' }).inputValue()
+    if (process.env.PROFILE_LAYOUT_SCREENSHOTS && title === 'Share message') await page.screenshot({ path: process.env.PROFILE_LAYOUT_SCREENSHOTS + '-app-share.png', animations: 'disabled' })
     assert.equal(new URL(link).origin, origin)
     assert.equal(new URL(link).pathname, '/' + publicPathID(id).slice(0, 8))
     const shared = await fetch(link)
@@ -255,7 +295,9 @@ try {
     await page.getByRole('dialog', { name: qrTitle }).waitFor()
     assert.ok(await dialog.getByRole('heading', { name: qrTitle }).evaluate(el => el.classList.contains('sr-only')))
     await dialog.getByText('Preparing short link…').waitFor({ state: 'hidden' })
+    await qr.waitFor()
     assert.equal(await decodeVisibleCode(qr), link)
+    assert.ok((await qr.boundingBox()).width >= 320, 'large mobile QR')
     assert.equal(await qr.evaluate(el => getComputedStyle(el.parentElement).borderTopWidth), '0px')
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })

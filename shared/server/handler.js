@@ -210,6 +210,11 @@ export async function createAnprotoAppHandler({ env = processEnv, root = cwd(), 
     let pathname
     try { pathname = decodeURIComponent(new URL(request.url).pathname) }
     catch { return new Response(null, { status: 400 }) }
+    if (pathname === '/vendor/qrcode-generator/qrcode.mjs') {
+      if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } })
+      const source = request.method === 'HEAD' ? null : await fs.readFile(new URL(import.meta.resolve('qrcode-generator')))
+      return new Response(source, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' } })
+    }
     if (/^\/(?:data(?:\/|$)|config\.json$|\.git(?:\/|$))/.test(pathname)) return new Response(null, { status: 404 })
     const blockRoute = /^\/blobs\/[A-Za-z0-9_-]{43}$/.test(pathname) && ['GET', 'HEAD'].includes(request.method)
     const git = !blockRoute && await workspaceGit?.(request)

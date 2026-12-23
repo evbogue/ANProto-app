@@ -143,14 +143,6 @@ a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visibl
 .card > .reply-context { margin-bottom: 0.5rem; }
 .card-header .card-byline { min-width: 0; }
 
-.profile-qr { position: static; }
-.profile-qr > summary { list-style: none; }
-.profile-qr > summary::-webkit-details-marker { display: none; }
-.profile-qr-body { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); z-index: 30; margin-top: .25rem; padding: .75rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--card); box-shadow: 0 12px 32px #0004; }
-.profile-qr-body svg { display: block; width: min(14rem, calc(100vw - 6rem)); height: auto; aspect-ratio: 1; }
-.profile-qr-body .qr-bg { fill: var(--card); }
-.profile-qr-body .qr-fg { fill: var(--foreground); }
-
 .card-actions { container-type: inline-size; flex-wrap: nowrap; justify-content: space-between; gap: 0; }
 .card-actions .card-menu { margin: 0; }
 .card-actions .card-action, .card-actions .reactions > summary {
@@ -205,6 +197,26 @@ a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visibl
 .profile-controls .card-action, .profile-follow { border: 1px solid var(--border); border-radius: 0.5rem; height: 2.25rem; min-height: 2.25rem; padding: 0 0.625rem; white-space: nowrap; justify-content: center; font-size: .875rem; font-weight: 500; }
 .profile-controls .card-action { background: var(--card); color: var(--foreground); }
 .profile-controls .card-action svg { width: 1rem; height: 1rem; flex: none; }
-.profile-qr > summary { display: flex; width: 2.25rem; padding: 0; }
+.profile-controls .profile-qr { display: flex; width: 2.25rem; padding: 0; }
 .profile-links a { display: inline-flex; align-items: center; gap: 0.25rem; height: 2rem; padding: 0 0.75rem; }
 .profile-links svg { width: 1rem; height: 1rem; }
+
+.static-share-dialog {
+  color: var(--foreground); background: var(--card); border: 0; box-shadow: 0 0 0 1px var(--border);
+  border-radius: .75rem; font-size: .875rem; margin: auto; overflow-y: auto;
+}
+.static-share-dialog[open] { display: grid; }
+.static-share-dialog::backdrop { background: #0002; backdrop-filter: blur(4px); }
+.static-share-dialog h2 { margin: 0; padding-right: 2rem; font-size: 1rem; font-weight: 500; line-height: 1; }
+.share-dialog-fields { display: grid; gap: .5rem; min-width: 0; }
+.share-dialog-fields label { font-weight: 500; }
+.share-dialog-fields input { width: 100%; min-width: 0; height: 2.25rem; border-radius: .5rem; border: 1px solid var(--input); padding: 0 .625rem; background: transparent; color: inherit; font: inherit; font-size: 1rem; }
+.static-share-dialog button { font: inherit; font-weight: 500; border-radius: .5rem; cursor: pointer; height: 2.25rem; display: inline-flex; gap: .375rem; align-items: center; justify-content: center; }
+.static-share-dialog button svg { width: 1rem; height: 1rem; }
+.static-share-dialog [data-share-copy] { border: 1px solid var(--button); background: var(--button); color: var(--button-text); }
+.static-share-dialog [data-share-show-qr] { border: 1px solid var(--border); background: transparent; color: inherit; }
+.static-share-dialog .share-dialog-close { position: absolute; top: .5rem; right: .5rem; border: 0; background: transparent; color: inherit; width: 1.75rem; height: 1.75rem; }
+.static-share-dialog :is(input, button):focus-visible { outline: 2px solid var(--muted-foreground); outline-offset: 1px; }
+.static-share-dialog .share-dialog-close:hover, .static-share-dialog [data-share-show-qr]:hover { background: var(--muted); }
+.static-share-dialog [role=status]:not(.sr-only) { color: var(--muted-foreground); font-size: .75rem; }
+.static-share-dialog [hidden] { display: none !important; }

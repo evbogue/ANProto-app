@@ -5,7 +5,6 @@ import { anprotoMark } from '../client/ui/anproto-mark.js'
 import { human, reactionPreview } from '../client/ui/format.js'
 import { parseMessageBody } from '../client/ui/body.js'
 import { safeLinkURL } from '../client/ui/image-source.js'
-import qrcode from 'qrcode-generator'
 
 const icon = paths => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
   stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths.map(d => `<path d="${d}"/>`).join('')}</svg>`
@@ -205,7 +204,7 @@ function card(post, ctx, depth = null) {
     <details class="card-menu reactions"><summary aria-label="View post activity">${reactIcon}</summary>
       <div class="card-menu-body"><strong tabindex="-1">Post activity</strong>${activity || '<p>No activity yet.</p>'}<a class="card-menu-link react-prompt" href="${escape(interactHref('react'))}">React — create a keypair</a></div></details>
     <details class="card-menu repost-menu"><summary aria-label="Repost or quote">${repeatIcon}</summary><div class="card-menu-body"><a class="card-menu-link" href="${escape(interactHref('repost'))}">Repost — create a keypair</a><a class="card-menu-link" href="${escape(interactHref('quote'))}">Quote — create a keypair</a></div></details>
-    <button class="card-action" type="button" data-copy="${escape(shareURL)}" aria-label="Copy link">${shareIcon}</button>
+    <button class="card-action" type="button" data-share-url="${escape(shareURL)}" data-share-kind="post" aria-haspopup="dialog" aria-label="Share message" title="Share message">${shareIcon}</button>
     <details class="card-menu"><summary aria-label="More message actions">${ellipsisIcon}</summary><div class="card-menu-body"><a class="card-menu-link" href="${escape(staticHref)}">${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}</a><button class="card-menu-link" data-open-activity hidden>Post activity</button>${history}<details class="card-menu-item"><summary>Raw</summary><pre class="raw">${escape(post.rawSignature || post.signature)}\n\n${escape(post.rawContent || post.content)}</pre></details><a class="card-menu-link" href="${escape(appHref(post.id))}">Open in app</a></div></details>
   </footer></article>`
 }
@@ -232,23 +231,19 @@ ${searchIcon}<input id="share-search" type="search" name="q" placeholder="Search
 </nav></div></header>`
 }
 
-// Same encoding as the app ShareQr: byte mode, error correction M,
-// four-module quiet zone. Server-rendered so signed-out pages need no JS.
-function qrSVG(link) {
-  try {
-    const code = qrcode(0, 'M')
-    code.addData(link, 'Byte')
-    code.make()
-    const count = code.getModuleCount()
-    let path = ''
-    for (let row = 0; row < count; row++) {
-      for (let col = 0; col < count; col++) {
-        if (code.isDark(row, col)) path += `M${col + 4} ${row + 4}h1v1h-1z`
-      }
-    }
-    const size = count + 8
-    return `<svg role="img" aria-label="QR code for the profile link" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges"><rect width="${size}" height="${size}" class="qr-bg"/><path d="${path}" class="qr-fg"/></svg>`
-  } catch { return '' }
+// One modal for every card, including cards appended by pagination.
+function shareDialog() {
+  return `<dialog class="share-dialog static-share-dialog" data-share-dialog aria-labelledby="share-dialog-title">
+    <button type="button" class="share-dialog-close" aria-label="Close">${icon(['M18 6 6 18', 'M6 6l12 12'])}</button>
+    <h2 id="share-dialog-title">Share message</h2>
+    <div class="share-dialog-fields">
+      <label for="share-dialog-link">Share link</label>
+      <input id="share-dialog-link" readonly>
+      <div class="share-dialog-actions"><button type="button" data-share-copy>Copy link</button><button type="button" data-share-show-qr>${qrIcon} QR code</button></div>
+    </div>
+    <div data-share-code hidden></div>
+    <p role="status" aria-atomic="true" class="sr-only"></p>
+  </dialog>`
 }
 
 export function renderShareNotFound({ canonicalOrigin, appHref, homepageAuthor }) {
@@ -326,10 +321,10 @@ ${olderHref ? '<script type="module" src="/client/ui/share-pagination.js"></scri
 ${bar(ctx, id)}
 <main>
 ${post ? `<h1 class="sr-only">Thread</h1><ol aria-label="Thread" class="thread-replies">${missingParent ? '<li class="muted"><a href="/' + webID(post.replyContext.id) + '">Parent message unavailable</a></li>' : ''}${ancestors.map((ancestor, index) => threadItem(ancestor, index, ctx)).join('')}${threadItem(post, ancestors.length, ctx)}${replies.map(reply => threadItem(reply, ancestors.length + (reply.depth || 1), ctx)).join('')}</ol>${repliesTotal > replies.length ? `<p class="muted">Showing the first ${replies.length} of ${repliesTotal} replies. <a href="${escape(appHref(id))}">Open in app</a> for the full thread.</p>` : ''}`
-      : `<section class="card profile"><header class="profile-header profile-layout"><a class="avatar profile-avatar" href="/${webID(profile.author)}" tabindex="-1" aria-hidden="true">${profileAvatarImage}</a><div class="profile-heading profile-identity"><h1>${escape(name)}</h1><div class="profile-key-row"><code class="key" title="${escape(id)}">${escape(shortKey)}</code><button class="profile-copy-key" type="button" data-copy="${escape(id)}" data-copy-label="Copy public key" aria-label="Copy public key" title="Copy public key">${copyIcon}</button></div></div><div class="profile-controls"><a class="profile-follow" href="${escape(followHref)}">Follow</a><div class="profile-share-controls"><button class="card-action" type="button" data-copy="${escape(profileShareURL)}" data-copy-label="Share" aria-label="Share profile" title="Share profile">${shareIcon} Share</button><details class="profile-qr"><summary class="card-action" aria-label="Profile QR code" title="Profile QR code">${qrIcon}</summary><div class="profile-qr-body">${qrSVG(profileShareURL)}</div></details></div></div></header>
+      : `<section class="card profile"><header class="profile-header profile-layout"><a class="avatar profile-avatar" href="/${webID(profile.author)}" tabindex="-1" aria-hidden="true">${profileAvatarImage}</a><div class="profile-heading profile-identity"><h1>${escape(name)}</h1><div class="profile-key-row"><code class="key" title="${escape(id)}">${escape(shortKey)}</code><button class="profile-copy-key" type="button" data-copy="${escape(id)}" data-copy-label="Copy public key" aria-label="Copy public key" title="Copy public key">${copyIcon}</button></div></div><div class="profile-controls"><a class="profile-follow" href="${escape(followHref)}">Follow</a><div class="profile-share-controls"><button class="card-action" type="button" data-share-url="${escape(profileShareURL)}" data-share-kind="profile" aria-haspopup="dialog" aria-label="Share profile" title="Share profile">${shareIcon} Share</button><button class="card-action profile-qr" type="button" data-share-url="${escape(profileShareURL)}" data-share-kind="profile" data-share-qr aria-haspopup="dialog" aria-label="Profile QR code" title="Profile QR code">${qrIcon}</button></div></div></header>
       ${typeof profile.parsed.bio === 'string' ? '<div class="body profile-bio">' + markdownHTML(parseMessageBody(profile.parsed.bio), ctx) + '</div>' : ''}
       ${(profile.parsed.links || []).length ? `<ul class="profile-links" aria-label="Profile links">${profile.parsed.links.map(({ url, label }) =>
         `<li><a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(label)} ${arrowUpRightIcon}</a></li>`).join('')}</ul>` : ''}
       </section><section class="card join-card"><div><div class="join-heading"><h2>Join the conversation</h2><span class="anproto-help"><button type="button" aria-label="About ANProto" aria-describedby="anproto-explanation">${helpIcon}</button><span id="anproto-explanation" role="tooltip">ANProto uses public keys and signatures to verify who created a post. Your private key lets you sign your own posts.</span></span></div><p>Follow ${escape(name)}, reply to posts, and share your own in the ANProto App.</p></div><a class="join-button" href="${escape(followHref)}">Open ANProto App ${appIcon}</a></section><div class="profile-posts" data-profile-posts>${items.map(item => card(item, ctx)).join('')}</div>${olderHref ? `<p class="load-older" data-profile-pagination><a class="join-button" href="${escape(olderHref)}">Load older posts</a><span role="status"></span></p>` : ''}`}
-</main></body></html>`
+</main>${shareDialog()}</body></html>`
 }

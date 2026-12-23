@@ -114,3 +114,96 @@ document.addEventListener('keydown', event => {
     menu.querySelector('summary').focus()
   }
 })
+
+// Use one native modal just as the app uses one Radix dialog. Generate only
+// the selected QR, in the browser, instead of rendering every feed card's QR.
+const shareDialog = document.querySelector('[data-share-dialog]')
+if (shareDialog) {
+  const title = shareDialog.querySelector('h2')
+  const fields = shareDialog.querySelector('.share-dialog-fields')
+  const input = fields.querySelector('input')
+  const codePanel = shareDialog.querySelector('[data-share-code]')
+  const status = shareDialog.querySelector('[role=status]')
+  const close = shareDialog.querySelector('.share-dialog-close')
+  let opener, sequence = 0
+  const setStatus = (message, visible = false) => {
+    status.textContent = message
+    status.classList.toggle('sr-only', !visible)
+  }
+  async function showQR() {
+    const current = ++sequence
+    fields.hidden = true
+    title.textContent = opener.dataset.shareKind === 'profile' ? 'Profile QR code' : 'Post QR code'
+    title.classList.add('sr-only')
+    shareDialog.classList.add('share-dialog-qr')
+    codePanel.hidden = false
+    codePanel.replaceChildren()
+    setStatus('Preparing QR code…', true)
+    close.focus()
+    try {
+      const [{ default: qrcode }, { qrGeometry }] = await Promise.all([
+        import('/vendor/qrcode-generator/qrcode.mjs'), import('./share-qr-geometry.js'),
+      ])
+      if (current !== sequence || !shareDialog.open) return
+      const { size, path } = qrGeometry(qrcode, input.value)
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+      const shape = (tag, attributes) => {
+        const node = document.createElementNS(svg.namespaceURI, tag)
+        for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value)
+        svg.append(node)
+      }
+      svg.setAttribute('role', 'img')
+      svg.setAttribute('aria-label', 'QR code for the share link')
+      svg.setAttribute('viewBox', `0 0 ${size} ${size}`)
+      svg.setAttribute('shape-rendering', 'crispEdges')
+      svg.classList.add('share-qr-code')
+      shape('rect', { width: size, height: size, fill: '#fff' })
+      shape('path', { d: path, fill: '#000' })
+      codePanel.append(svg)
+      setStatus('')
+    } catch {
+      if (current !== sequence || !shareDialog.open) return
+      setStatus('Couldn’t create a QR code. Use Share to copy the link.', true)
+    }
+  }
+  document.addEventListener('click', event => {
+    const trigger = event.target.closest('[data-share-url]')
+    if (!trigger) return
+    opener = trigger
+    sequence++
+    input.value = trigger.dataset.shareUrl
+    title.textContent = trigger.dataset.shareKind === 'profile' ? 'Share profile' : 'Share message'
+    title.classList.remove('sr-only')
+    shareDialog.classList.remove('share-dialog-qr')
+    fields.hidden = false
+    codePanel.hidden = true
+    codePanel.replaceChildren()
+    setStatus('')
+    shareDialog.showModal()
+    if (trigger.hasAttribute('data-share-qr')) void showQR()
+    else { input.focus(); input.select() }
+  })
+  input.addEventListener('focus', () => input.select())
+  fields.querySelector('[data-share-copy]').addEventListener('click', async () => {
+    const current = sequence
+    try {
+      await navigator.clipboard.writeText(input.value)
+      if (current === sequence && shareDialog.open) setStatus('Link copied.', true)
+    } catch {
+      if (current !== sequence || !shareDialog.open) return
+      input.focus(); input.select()
+      setStatus('Select the link to copy it manually.', true)
+    }
+  })
+  fields.querySelector('[data-share-show-qr]').addEventListener('click', showQR)
+  close.addEventListener('click', () => shareDialog.close())
+  shareDialog.addEventListener('click', event => {
+    if (event.target !== shareDialog) return
+    const rect = shareDialog.getBoundingClientRect()
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) shareDialog.close()
+  })
+  shareDialog.addEventListener('close', () => {
+    sequence++
+    if (opener?.isConnected) opener.focus({ preventScroll: true })
+  })
+}

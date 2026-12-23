@@ -69,7 +69,7 @@ const shareAssetPaths = new Set([
   '/public-share.css', '/wiredove-share-bird.png',
   '/client/ui/share-palette.css', '/client/ui/reply-context.css', '/client/ui/profile-layout.css', '/vendor/source-sans-3/source-sans-3-latin-wght-normal.woff2',
   '/client/ui/share-gallery.js', '/client/ui/image-gallery.js', '/client/ui/image-popover.js',
-  '/client/ui/share-home.js', '/client/ui/share-actions.js', '/client/ui/share-pagination.js',
+  '/client/ui/share-qr-geometry.js', '/client/ui/share-home.js', '/client/ui/share-actions.js', '/client/ui/share-pagination.js',
   '/client/ui/image-source.js', '/client/ui/image-thumbnail.js', '/client/ui/styles.js', '/client/ui/image-gallery.css',
   '/client/andfs.js', '/vendor/andfs/andfs.js', '/vendor/andfs/core.js', '/vendor/andfs/stores.js',
   '/vendor/material-symbols/outlined-v382.ttf',
@@ -143,6 +143,7 @@ const server = createNodeServer(async request => {
     const selected = await frontend()
     return selected.dir === resolve(project) ? backend(request) : selected.assets(request)
   }
+  if (pathname === '/vendor/qrcode-generator/qrcode.mjs') return backend(request)
   if (shareAssetPaths.has(pathname)) return shareAssets(request)
   if ((request.method === 'POST' && notificationWrites.has(pathname)) || apiPaths.has(pathname) || (read && readPaths.test(pathname))
       || (read && (pathname === '/vapid-public-key' || /^\/andfs\/blocks\/[A-Za-z0-9_-]{43}$/.test(pathname)))) {
