@@ -199,7 +199,7 @@ On the production host, verify the service and loopback HTTP listener:
 
 ```sh
 systemctl show apds-wiredove.service -p ActiveState -p MainPID -p WorkingDirectory
-curl -fsS --max-time 10 http://127.0.0.1:9001/records -o /dev/null
+curl -fsS --max-time 10 http://127.0.0.1:9001/records/sync -o /dev/null
 ```
 
 For delivery checks, query `/records/sync?id=<URL-encoded-record-id>` at
