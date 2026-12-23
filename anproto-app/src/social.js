@@ -77,7 +77,7 @@ export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
   })
   let hydrated = false
   let sourceOffset = 0
-  return async (signal, onSnapshot, authors, sources) => {
+  return async (signal, onSnapshot, tipAuthors, sources) => {
     function publish() {
       if (!changed || signal.aborted) return
       changed = false
@@ -97,9 +97,9 @@ export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
       let tipSucceeded = false
       const selectedSources = [undefined]
       if (sources.length) selectedSources.push(sources[sourceOffset++ % sources.length])
-      if (headsOnly || authors.length) for (const source of selectedSources) {
+      if (headsOnly || tipAuthors.length) for (const source of selectedSources) {
         try {
-          await archive.refreshTips(authors, AbortSignal.any([signal, AbortSignal.timeout(2500)]), source)
+          await archive.refreshTips(tipAuthors, AbortSignal.any([signal, AbortSignal.timeout(2500)]), source)
           tipSucceeded = true
         } catch (error) {
           signal.throwIfAborted()
