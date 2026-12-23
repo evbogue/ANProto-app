@@ -368,6 +368,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     return (messages.replies.get(post.id) || []).filter(reply => reply.id !== post.id && !blocked(reply.author))
   }
 
+  function activityReplies(replies) {
+    return replies.filter(row => !moderation.muted?.includes(row.author) && !moderation.hidden?.includes(row.id))
+  }
+
   function toggleBranch(id) {
     setExpandedBranches(previous => {
       const next = new Set(previous)
@@ -414,7 +418,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           collapseBody={routeKind !== 'message'}
           versions={messages.edits.get(post.id) || []}
           replyCount={replies.length} edits={messages.edits}
-          replies={replies.filter(row => !moderation.muted?.includes(row.author) && !moderation.hidden?.includes(row.id))}
+          replies={activityReplies(replies)}
           branchExpanded={expandedBranches.has(post.id)}
           onToggleBranch={threadIds.has(post.id) && !threadPath.has(post.id) ? () => toggleBranch(post.id) : undefined}
           hidden={moderation.hidden?.includes(post.id)} muted={moderation.muted?.includes(post.author)}
@@ -910,7 +914,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           </AlertDescription>
         </Alert>
       )}
-      {showingActivity && <PostActivity key={identity} messages={messages} profiles={profiles}
+      {showingActivity && <PostActivity repliesFor={post => activityReplies(visibleReplies(post))} key={identity} messages={messages} profiles={profiles}
         identity={identity} activity={inbox} filter={route.filter} loading={loading || showFeedError} />}
       {!route && moderation.blocked?.length > 0 && (
         <details className="text-sm">

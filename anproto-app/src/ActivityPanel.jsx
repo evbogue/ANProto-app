@@ -11,9 +11,9 @@ function Filters({ label, options, selected, choose }) {
   </div>
 }
 
-export function ActivityPanel({ activity, replies, profiles, edits, initialEmoji, close }) {
+export function ActivityPanel({ activity, replies, profiles, edits, initialEmoji, initialCategory = 'All', close }) {
   const { entries, filters, emojis } = activityPanel(activity, replies)
-  const [category, setCategory] = useState(initialEmoji ? 'Reactions' : 'All')
+  const [category, setCategory] = useState(initialEmoji ? 'Reactions' : initialCategory)
   const [selected, setSelected] = useState(initialEmoji || 'All')
   const filter = filters.some(([key]) => category === key) ? category : 'All'
   const emojiFilter = emojis.some(([key]) => selected === key) ? selected : 'All'

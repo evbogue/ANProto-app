@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react'
+import { ActivityPanel } from './ActivityPanel'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { human } from '../../shared/client/ui/format.js'
 import { authorName, socialHref } from './messages'
@@ -7,11 +9,14 @@ import { groupActivity, filters } from './post-activity'
 
 const verbs = { reply: 'replied to your post', reactions: 'reacted to your post', reposts: 'reposted your post', quote: 'quoted your post' }
 
-export function PostActivity({ messages, profiles, identity, activity, filter, loading }) {
+export function PostActivity({ repliesFor, messages, profiles, identity, activity, filter, loading }) {
+  const trigger = useRef(null)
+  const [selection, setSelection] = useState(null)
   const [limit, setLimit] = useState(20)
   const [lastVisit] = useState(activity.visited)
   const { read, items, groups, unread, mark, markAll } = activity
   const visible = useMemo(() => filter === 'All' ? groups : groupActivity(items, filter, read), [items, groups, read, filter])
+  const selected = selection && visible.find(group => group.post.id === selection.id)
   if (!identity) return <p>Choose a profile to see activity on your posts.</p>
   return <>
     <div className="space-y-2">
@@ -42,24 +47,44 @@ export function PostActivity({ messages, profiles, identity, activity, filter, l
           {rows.map(({ kind, id, ids, latest, others, counts, unread }) => {
             const name = profiles.get(latest.author)?.name?.value || authorName(latest)
             const text = kind === 'reply' || kind === 'quote'
-            return <a key={kind + id} href={socialHref(id)} onClick={() => mark(ids)}
-              data-unread={unread} className="block border-t p-3 hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset data-[unread=true]:bg-blue-500/5">
-              <div className="flex items-baseline justify-between gap-3">
-                <p className="min-w-0 break-words">
+            const Row = text ? 'a' : 'button'
+            const action = text ? { href: socialHref(id) } : { type: 'button', 'aria-haspopup': 'dialog' }
+            return <Row key={kind + id} {...action} onClick={event => {
+              mark(ids)
+              if (text) return
+              trigger.current = event.currentTarget
+              setSelection({ id: post.id, category: kind === 'reactions' ? 'Reactions' : 'Reposts' })
+            }}
+              data-unread={unread} className="block w-full cursor-pointer text-left border-t p-3 hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset data-[unread=true]:bg-blue-500/5">
+              <span className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 break-words">
                   {unread && <span className="mr-2 inline-block size-2 rounded-full bg-blue-500"><span className="sr-only">Unread </span></span>}
                   <strong>{name}</strong>{others > 0 && ' and ' + others + (others === 1 ? ' other' : ' others')} {verbs[kind]}
-                </p>
+                </span>
                 <time className="shrink-0 text-xs text-muted-foreground" dateTime={new Date(latest.timestamp).toISOString()}>{human(latest.timestamp)}</time>
-              </div>
-              {text && <p className="mt-1 line-clamp-3 break-words">{replyExcerpt(latest, messages.edits.get(id)?.[0]) || 'View ' + kind}</p>}
-              {counts && <div className="mt-2 flex flex-wrap gap-x-3 text-sm tabular-nums">
+              </span>
+              {text && <span className="mt-1 line-clamp-3 break-words">{replyExcerpt(latest, messages.edits.get(id)?.[0]) || 'View ' + kind}</span>}
+              {counts && <span className="mt-2 flex flex-wrap gap-x-3 text-sm tabular-nums">
                 {counts.map(([emoji, count]) => <span key={emoji}>{emoji} {count}</span>)}
-              </div>}
-            </a>
+              </span>}
+            </Row>
           })}
         </li>
       })}
     </ol>
+    <Dialog open={Boolean(selected)} onOpenChange={open => { if (!open) setSelection(null) }}>
+      <DialogContent data-activity className="min-w-0" aria-describedby={undefined}
+        onCloseAutoFocus={event => {
+          event.preventDefault()
+          trigger.current?.focus({ preventScroll: true })
+          trigger.current = null
+        }}>
+        <DialogHeader><DialogTitle>Post activity</DialogTitle></DialogHeader>
+        {selected && <ActivityPanel activity={messages.activity.get(selected.post.id)}
+          replies={repliesFor(selected.post)} profiles={profiles} edits={messages.edits}
+          initialCategory={selection.category} close={() => setSelection(null)} />}
+      </DialogContent>
+    </Dialog>
     {visible.length > limit && <Button variant="outline" onClick={() => setLimit(limit + 20)}>Show more activity</Button>}
   </>
 }
