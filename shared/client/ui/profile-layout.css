@@ -1,0 +1,48 @@
+/* Shared layout for the static profile and the authenticated app. */
+.profile-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.75rem 1rem;
+}
+.profile-identity {
+  min-width: 0;
+  flex: 1 1 8rem;
+  overflow-wrap: anywhere;
+}
+.profile-key-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.profile-key-row code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.profile-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.profile-share-controls {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+}
+.profile-controls [data-slot="button"],
+.profile-share-controls > button,
+.profile-controls > button {
+  min-height: 2.25rem;
+}
+.profile-controls [data-size="icon-sm"] {
+  width: 2.25rem;
+}
+@media (max-width: 639px) {
+  .profile-controls {
+    flex-basis: 100%;
+  }
+}

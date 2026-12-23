@@ -73,7 +73,7 @@ export function ShareLink({ id, kind = 'post', className, compact, variant = 'gh
   )
 
   return (
-    <div className={compact ? 'compact-share' : 'inline-flex items-center gap-0.5'}>
+    <div className={compact ? 'compact-share' : profile ? 'profile-share-controls' : 'inline-flex items-center gap-0.5'}>
       <Dialog open={dialog === 'share'} onOpenChange={value => changeDialog('share', value)}>
         <DialogTrigger asChild>
           <Button variant={variant} size="sm" className={className} aria-label={profile || compact ? title : undefined} title={title}>

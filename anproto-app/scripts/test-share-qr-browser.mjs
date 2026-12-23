@@ -67,7 +67,95 @@ try {
   // Share must not preserve browsing or interaction parameters.
   await page.goto(origin + '/app?unrelated=1#author/' + encodeURIComponent(key))
   await page.getByRole('heading', { name: 'QR Author' }).waitFor()
+  console.log('Guest app profile loaded.')
   const profileButton = page.getByRole('button', { name: 'Share profile' })
+  // Public and app profiles should keep their primary controls together,
+  // including when the visitor is signed in and also has a message button.
+  async function assertMobileLayout(target, signedOutStatic, width) {
+    await target.setViewportSize({ width, height: 844 })
+    await target.evaluate(() => document.fonts.ready)
+    assert.equal(await target.locator('.profile-key-row code').innerText(), key.slice(0, 8) + '…' + key.slice(-5))
+    const layout = await target.locator('.profile-layout').evaluate(el => {
+      const rect = node => {
+        const { x, y, width, height } = node.getBoundingClientRect()
+        return { x, y, width, height }
+      }
+      const controls = el.querySelector('.profile-controls')
+      const buttons = [...controls.querySelectorAll('button, a, summary')].filter(node => node.getBoundingClientRect().width > 0)
+      const key = el.querySelector('.profile-key-row')
+      return { width: document.documentElement.scrollWidth, viewport: innerWidth,
+        key: rect(key), copy: rect(key.querySelector('button')), controls: rect(controls),
+        buttons: buttons.map(rect), bio: rect(el.parentElement.querySelector('.profile-bio')) }
+    })
+    assert.equal(layout.width, layout.viewport, 'no page overflow at ' + width)
+    assert.ok(layout.controls.y >= layout.key.y + layout.key.height, 'controls should be below the identity')
+    assert.ok(Math.abs(layout.bio.y - layout.controls.y - layout.controls.height - 16) < 1, 'bio follows controls with one consistent gap')
+    assert.ok(layout.buttons.every(b => Math.abs(b.y - layout.buttons[0].y) < 1), 'actions must be on one row: ' + JSON.stringify(layout))
+    assert.ok(layout.buttons.every(b => b.x >= 0 && b.x + b.width <= width), 'actions stay in viewport')
+    assert.ok(Math.abs(layout.copy.y + layout.copy.height / 2 - (layout.key.y + layout.key.height / 2)) < 1)
+    if (signedOutStatic) {
+      const signin = target.locator('.bar-signin')
+      assert.equal(await signin.evaluate(el => getComputedStyle(el).whiteSpace), 'nowrap')
+      assert.ok(await signin.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+      assert.equal(await target.locator('.bar-search:visible').count(), 1)
+      assert.equal(await target.locator('.bar-search-link:visible').count(), 0)
+      const qr = target.locator('.profile-qr > summary')
+      await qr.click()
+      const box = await target.locator('.profile-qr-body').boundingBox()
+      assert.ok(box.x >= 0 && box.x + box.width <= width, 'QR popover is in the viewport')
+      await qr.click()
+    }
+  }
+  const staticPage = await context.newPage()
+  await staticPage.goto(origin + '/')
+  await staticPage.getByRole('heading', { name: 'QR Author' }).waitFor()
+  console.log('Static profile loaded.')
+  const visitor = await an.gen()
+  const signedInContext = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+    colorScheme: 'dark', serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'],
+  })
+  await signedInContext.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
+  const identityModule = /^https:\/\/esm\.sh\/gh\/evbogue\/apds@[0-9a-f]+\/apds\.js$/
+  const identityRoute = keypair => route => route.fulfill({
+    contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' },
+    body: `export const apds = { start: async () => {}, pubkey: async () => ${JSON.stringify(keypair.slice(0, 44))},
+      keypair: async () => ${JSON.stringify(keypair)}, getOpenedLog: async () => [], getHashLog: async () => [],
+      get: async () => null, getLatest: async () => null, query: async () => [] }`,
+  })
+  const visitorRoute = identityRoute(visitor)
+  await signedInContext.route(identityModule, visitorRoute)
+  await signedInContext.routeWebSocket('**/*', route => route.close())
+  const signedInPage = await signedInContext.newPage()
+  await signedInPage.goto(origin + '/app#author/' + encodeURIComponent(key))
+  await signedInPage.getByRole('heading', { name: 'QR Author' }).waitFor()
+  await signedInPage.getByRole('button', { name: 'Write public message' }).waitFor()
+  console.log('Signed-in app profile loaded.')
+  for (const width of [320, 390, 430]) {
+    await assertMobileLayout(staticPage, true, width)
+    await assertMobileLayout(page, false, width)
+    await assertMobileLayout(signedInPage, false, width)
+  }
+  if (process.env.PROFILE_LAYOUT_SCREENSHOTS) {
+    await staticPage.setViewportSize({ width: 390, height: 844 })
+    await signedInPage.setViewportSize({ width: 390, height: 844 })
+    await staticPage.screenshot({ path: process.env.PROFILE_LAYOUT_SCREENSHOTS + '-static.png' })
+    await signedInPage.screenshot({ path: process.env.PROFILE_LAYOUT_SCREENSHOTS + '-app.png' })
+  }
+  await signedInPage.getByRole('button', { name: 'Profile QR code' }).click()
+  await signedInPage.getByRole('dialog', { name: 'Profile QR code' }).waitFor()
+  await signedInPage.close()
+  await signedInContext.unroute(identityModule, visitorRoute)
+  await signedInContext.route(identityModule, identityRoute(author))
+  const ownPage = await signedInContext.newPage()
+  await ownPage.goto(origin + '/app#author/' + encodeURIComponent(key))
+  await ownPage.getByRole('heading', { name: 'QR Author' }).waitFor()
+  await ownPage.locator('.profile-controls').getByRole('button', { name: 'Edit profile' }).waitFor()
+  for (const width of [320, 390, 430]) await assertMobileLayout(ownPage, false, width)
+  await signedInContext.close()
+  await staticPage.close()
+  await page.setViewportSize({ width: 390, height: 844 })
+  console.log('Mobile profile parity passed at 320, 390 and 430px (static, app guest, signed-in visitor and own profile).')
   assert.match(await profileButton.innerText(), /Share/)
   const profileQr = page.getByRole('button', { name: 'Profile QR code' })
   const postCard = page.locator('[data-post-id]').filter({ hasText: 'Share QR fixture' })
@@ -174,6 +262,9 @@ try {
   await context.close()
   console.log('Share QR passed: mobile profile and post links, QR decoding, clipboard, focus and unlisted profile fallback.')
 
+} catch (error) {
+  console.error(error)
+  throw error
 } finally {
   await browser?.close()
   if (app && app.exitCode === null && app.signalCode === null) {

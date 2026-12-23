@@ -20,20 +20,20 @@ export function AuthorProfile({ id, name, profile, blocked, onUnblock, onMessage
   }
   return (
     <Card>
-      <CardContent className="space-y-4">
-        <div className="flex flex-wrap items-start gap-4">
+      <CardContent className="flex flex-col gap-4">
+        <div className="profile-layout">
           <AuthorAvatar name={name} image={blocked ? undefined : profile?.image?.value}
             className="size-16 sm:size-20" fallbackClassName="text-xl" />
-          <div className="min-w-0 flex-[1_1_10rem] space-y-1">
+          <div className="profile-identity space-y-1">
             <h1 ref={headingRef} tabIndex={-1} className="scroll-mt-16 break-words text-2xl font-semibold leading-tight">{name}</h1>
-            <div className="flex items-center gap-1 text-xs text-muted-foreground">
+            <div className="profile-key-row text-xs text-muted-foreground">
               <code title={id}>{shortPublicKey(id)}</code>
               <Button variant="ghost" size="icon-xs" aria-label="Copy public key" title="Copy public key" onClick={copyKey}><Copy /></Button>
             </div>
           </div>
           {blocked
             ? <Button variant="outline" size="sm" onClick={onUnblock}>Unblock author</Button>
-            : <div className="flex flex-wrap gap-2">
+            : <div className="profile-controls">
                 {followControl}
                 {profileEditControl}
                 {onMessage && <Button variant="outline" size="icon-sm" aria-label="Write public message" title="Write public message"
@@ -41,10 +41,10 @@ export function AuthorProfile({ id, name, profile, blocked, onUnblock, onMessage
                 <ShareLink key={id} id={id} kind="profile" variant="outline" />
               </div>}
         </div>
-        <Alert role="status" aria-atomic="true" className={saveStatus ? undefined : 'sr-only'}>
-          {saveStatus && <><CircleCheck aria-hidden="true" /><AlertTitle>{saveStatus}</AlertTitle></>}
-        </Alert>
-        {!blocked && profile?.bio?.value && <div className="text-sm"><PostBody body={profile.bio.value} /></div>}
+        <div role="status" aria-atomic="true" className={saveStatus ? undefined : 'sr-only'}>
+          {saveStatus && <Alert role="presentation"><CircleCheck aria-hidden="true" /><AlertTitle>{saveStatus}</AlertTitle></Alert>}
+        </div>
+        {!blocked && profile?.bio?.value && <div className="text-sm profile-bio"><PostBody body={profile.bio.value} /></div>}
         {!blocked && links.length > 0 && (
           <ul aria-label="Profile links" className="flex flex-wrap gap-2">
             {links.map(({ label, url }, index) => (
