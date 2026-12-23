@@ -1,3 +1,4 @@
+import { ReactionActivity } from './ReactionActivity'
 import { isOperation } from '../../shared/client/interactions.js'
 import { offerFirstPostNotifications } from './PostNotifications'
 import { isFirstConfirmedPost } from './first-post-notifications.js'
@@ -270,6 +271,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   }
 
   const latestReply = sentReplies.at(-1)
+  const showingActivity = route?.kind === 'activity'
   const searching = route?.kind === 'search'
   const needle = searching ? route.query.toUpperCase() : ''
   const pagedView = searching ? hash : !route ? (bootstrapping ? 'bootstrap' : following ? 'following:' + identity : 'feed') : route.kind === 'author' ? 'author:' + route.id : null
@@ -823,13 +825,22 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     : headsOnly ? !loaded : (!loaded && !recentReady) || (!route && !recentReady)
   return (
     <div className="space-y-5">
-      {!route && <div className="flex flex-wrap items-center gap-2">
+      {(!route || showingActivity) && <div className="flex flex-wrap items-center gap-2">
         <div role="group" aria-label="Social feed" className="flex gap-1">
-          {['Everyone', 'Following'].map(label => <Button key={label} size="sm" aria-pressed={view === label}
-            variant={view === label ? 'secondary' : 'ghost'} onClick={() => setView(label)}>{label}</Button>)}
+          {['Everyone', 'Following', ...(identity ? ['Activity'] : [])].map(label => {
+            const selected = showingActivity ? label === 'Activity' : label === view
+            return <Button key={label} size="sm" aria-pressed={selected}
+              variant={selected ? 'secondary' : 'ghost'} onClick={() => {
+                if (label === 'Activity') location.hash = 'activity'
+                else {
+                  setView(label)
+                  if (showingActivity) location.hash = ''
+                }
+              }}>{label}</Button>
+          })}
         </div>
-        <ChoosePeople {...{ authors, profiles, messages, identity, moderation, follows, choose }}
-          onOpen={() => setView('Following')} />
+        {!showingActivity && <ChoosePeople {...{ authors, profiles, messages, identity, moderation, follows, choose }}
+          onOpen={() => setView('Following')} />}
       </div>}
       {!route && pendingCount > 0 && (
         <div className="sticky top-12 z-10 flex justify-center py-2">
@@ -878,7 +889,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
             )}
             messageDisabled={Boolean(busy) || pending !== false}
             onUnblock={() => toggleModeration('blocked', route.id)} />
-        : <h2 className={route && route.kind !== 'message' ? 'font-semibold' : 'sr-only'}>{searching ? 'Search results' : route?.kind === 'message' ? 'Thread' : route ? 'Lookup' : 'Feed'}</h2>}
+        : <h2 className={route && route.kind !== 'message' ? 'font-semibold' : 'sr-only'}>{showingActivity ? 'Reactions to your posts' : searching ? 'Search results' : route?.kind === 'message' ? 'Thread' : route ? 'Lookup' : 'Feed'}</h2>}
       {!readOnly && profileMessage && renderInlineComposer(composition)}
       {loading && <p role="status" className="text-muted-foreground">Loading feed…</p>}
       {showFeedError && (
@@ -889,6 +900,8 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           </AlertDescription>
         </Alert>
       )}
+      {showingActivity && <ReactionActivity key={identity} messages={messages} profiles={profiles}
+        identity={identity} hidden={moderation.hidden} loading={loading || showFeedError} />}
       {!route && moderation.blocked?.length > 0 && (
         <details className="text-sm">
           <summary>Blocked authors</summary>
@@ -951,7 +964,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           {!online && <Button variant="link" asChild><a href="#peers">Open Peers</a></Button>}
         </Empty>
       )}
-      {!missingId && !loading && !showFeedError && !(bootstrapping && bootstrap.more) && (searching ? !pageablePosts.length : route ? (route.kind === 'message' ? !target : !blocked(route.id) && !authorPosts.length) : !pageablePosts.length) && (
+      {!showingActivity && !missingId && !loading && !showFeedError && !(bootstrapping && bootstrap.more) && (searching ? !pageablePosts.length : route ? (route.kind === 'message' ? !target : !blocked(route.id) && !authorPosts.length) : !pageablePosts.length) && (
         <Empty className="border">
           <EmptyHeader>
             <EmptyMedia variant="icon"><MessagesSquare /></EmptyMedia>

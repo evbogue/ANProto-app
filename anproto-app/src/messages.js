@@ -37,6 +37,7 @@ export function searchQuery(hash) {
 }
 
 export function socialRoute(hash, messages, authors, identity) {
+  if (hash === 'activity') return { kind: 'activity' }
   const query = searchQuery(hash)
   if (query !== null) return { kind: 'search', query }
   const target = socialTarget(hash)
