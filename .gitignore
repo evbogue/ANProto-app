@@ -10,10 +10,3 @@
 /shared/node_modules/
 /shared/test-results/
 /shared/playwright-report/
-
-# State from the retired standalone site may still exist locally.
-/legacy-wiredove/config.json
-/legacy-wiredove/data/
-/legacy-wiredove/node_modules/
-/legacy-wiredove/test-results/
-/legacy-wiredove/playwright-report/
