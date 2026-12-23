@@ -64,7 +64,7 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert(parentHTML.includes('aria-label="Repost or quote in app"'))
   assert(!parentHTML.includes('aria-label="Quote in app"'))
   assert(parentHTML.includes('<strong>Post activity</strong><details><summary>👍 · 1</summary>'))
-  assert(parentHTML.includes('<span class="reaction-chip"><span>👍</span>1</span>'))
+  assert(parentHTML.includes('<details class="reaction-chip-details"><summary class="reaction-chip" title="View who reacted" aria-label="View who reacted with 👍, 1"><span>👍</span>1</summary><div class="reaction-who"><strong>👍 · 1</strong>'))
   assert(parentHTML.includes('<summary aria-label="View post activity"><svg'))
   const home = await createPublicShare({ ...options, siteFeedAuthor: parent.author })
   const homepage = await home(new Request(origin))

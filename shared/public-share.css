@@ -161,4 +161,10 @@ a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visibl
 .card-actions > a:first-child { width: 54px; }
 .card-actions svg { width: 18px; height: 18px; }
 .reactions .card-menu-body { left: -44px; right: auto; width: min(16rem, 65vw); }
+.reaction-chip-details { position: relative; }
+.reaction-chip-details > summary { list-style: none; cursor: pointer; }
+.reaction-chip-details > summary::-webkit-details-marker { display: none; }
+.reaction-chip-details > summary:hover { border-color: var(--muted-foreground); }
+.reaction-who { position: absolute; left: 0; z-index: 30; width: min(16rem, 80vw); max-height: 60vh; overflow: auto; margin-top: .25rem; padding: .5rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--card); box-shadow: 0 12px 32px #0004; }
+.reaction-who strong { display: block; padding: .5rem; }
 .quoted-post { display: block; margin-top: .5rem; border: 1px solid var(--border); border-radius: .5rem; padding: .75rem; }

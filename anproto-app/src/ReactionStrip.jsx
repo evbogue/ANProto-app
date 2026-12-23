@@ -32,6 +32,7 @@ function ReactionChip({ post, emoji, rows, active, identity, disabled, browse, o
     if (start && !start.opened && Math.hypot(start.clientX - event.clientX, start.clientY - event.clientY) > 10) cancelHold()
   }
   return <button ref={button} type="button" className="reaction-chip" aria-pressed={browse ? undefined : active}
+    aria-label={browse ? `View who reacted with ${emoji}, ${rows.length}` : undefined}
     disabled={!browse && disabled} title={browse ? 'View reactions' : (active ? 'Remove reaction' : 'Add reaction') + ' · Hold to see who reacted'}
     onPointerDown={startHold} onPointerMove={move} onPointerCancel={cancelHold}
     onPointerLeave={() => { if (!press.current?.opened) cancelHold() }}

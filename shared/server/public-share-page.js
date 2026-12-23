@@ -155,7 +155,8 @@ function card(post, ctx, depth = null) {
   const replyCount = post.replyCount || 0
   const { reactions = [], reposts = [], quotes = [] } = post.activity || {}
   const chips = reactions.map(([emoji, rows]) =>
-    `<span class="reaction-chip"><span>${escape(emoji)}</span>${rows.length}</span>`).join('')
+    `<details class="reaction-chip-details"><summary class="reaction-chip" title="View who reacted" aria-label="View who reacted with ${escape(emoji)}, ${rows.length}"><span>${escape(emoji)}</span>${rows.length}</summary><div class="reaction-who"><strong>${escape(emoji)} · ${rows.length}</strong>${rows.map(row =>
+      `<a class="card-menu-link" href="/${webID(row.author)}">${escape(nameOf(row, authorProfiles))}</a>`).join('')}</div></details>`).join('')
   const compact = n => n > 99 ? '99+' : n || ''
   const activity = [...reactions, ['Reposts', reposts], ['Quotes', quotes]].filter(([,rows]) => rows.length)
     .map(([label,rows]) => `<details><summary>${escape(label)} · ${rows.length}</summary>${rows.map(row =>
