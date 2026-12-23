@@ -9,13 +9,12 @@ needs a stronger model or a decision from Ev. Do one Part A task per commit.
 
 | Task | Result | Size |
 | --- | --- | --- |
-| A1 | Load the Git viewer only when needed | Small |
 | A2 | Let browsers cache hashed assets and media blocks | Small |
 | A4 | Fix the shadowed `authors` variable | Medium |
 | A5 | Read the bootstrap author in one place | Very small |
 
 A5 must follow A4 because both can touch feed code. The others can be done in
-any order. A1 has the largest effect on loading time.
+any order.
 
 ## Rules for every task
 
@@ -78,52 +77,6 @@ nothing remains.
 ---
 
 ## Part A: tasks for a smaller model
-
-### A1. Load the Git viewer only when needed
-
-**Why:** the main JavaScript file is 795 kB (253 kB gzipped). Much of it is the
-Git viewer, which most visitors never open. A trial of this change reduced the
-main file to about 115 kB gzipped, plus a 39 kB shared file.
-
-**Files:** `anproto-app/src/App.jsx`, `anproto-app/src/PostCard.jsx`
-
-1. In `App.jsx`, delete `import { Repository } from './Workspace'` (line 23).
-2. Beside the existing `const Peers = lazy(...)` (line 28), add:
-
-   ```js
-   const Repository = lazy(() => import('./Workspace').then(module => ({ default: module.Repository })))
-   ```
-
-3. Wrap `<Repository ...>` (line 297) in `Suspense`, following the `Peers`
-   example at line 291. Use
-   `fallback={<p role="status">Loading repository…</p>}`. Keep every prop.
-4. In `PostCard.jsx`, delete the `readBrowserGit` import (line 5).
-5. In the effect in `GitCardBody` (line 175), replace the start of the call:
-
-   ```js
-   import('./local-git')
-     .then(({ readBrowserGit }) => {
-       signal.throwIfAborted()
-       return readBrowserGit({ repo, kind: 'commit', rev: commit }, { signal, localOnly: true })
-     })
-   ```
-
-   Keep the existing `.then`, `.catch`, and cleanup unchanged.
-
-Both files must change. Changing only `App.jsx` leaves about 201 kB gzipped,
-because every feed card still imports the Git reader.
-
-**Check:** run the common checks, then `test-workspace-pending-browser.mjs`,
-`test-record-sync-browser.mjs`, and `test-about-browser.mjs`. In a local preview,
-open a feed containing a Git card, then a repository link, and confirm both show
-their details with no console error.
-
-**Done when:** the build's main `App-*.js` file is below 130 kB gzipped and Git
-cards and repository pages still work. Record before and after sizes in the
-commit message.
-
-**Stop if:** the main file stays above 130 kB. Report which static import still
-reaches `local-git` or `Workspace`; do not restructure other files.
 
 ### A2. Let browsers cache hashed assets and media blocks
 
