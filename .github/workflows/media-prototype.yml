@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: evbogue/apds
-          ref: 47b81f7b80b20d1d3f29972e356ec8a5a6238536
+          ref: d641bdda250c607c30c0119f6bf2a189d0f5628b # canonical record-sync API
           path: .ci-apds
           persist-credentials: false
       - run: npm --prefix "$APDS_TEST_CHECKOUT" ci
@@ -66,7 +66,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: evbogue/apds
-          ref: 47b81f7b80b20d1d3f29972e356ec8a5a6238536
+          ref: d641bdda250c607c30c0119f6bf2a189d0f5628b # canonical record-sync API
           path: .ci-apds
           persist-credentials: false
       - run: npm --prefix "$APDS_TEST_CHECKOUT" ci
@@ -78,10 +78,10 @@ jobs:
           apds_pid=$!
           trap 'kill "$apds_pid" 2>/dev/null || true; rm -rf "$apds_data"' EXIT
           for attempt in $(seq 1 30); do
-            if curl --fail http://127.0.0.1:9000/records >/dev/null; then break; fi
+            if curl --fail "http://127.0.0.1:9000/records/sync?recent=1" >/dev/null; then break; fi
             sleep 1
           done
-          curl --fail http://127.0.0.1:9000/records >/dev/null
+          curl --fail "http://127.0.0.1:9000/records/sync?recent=1" >/dev/null
           docker volume create wiredove-test-data
           docker run -d --name wiredove-test --network host \
             -e HOST=127.0.0.1 -e APDS_ORIGIN=http://127.0.0.1:9000 \
@@ -99,7 +99,8 @@ jobs:
             sleep 1
           done
           cmp /tmp/vapid-before /tmp/vapid-after
-          curl --fail http://127.0.0.1:8000/api/application >/dev/null
+          curl --fail "http://127.0.0.1:8000/records/sync?recent=1" |
+            node -e 'const d=JSON.parse(require("node:fs").readFileSync(0,"utf8")); if(!Array.isArray(d.ids)) process.exit(1)'
           for attempt in $(seq 1 45); do
             test "$(docker inspect --format '{{.State.Health.Status}}' wiredove-test)" = healthy && break
             sleep 1
