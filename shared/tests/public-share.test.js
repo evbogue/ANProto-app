@@ -377,3 +377,35 @@ test('static share reservations are batched, reused, and safely fall back when s
   assert.equal((await restarted(new Request(response.url))).status, 200)
   assert.equal((await restarted(new Request(origin + '/api/share?id=' + webID(records[0].id), { method: 'POST' })).then(response => response.json())).url, response.url)
 })
+
+test('social embeds show author and prose once, keeping image alternatives separate', async t => {
+  const dataDir = await fs.mkdtemp(join(tmpdir(), 'anproto-social-meta-'))
+  t.after(() => fs.rm(dataDir, { recursive: true, force: true }))
+  const key = await an.gen()
+  const image = 'A'.repeat(43)
+  const records = [
+    await protocol.compose(key, 'On Sunday I caught the **opener**.\n\n![Syd and Landon](/#' + image + ')\n\n![Audience](/#' + image + ')', { name: 'Ev', bio: 'Writing about Chicago.' }),
+    await protocol.compose(key, '![People at the event](/#' + image + ')', { name: 'Ev' }),
+    await protocol.compose(key, '![](/#' + image + ')', { name: 'Ev' }),
+  ]
+  const share = await createPublicShare({ origin, dataDir,
+    readRecords: cursor => ({ records: cursor ? [] : records, cursor: records.length }),
+    readMedia: () => new Response(null, { headers: { 'Content-Type': 'image/jpeg' } }),
+  })
+  const embed = async id => (await (await share(new Request(origin + '/' + webID(id)))).text())
+  const meta = (html, field) => html.match(new RegExp('<meta (?:property|name)="' + field + '" content="([^"]*)">'))?.[1]
+  const html = await embed(records[0].id)
+  assert.equal(meta(html, 'og:title'), 'Ev')
+  assert.equal(meta(html, 'twitter:title'), 'Ev')
+  assert.equal(meta(html, 'og:description'), 'On Sunday I caught the opener.')
+  assert.equal(meta(html, 'twitter:description'), 'On Sunday I caught the opener.')
+  assert.equal(meta(html, 'og:image:alt'), 'Syd and Landon')
+  assert.equal(meta(html, 'og:image'), origin + '/media/' + image)
+  assert.equal(meta(html, 'twitter:card'), 'summary_large_image')
+  assert.ok(html.includes('<title>Ev: On Sunday I caught the opener. on share.example</title>'))
+  assert.equal(meta(await embed(records[1].id), 'og:description'), 'People at the event')
+  assert.equal(meta(await embed(records[2].id), 'og:description'), 'Photo post')
+  const profile = await embed(records[0].author)
+  assert.equal(meta(profile, 'og:title'), 'Ev')
+  assert.equal(meta(profile, 'og:description'), 'Writing about Chicago.')
+})

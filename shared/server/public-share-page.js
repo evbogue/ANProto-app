@@ -55,12 +55,12 @@ const headIcons = `<link rel="manifest" href="/manifest.webmanifest?v=2">
 <link rel="apple-touch-icon" sizes="180x180" href="/anproto-apple-touch.png?v=2">
 <meta name="theme-color" content="#111111">`
 
-function textFrom(blocks) {
+function textFrom(blocks, includeImageAlt = false) {
   return blocks.flatMap(block => [
-    ...(block.units || []).map(unit => unit.literal ? unit.text || '' : altText(unit.text)),
-    ...(block.images || []).map(image => altText(image.alt)),
+    (block.units || []).map(unit => unit.br ? ' ' : unit.literal ? unit.text || '' : altText(unit.text)).join(''),
+    ...(includeImageAlt ? (block.images || []).map(image => altText(image.alt)) : []),
     block.code || '',
-    ...(block.children ? [textFrom(block.children)] : []),
+    ...(block.children ? [textFrom(block.children, includeImageAlt)] : []),
   ]).join(' ')
 }
 
@@ -277,7 +277,18 @@ export function renderSharePage({ canonicalOrigin, canonical, shareLinks = new M
   const name = nameOf(post || profile, authorProfiles)
   const parsed = (post || profile).parsed
   const body = !post ? parsed.bio : isAndFSPlayableMedia(parsed) ? attachmentDisplayBody(parsed) : parsed.body
-  const description = clip(textFrom(parseMessageBody(body || '')), 200)
+  const blocks = parseMessageBody(body || '')
+  // Social cards display title, description and domain together. Put the
+  // author in the card title and the post/bio in its description only once.
+  // Photo captions remain accessible in the image alt field, and provide a
+  // useful description for image-only posts rather than repeating prose.
+  const description = clip(textFrom(blocks), 200) ||
+    clip(altText(previewImage?.alt) || textFrom(blocks, true), 200)
+  const socialTitle = clip(name, 100)
+  const socialDescription = description || (post
+    ? previewImage ? 'Photo post' : isAndFSPlayableMedia(parsed)
+      ? (parsed.type === 'video' ? 'Video post' : 'Audio post') : 'ANProto post'
+    : 'ANProto profile')
   const title = homepage ? clip(name, 100)
     : post ? clip(name, 60) + (description ? ': ' + clip(description, 80) : '') + ' on ' + siteName
     : clip(name, 100) + ' on ' + siteName
@@ -302,11 +313,11 @@ export function renderSharePage({ canonicalOrigin, canonical, shareLinks = new M
 ${headIcons}
 <link rel="stylesheet" href="/public-share.css">
 <meta property="og:type" content="website"><meta property="og:site_name" content="${escape(siteName)}">
-<meta name="description" content="${escape(description || title)}">
-<meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description || title)}">
+<meta name="description" content="${escape(socialDescription)}">
+<meta property="og:title" content="${escape(socialTitle)}"><meta property="og:description" content="${escape(socialDescription)}">
 <meta property="og:url" content="${escape(canonical)}"><meta property="og:image" content="${escape(image)}">
 <meta property="og:image:alt" content="${escape(imageAlt)}"><meta name="twitter:card" content="${previewImage ? 'summary_large_image' : 'summary'}">
-<meta name="twitter:title" content="${escape(title)}"><meta name="twitter:description" content="${escape(description || title)}"><meta name="twitter:image" content="${escape(image)}">
+<meta name="twitter:title" content="${escape(socialTitle)}"><meta name="twitter:description" content="${escape(socialDescription)}"><meta name="twitter:image" content="${escape(image)}">
 ${homepage ? `<meta name="apds-browser-database" content="${escape(browserDatabase || 'wiredove-shadcn-preview-archive')}"><script type="module" src="/client/ui/share-home.js"></script>` : ''}
 <link rel="stylesheet" href="/client/ui/image-gallery.css"><script type="module" src="/client/ui/share-gallery.js"></script>
 <script type="module" src="/client/ui/share-actions.js"></script>
