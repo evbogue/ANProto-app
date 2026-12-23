@@ -114,13 +114,30 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
     return refreshing
   }
 
-  function reserve(id) {
+  // Reuse the same persistent prefix registry for both /api/share and static
+  // cards. Reserve a page's visible IDs in one atomic write, not one write per
+  // card; already-reserved links require no disk writes.
+  function reserveMany(ids) {
     const result = aliasQueue.then(async () => {
-      if (reverse.has(id)) return reverse.get(id)
-      for (let length = 8; length < id.length; length += 1) {
-        const alias = id.slice(0, length)
-        if (aliases.has(alias)) continue
-        const next = new Map(aliases).set(alias, id)
+      const links = new Map()
+      let next
+      const added = new Map()
+      for (const id of new Set(ids)) {
+        let alias = reverse.get(id)
+        if (!alias) {
+          for (let length = 8; length < id.length; length += 1) {
+            const candidate = id.slice(0, length)
+            if ((next || aliases).has(candidate)) continue
+            alias = candidate
+            next ||= new Map(aliases)
+            next.set(alias, id)
+            added.set(id, alias)
+            break
+          }
+        }
+        links.set(id, alias || id)
+      }
+      if (next) {
         const temp = aliasFile + '.' + crypto.randomUUID() + '.tmp'
         try {
           await fs.writeFile(temp, JSON.stringify([...next]), { mode: 0o600 })
@@ -129,13 +146,16 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
           await fs.unlink(temp).catch(() => {})
         }
         aliases = next
-        reverse.set(id, alias)
-        return alias
+        for (const [id, alias] of added) reverse.set(id, alias)
       }
-      return id
+      return links
     })
     aliasQueue = result.catch(() => {})
     return result
+  }
+
+  async function reserve(id) {
+    return (await reserveMany([id])).get(id)
   }
 
   function imageReferences(blocks) {
@@ -391,7 +411,21 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
     const authorProfilesPlain = Object.fromEntries([...authorProfiles].map(([author, profile]) => [author, {
       name: profile.name?.value, image: profile.image?.value,
     }]))
-    const html = renderSharePage({ canonicalOrigin, canonical,
+    // Keep canonical/permalink URLs stable for crawlers and thread navigation.
+    // The copied URLs and profile QR use the exact same aliases as the app.
+    const shareIDs = [...cards.map(item => webID(item.id)), ...(profile ? [id] : [])]
+    let shareLinks = new Map()
+    if (request.method === 'GET') {
+      try {
+        const links = await reserveMany(shareIDs)
+        shareLinks = new Map([...links].map(([id, alias]) => [signedID(id), canonicalOrigin + '/' + alias]))
+      } catch {
+        // Never expose an unpersisted prefix or fail to render the public page
+        // if alias storage is temporarily unavailable.
+        shareLinks = new Map(shareIDs.map(id => [signedID(id), canonicalOrigin + '/' + (reverse.get(id) || id)]))
+      }
+    }
+    const html = renderSharePage({ canonicalOrigin, canonical, shareLinks,
       id: signedID(id), post: displayed, profile, ancestors: displayedAncestors, replies: displayedReplies,
       repliesTotal, missingParent, items: displayedItems, nextBefore, authorProfiles: authorProfilesPlain,
       webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar,

@@ -136,7 +136,7 @@ function replyContextCard(context, { webID, avatarPaths }, className = '') {
 }
 
 function card(post, ctx, depth = null) {
-  const { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, avatarPaths, authorProfiles, sitePage } = ctx
+  const { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, avatarPaths, authorProfiles, sitePage, shareLinks } = ctx
   const author = nameOf(post, authorProfiles)
   const initials = Array.from(author).slice(0, 2).join('').toUpperCase()
   const date = new Date(post.timestamp)
@@ -154,7 +154,7 @@ function card(post, ctx, depth = null) {
     ? `<img src="${escape(avatarPath)}" alt="" loading="lazy">`
     : escape(initials)
   const staticHref = '/' + webID(post.id)
-  const shareURL = canonicalOrigin + staticHref
+  const shareURL = shareLinks?.get(post.id) || canonicalOrigin + staticHref
   const interactHref = (action, target = post.id) => sitePage || appRoot === '/app'
     ? '/app?interact=' + action + '#' + target
     : appHref(target).replace('#', (appHref(target).includes('?') ? '&' : '?') + 'interact=' + action + '#')
@@ -270,10 +270,10 @@ ${bar(ctx, '')}
 </body></html>`
 }
 
-export function renderSharePage({ canonicalOrigin, canonical, id, post, profile, ancestors = [], replies = [], repliesTotal = replies.length, missingParent = false, items, nextBefore = null, authorProfiles = {}, webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar, authorAvatar }) {
+export function renderSharePage({ canonicalOrigin, canonical, shareLinks = new Map(), id, post, profile, ancestors = [], replies = [], repliesTotal = replies.length, missingParent = false, items, nextBefore = null, authorProfiles = {}, webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar, authorAvatar }) {
   const siteName = siteNameOf(canonicalOrigin)
   const appRoot = homepage || sitePage ? '/app' : '/'
-  const ctx = { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, avatarPaths, authorProfiles, sitePage }
+  const ctx = { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, avatarPaths, authorProfiles, sitePage, shareLinks }
   const name = nameOf(post || profile, authorProfiles)
   const parsed = (post || profile).parsed
   const body = !post ? parsed.bio : isAndFSPlayableMedia(parsed) ? attachmentDisplayBody(parsed) : parsed.body
@@ -291,6 +291,7 @@ export function renderSharePage({ canonicalOrigin, canonical, id, post, profile,
     : escape(Array.from(name).slice(0, 2).join('').toUpperCase())
   const followHref = homepage || sitePage ? '/app?interact=follow#' + id : appHref(id).replace('#', (appHref(id).includes('?') ? '&' : '?') + 'interact=follow#')
   const shortKey = id.slice(0, 8) + '…' + id.slice(-5)
+  const profileShareURL = shareLinks.get(id) || canonicalOrigin + '/' + webID(id)
   const olderHref = nextBefore
     ? (homepage ? '/?before=' : '/' + webID(id) + '?before=') + encodeURIComponent(nextBefore) : null
   return `<!doctype html>
@@ -314,7 +315,7 @@ ${olderHref ? '<script type="module" src="/client/ui/share-pagination.js"></scri
 ${bar(ctx, id)}
 <main>
 ${post ? `<h1 class="sr-only">Thread</h1><ol aria-label="Thread" class="thread-replies">${missingParent ? '<li class="muted"><a href="/' + webID(post.replyContext.id) + '">Parent message unavailable</a></li>' : ''}${ancestors.map((ancestor, index) => threadItem(ancestor, index, ctx)).join('')}${threadItem(post, ancestors.length, ctx)}${replies.map(reply => threadItem(reply, ancestors.length + (reply.depth || 1), ctx)).join('')}</ol>${repliesTotal > replies.length ? `<p class="muted">Showing the first ${replies.length} of ${repliesTotal} replies. <a href="${escape(appHref(id))}">Open in app</a> for the full thread.</p>` : ''}`
-      : `<section class="card profile"><header class="profile-header profile-layout"><a class="avatar profile-avatar" href="/${webID(profile.author)}" tabindex="-1" aria-hidden="true">${profileAvatarImage}</a><div class="profile-heading profile-identity"><h1>${escape(name)}</h1><div class="profile-key-row"><code class="key" title="${escape(id)}">${escape(shortKey)}</code><button class="profile-copy-key" type="button" data-copy="${escape(id)}" data-copy-label="Copy public key" aria-label="Copy public key" title="Copy public key">${copyIcon}</button></div></div><div class="profile-controls"><a class="profile-follow" href="${escape(followHref)}">Follow</a><div class="profile-share-controls"><button class="card-action" type="button" data-copy="${escape(canonical)}" data-copy-label="Share" aria-label="Share profile" title="Share profile">${shareIcon} Share</button><details class="profile-qr"><summary class="card-action" aria-label="Profile QR code" title="Profile QR code">${qrIcon}</summary><div class="profile-qr-body">${qrSVG(canonical)}</div></details></div></div></header>
+      : `<section class="card profile"><header class="profile-header profile-layout"><a class="avatar profile-avatar" href="/${webID(profile.author)}" tabindex="-1" aria-hidden="true">${profileAvatarImage}</a><div class="profile-heading profile-identity"><h1>${escape(name)}</h1><div class="profile-key-row"><code class="key" title="${escape(id)}">${escape(shortKey)}</code><button class="profile-copy-key" type="button" data-copy="${escape(id)}" data-copy-label="Copy public key" aria-label="Copy public key" title="Copy public key">${copyIcon}</button></div></div><div class="profile-controls"><a class="profile-follow" href="${escape(followHref)}">Follow</a><div class="profile-share-controls"><button class="card-action" type="button" data-copy="${escape(profileShareURL)}" data-copy-label="Share" aria-label="Share profile" title="Share profile">${shareIcon} Share</button><details class="profile-qr"><summary class="card-action" aria-label="Profile QR code" title="Profile QR code">${qrIcon}</summary><div class="profile-qr-body">${qrSVG(profileShareURL)}</div></details></div></div></header>
       ${typeof profile.parsed.bio === 'string' ? '<div class="body profile-bio">' + markdownHTML(parseMessageBody(profile.parsed.bio), ctx) + '</div>' : ''}
       ${(profile.parsed.links || []).length ? `<ul class="profile-links" aria-label="Profile links">${profile.parsed.links.map(({ url, label }) =>
         `<li><a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(label)} ${arrowUpRightIcon}</a></li>`).join('')}</ul>` : ''}

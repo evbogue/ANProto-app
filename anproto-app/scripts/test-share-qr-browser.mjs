@@ -142,6 +142,48 @@ try {
     await staticPage.screenshot({ path: process.env.PROFILE_LAYOUT_SCREENSHOTS + '-static.png' })
     await signedInPage.screenshot({ path: process.env.PROFILE_LAYOUT_SCREENSHOTS + '-app.png' })
   }
+  async function decodeVisibleCode(qr) {
+    const { pixels, size } = await qr.evaluate(async element => {
+      // Theme classes do not apply inside a standalone SVG image.
+      const copy = element.cloneNode(true)
+      const shapes = element.querySelectorAll('rect, path')
+      copy.querySelectorAll('rect, path').forEach((shape, i) => shape.setAttribute('fill', getComputedStyle(shapes[i]).fill))
+      const svg = new XMLSerializer().serializeToString(copy)
+      const size = Number(element.viewBox.baseVal.width) * 8
+      const img = new Image()
+      const source = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+      img.src = source
+      await img.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = size
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(img, 0, 0, size, size)
+      URL.revokeObjectURL(source)
+      return { pixels: Array.from(ctx.getImageData(0, 0, size, size).data), size }
+    })
+    // Dark mode draws a light code on a dark background, which jsQR cannot read.
+    const inverted = pixels.map((value, i) => i % 4 === 3 ? value : 255 - value)
+    return jsQR(Uint8ClampedArray.from(inverted), size, size, { inversionAttempts: 'dontInvert' })?.data
+  }
+  // The signed-out page already contains persisted short links, so copying
+  // and showing a QR code do not require a session or a network round trip.
+  const staticProfileLink = origin + '/' + publicPathID(key).slice(0, 8)
+  const staticPostLink = origin + '/' + publicPathID(post.id).slice(0, 8)
+  await staticPage.getByRole('button', { name: 'Share profile' }).click()
+  await staticPage.getByRole('button', { name: 'Share profile' }).filter({ hasText: 'Copied' }).waitFor()
+  assert.equal(await staticPage.evaluate(() => navigator.clipboard.readText()), staticProfileLink)
+  await staticPage.locator('.profile-qr > summary').click()
+  assert.equal(await decodeVisibleCode(staticPage.getByRole('img', { name: 'QR code for the profile link' })), staticProfileLink)
+  await staticPage.locator('.profile-qr > summary').click()
+  await staticPage.getByRole('button', { name: 'Copy public key' }).click()
+  await staticPage.getByRole('button', { name: 'Copy public key' }).filter({ hasText: 'Copied' }).waitFor()
+  assert.equal(await staticPage.evaluate(() => navigator.clipboard.readText()), key)
+  await staticPage.getByRole('button', { name: 'Copy link' }).click()
+  await staticPage.getByRole('button', { name: 'Copy link' }).filter({ hasText: 'Copied' }).waitFor()
+  assert.equal(await staticPage.evaluate(() => navigator.clipboard.readText()), staticPostLink)
+  assert.ok((await (await fetch(staticProfileLink)).text()).includes('Profile for the QR test.'))
+  assert.ok((await (await fetch(staticPostLink)).text()).includes('Share QR fixture'))
+  console.log('Signed-out profile, QR and post copy links use the same short URLs as the app.')
   await signedInPage.getByRole('button', { name: 'Profile QR code' }).click()
   await signedInPage.getByRole('dialog', { name: 'Profile QR code' }).waitFor()
   await signedInPage.close()
@@ -162,27 +204,7 @@ try {
   const postButton = postCard.getByRole('button', { name: 'Share message' })
   const dialog = page.getByRole('dialog')
   const qr = dialog.getByRole('img', { name: 'QR code for the share link' })
-  async function decodeVisibleCode() {
-    const { pixels, size } = await qr.evaluate(async element => {
-      // Theme classes do not apply inside a standalone SVG image.
-      const copy = element.cloneNode(true)
-      const shapes = element.querySelectorAll('rect, path')
-      copy.querySelectorAll('rect, path').forEach((shape, i) => shape.setAttribute('fill', getComputedStyle(shapes[i]).fill))
-      const svg = new XMLSerializer().serializeToString(copy)
-      const size = Number(element.viewBox.baseVal.width) * 8
-      const img = new Image()
-      img.src = 'data:image/svg+xml,' + encodeURIComponent(svg)
-      await img.decode()
-      const canvas = document.createElement('canvas')
-      canvas.width = canvas.height = size
-      const ctx = canvas.getContext('2d')
-      ctx.drawImage(img, 0, 0, size, size)
-      return { pixels: Array.from(ctx.getImageData(0, 0, size, size).data), size }
-    })
-    // Dark mode draws a light code on a dark background, which jsQR cannot read.
-    const inverted = pixels.map((value, i) => i % 4 === 3 ? value : 255 - value)
-    return jsQR(Uint8ClampedArray.from(inverted), size, size, { inversionAttempts: 'dontInvert' })?.data
-  }
+
   for (const [trigger, qrTrigger, title, qrTitle, id, expectedText] of [
     [profileButton, profileQr, 'Share profile', 'Profile QR code', key, 'Profile for the QR test.'],
     [postButton, null, 'Share message', 'Post QR code', post.id, 'Share QR fixture'],
@@ -219,7 +241,7 @@ try {
     await page.getByRole('dialog', { name: qrTitle }).waitFor()
     assert.ok(await dialog.getByRole('heading', { name: qrTitle }).evaluate(el => el.classList.contains('sr-only')))
     await dialog.getByText('Preparing short link…').waitFor({ state: 'hidden' })
-    assert.equal(await decodeVisibleCode(), link)
+    assert.equal(await decodeVisibleCode(qr), link)
     assert.equal(await qr.evaluate(el => getComputedStyle(el.parentElement).borderTopWidth), '0px')
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
@@ -237,7 +259,7 @@ try {
   await page.keyboard.press('Escape')
   await profileQr.click()
   await dialog.getByText('Not on the public share server.', { exact: false }).waitFor()
-  assert.equal(await decodeVisibleCode(), appLink)
+  assert.equal(await decodeVisibleCode(qr), appLink)
   await page.keyboard.press('Escape')
   await page.unroute('**/api/share?*')
   let releaseRequest
@@ -250,11 +272,11 @@ try {
     await profileQr.click()
     const fullLink = origin + '/' + publicPathID(key)
     await dialog.getByText('Preparing short link…').waitFor()
-    assert.equal(await decodeVisibleCode(), fullLink)
+    assert.equal(await decodeVisibleCode(qr), fullLink)
     const fallbackStatus = dialog.getByText('Using the full public link.')
     await fallbackStatus.waitFor({ timeout: 15000 })
     assert.ok(await fallbackStatus.evaluate(el => el.classList.contains('sr-only')))
-    assert.equal(await decodeVisibleCode(), fullLink)
+    assert.equal(await decodeVisibleCode(qr), fullLink)
   } finally {
     releaseRequest()
   }
