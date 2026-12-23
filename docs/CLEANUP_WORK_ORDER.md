@@ -9,11 +9,7 @@ needs a stronger model or a decision from Ev. Do one Part A task per commit.
 
 | Task | Result | Size |
 | --- | --- | --- |
-| A4 | Fix the shadowed `authors` variable | Medium |
 | A5 | Read the bootstrap author in one place | Very small |
-
-A5 must follow A4 because both can touch feed code. The others can be done in
-any order.
 
 ## Rules for every task
 
@@ -76,38 +72,6 @@ nothing remains.
 ---
 
 ## Part A: tasks for a smaller model
-
-### A4. Fix the shadowed `authors` variable
-
-**Why:** in `createSiteFeedSync` in `anproto-app/src/social.js`, the outer
-`authors` set (line 59) collects every author in the archive. The returned
-function (line 80) has a parameter with the same name, so `new Set(authors)` in
-`publish()` returns the small list passed by the caller. `Feed.jsx` uses the
-result to resolve profile links, show the unknown-profile notice, choose people,
-and show the follow button. This was found by reading the code and has not been
-reproduced in a browser.
-
-**Files:** `anproto-app/src/social.js` and one new test,
-`anproto-app/scripts/test-feed-authors-browser.mjs`
-
-1. Write the test first. Copy the setup from
-   `anproto-app/scripts/test-profile-infinite-scroll-browser.mjs`, using a
-   temporary relay and new test identities. Do not configure a site feed author:
-   this code is skipped when a bootstrap author is set. Store posts from an
-   author the browser does not follow, load the feed, and check that the author's
-   profile is recognised.
-2. Run the test and confirm it **fails**. Keep the output for your report.
-3. In the returned function, rename the parameter `authors` to `tipAuthors`.
-   Use the new name in `if (headsOnly || tipAuthors.length)` and
-   `archive.refreshTips(tipAuthors, ...)`. Leave `new Set(authors)` unchanged; it
-   now refers to the outer set.
-4. Run the test again and confirm it passes.
-
-**Check:** run the common checks, the new test,
-`test-profile-infinite-scroll-browser.mjs`, and `test-record-sync-browser.mjs`.
-
-**Stop if:** you cannot make the test fail before the fix. Do not commit. Report
-what you tried, since the bug may be hidden by another code path.
 
 ### A5. Read the bootstrap author in one place
 
