@@ -9,7 +9,6 @@ needs a stronger model or a decision from Ev. Do one Part A task per commit.
 
 | Task | Result | Size |
 | --- | --- | --- |
-| A2 | Let browsers cache hashed assets and media blocks | Small |
 | A4 | Fix the shadowed `authors` variable | Medium |
 | A5 | Read the bootstrap author in one place | Very small |
 
@@ -77,44 +76,6 @@ nothing remains.
 ---
 
 ## Part A: tasks for a smaller model
-
-### A2. Let browsers cache hashed assets and media blocks
-
-**Why:** neither has useful cache headers, so returning visitors repeat requests
-for files whose names change whenever their contents change.
-
-**Files:** `shared/server/static.js`, `shared/server/apds-record-store.js`,
-`shared/tests/server.test.js`, `shared/tests/apds-record-store.test.js`
-
-**Before starting:** read `shared/server/release-frontend.js`, added in
-`e67251a`. It can serve `/assets/` from a newer release folder and also uses
-`createStaticHandler`, so the change belongs in `static.js`. Do not edit
-`serve-app-node.js` or `release-frontend.js`.
-
-1. In `static.js`, after `headers` is created, add a cache header only when the
-   request path is a hashed build file:
-
-   ```js
-   if (/^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/.test(pathname)) {
-     headers.set('cache-control', 'public, max-age=31536000, immutable')
-   }
-   ```
-
-2. The 416 response reuses those headers. Delete `cache-control` there, before
-   returning it. Missing files return earlier and need no change.
-3. In `apds-record-store.js`, the `/andfs/blocks/<hash>` response always sends
-   `no-store`. Send the same immutable value when `response.status === 200` and
-   keep `no-store` otherwise. Do not change `/records/sync`,
-   `/gossip/heads/v2`, or `/api/application`.
-4. Add tests:
-   - a hashed asset has the header for GET, HEAD, 304, and 206;
-   - a missing hashed asset, a 416, an unhashed file, and `/` do not;
-   - a found block has the header, and a missing block has `no-store`.
-
-**Check:** run the common checks. Start the built app locally and use `curl -I`
-to confirm that `/` still sends `private, no-store`.
-
-**Stop if:** a file in `anproto-app/dist/assets` has no hash in its name.
 
 ### A4. Fix the shadowed `authors` variable
 
