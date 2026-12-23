@@ -49,3 +49,22 @@ test('direct replies use verified parents, retain distinct links and respect mod
   assert.deepEqual(items.map(item => item.kind), ['reply', 'reactions', 'reply'])
   assert.deepEqual(postActivity(messages, 'me', {...policy, hidden:[id]}).map(item => item.id), ['b'])
 })
+
+test('group by original, ignore repost removals and recognize unread late arrivals', async () => {
+  const {groupActivity} = await import('../src/post-activity.js')
+  const repost = (timestamp,active) => ({...reaction(timestamp,'Pat',''),parsed:{type:'repost',target:id,active,body:''}})
+  const records = [post, repost(1,true), reaction(4,'Jo','❤️'), reaction(3,'Pat','👍'),
+    {id:'quote', timestamp:5, author:'Sam', parsed:{type:'quote', target:id, body:'My thoughts'}}]
+  const items = postActivity(indexMessages(records),'me')
+  const read = new Set(['4','quote','1'])
+  const all = groupActivity(items,'All',read)
+  assert.equal(all.length,1)
+  assert.equal(all[0].unread,true)
+  assert.equal(all[0].rows.length,3)
+  assert.equal(groupActivity(items,'Quotes',read)[0].unread,false)
+  assert.equal(groupActivity(items,'Reactions',read)[0].unread,true)
+  records.unshift(repost(6,false),reaction(7,'Pat','👍',false))
+  const remaining = postActivity(indexMessages(records),'me')
+  assert.equal(groupActivity(remaining,'All',read)[0].unread,false)
+  assert.equal(groupActivity(remaining,'Reposts',read).length,0)
+})

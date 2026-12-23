@@ -1,3 +1,5 @@
+import { useActivity } from './hooks/use-activity'
+import { recordEmoji } from './emoji-history'
 import { PostActivity } from './PostActivity'
 import { isOperation } from '../../shared/client/interactions.js'
 import { offerFirstPostNotifications } from './PostNotifications'
@@ -272,6 +274,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
 
   const latestReply = sentReplies.at(-1)
   const showingActivity = route?.kind === 'activity'
+  const inbox = useActivity(messages, identity, moderation, showingActivity)
   const searching = route?.kind === 'search'
   const needle = searching ? route.query.toUpperCase() : ''
   const pagedView = searching ? hash : !route ? (bootstrapping ? 'bootstrap' : following ? 'following:' + identity : 'feed') : route.kind === 'author' ? 'author:' + route.id : null
@@ -599,6 +602,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
       const result = await publishPost(hosted, identity, '', { ...operation, target: post.id }, {
         fallbackProfile: { name: ownName || name.trim(), image: ownPhoto },
         async onStaged(record) {
+          if (operation.type === 'reaction' && operation.active) recordEmoji(identity, operation.emoji)
           rememberPublication(await readLocalPost(record))
           setPending({ postId: post.id, sending: true })
         },
@@ -836,7 +840,11 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
                   setView(label)
                   if (showingActivity) location.hash = ''
                 }
-              }}>{label}</Button>
+              }}>{label}
+                {label === 'Activity' && inbox.unread > 0 && <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">
+                  {inbox.unread > 99 ? '99+' : inbox.unread}<span className="sr-only"> unread posts</span>
+                </span>}
+              </Button>
           })}
         </div>
         {!showingActivity && <ChoosePeople {...{ authors, profiles, messages, identity, moderation, follows, choose }}
@@ -889,7 +897,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
             )}
             messageDisabled={Boolean(busy) || pending !== false}
             onUnblock={() => toggleModeration('blocked', route.id)} />
-        : <h2 className={route && route.kind !== 'message' ? 'font-semibold' : 'sr-only'}>{showingActivity ? 'Replies and reactions' : searching ? 'Search results' : route?.kind === 'message' ? 'Thread' : route ? 'Lookup' : 'Feed'}</h2>}
+        : !showingActivity && <h2 className={route && route.kind !== 'message' ? 'font-semibold' : 'sr-only'}>{searching ? 'Search results' : route?.kind === 'message' ? 'Thread' : route ? 'Lookup' : 'Feed'}</h2>}
       {!readOnly && profileMessage && renderInlineComposer(composition)}
       {loading && <p role="status" className="text-muted-foreground">Loading feed…</p>}
       {showFeedError && (
@@ -901,7 +909,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
         </Alert>
       )}
       {showingActivity && <PostActivity key={identity} messages={messages} profiles={profiles}
-        identity={identity} moderation={moderation} loading={loading || showFeedError} />}
+        identity={identity} activity={inbox} filter={route.filter} loading={loading || showFeedError} />}
       {!route && moderation.blocked?.length > 0 && (
         <details className="text-sm">
           <summary>Blocked authors</summary>

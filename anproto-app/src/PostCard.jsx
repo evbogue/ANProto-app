@@ -23,6 +23,14 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', tim
 export function PostCard({ activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, collapseBody = false }) {
   const [dialog, setDialog] = useState(null)
   const historyTrigger = useRef(null)
+  const [selectedEmoji, setSelectedEmoji] = useState(null)
+  const { reactions = [], reposts = [], quotes = [] } = activity || {}
+  const details = [...reactions, ['Reposts', reposts], ['Quotes', quotes]].filter(([, rows]) => rows.length)
+  function showActivity(trigger, emoji = null) {
+    historyTrigger.current = trigger
+    setSelectedEmoji(emoji)
+    setDialog('activity')
+  }
   const author = profile?.name?.value || authorName(post)
   const latest = versions[0] || post
   const originalDate = new Date(post.timestamp)
@@ -78,13 +86,14 @@ export function PostCard({ activity, identity, quoted, onInteract, post, repoNam
         {!concealed && post.parsed.type === 'quote' && <a className="mt-2 block rounded-lg border p-3 text-sm hover:bg-muted" href={permalinkHref(post.parsed.target)}>
           {quoted ? <><strong>{authorName(quoted)}</strong><span className="line-clamp-3 whitespace-pre-wrap break-words">{quoted.parsed.body}</span></> : 'View original post'}
         </a>}
-        {!concealed && <ReactionStrip {...{ post, activity, identity, readOnly, composeDisabled, onInteract }} />}
+        {!concealed && <ReactionStrip onDetails={showActivity} {...{ post, activity, identity, readOnly, composeDisabled, onInteract }} />}
       </CardContent>
       <CardFooter className="social-actions flex justify-between bg-transparent px-2 py-0">
-        {!concealed && <SocialActions {...{ post, selected, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, branchExpanded, onToggleBranch }} />}
+        {!concealed && <SocialActions onDetails={event => showActivity(event.currentTarget)} {...{ post, selected, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, branchExpanded, onToggleBranch }} />}
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className={concealed ? actionClass + ' ml-auto' : actionClass} aria-label="More message actions"><Ellipsis /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            {!concealed && details.length > 0 && <DropdownMenuItem onSelect={() => showActivity(null)}>Post activity</DropdownMenuItem>}
             {own && !git && !concealed && !readOnly && <DropdownMenuItem disabled={composeDisabled} onSelect={() => onCompose('edit', post, latest.parsed.body)}>Edit</DropdownMenuItem>}
             {!concealed && (
               <DropdownMenuItem onSelect={() => setDialog('raw')}>
@@ -109,7 +118,7 @@ export function PostCard({ activity, identity, quoted, onInteract, post, repoNam
           }
         }} {...(dialog === 'raw' && { 'aria-describedby': undefined })}>
           <DialogHeader>
-            <DialogTitle>{dialog === 'raw' ? 'Raw' : 'Edit history'}</DialogTitle>
+            <DialogTitle>{dialog === 'activity' ? 'Post activity' : dialog === 'raw' ? 'Raw' : 'Edit history'}</DialogTitle>
             {dialog === 'history' && <DialogDescription>Signed versions from the original author.</DialogDescription>}
           </DialogHeader>
           {dialog === 'history' && (
@@ -122,6 +131,16 @@ export function PostCard({ activity, identity, quoted, onInteract, post, repoNam
               ))}
             </ol>
           )}
+          {dialog === 'activity' && !concealed && <div className="max-h-[60dvh] space-y-3 overflow-auto">
+            {!details.length && <p>No activity yet.</p>}
+            {details.map(([key, rows]) => <details key={key} open={key === selectedEmoji || (!selectedEmoji && details.length === 1)}>
+              <summary className="cursor-pointer font-semibold">{key} · {rows.length}</summary>
+              {rows.map(row => <a key={row.id} className="block truncate py-2 hover:underline" onClick={() => setDialog(null)}
+                href={key === 'Quotes' ? permalinkHref(row.id) : authorHref(row.author)}>
+                {authorName(row)}{key === 'Quotes' && ' · ' + row.parsed.body}
+              </a>)}
+            </details>)}
+          </div>}
           {dialog === 'raw' && (
             <pre className="max-h-[60vh] overflow-auto rounded-md bg-muted p-3 text-xs">{latest.signature}{'\n\n'}{latest.content}</pre>
           )}

@@ -12,3 +12,4 @@
 @container (width < 244px) {
   .social-actions .compact-share { display: none; }
 }
+button.reaction-chip { touch-action: manipulation; user-select: none; -webkit-touch-callout: none; }

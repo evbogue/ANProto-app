@@ -183,7 +183,7 @@ export default function App() {
             <Button asChild variant="ghost" size="icon" className="size-8 sm:size-10">
               <a href={siteApp ? "/" : "#"} aria-label="Home" title="Home"><AnprotoMark /></a>
             </Button>
-            {(socialTarget(hash) || peers || about || hash === 'activity') && (
+            {(socialTarget(hash) || peers || about || hash === 'activity' || hash.startsWith('activity/')) && (
               <Button variant="ghost" size="icon" className="size-8 sm:size-10" onClick={goBack} aria-label="Back" title="Back">
                 <ArrowLeft aria-hidden="true" />
               </Button>

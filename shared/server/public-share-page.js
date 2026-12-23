@@ -172,8 +172,8 @@ function card(post, ctx, depth = null) {
   </header>${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-below') : ''}<div class="body">${markdownHTML(parseMessageBody(body), ctx)}${player}${quote}</div>
   ${chips ? `<div class="reaction-strip" role="group" aria-label="Post reactions">${chips}</div>` : ''}<footer class="card-actions">
     <a class="card-action" aria-label="Reply" href="${escape(replyHref)}">${replyIcon}${compact(replyCount)}</a>
-    <details class="card-menu reactions"><summary aria-label="View reactions">${reactIcon}</summary>
-      <div class="card-menu-body">${activity}<a class="card-menu-link" href="${escape(appHref(post.id))}">React in app</a></div></details>
+    <details class="card-menu reactions"><summary aria-label="View post activity">${reactIcon}</summary>
+      <div class="card-menu-body"><strong>Post activity</strong>${activity || '<p>No activity yet.</p>'}<a class="card-menu-link" href="${escape(appHref(post.id))}">React in app</a></div></details>
     <a class="card-action" aria-label="Repost or quote in app" href="${escape(appHref(post.id))}">${repeatIcon}</a>
     <button class="card-action" type="button" data-copy="${escape(shareURL)}" aria-label="Copy link">${shareIcon}</button>
     <details class="card-menu"><summary aria-label="More message actions">…</summary><div class="card-menu-body"><a class="card-menu-link" href="${escape(staticHref)}">${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}</a>${history}<details class="card-menu-item"><summary>Raw</summary><pre class="raw">${escape(post.rawSignature || post.signature)}\n\n${escape(post.rawContent || post.content)}</pre></details><a class="card-menu-link" href="${escape(appHref(post.id))}">Open in app</a></div></details>

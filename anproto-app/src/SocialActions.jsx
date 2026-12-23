@@ -3,7 +3,7 @@ import { Popover } from 'radix-ui'
 import { MessageSquare, Repeat2, Quote, SmilePlus, ChevronRight, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { authorHref, authorName, permalinkHref, socialHref } from './messages'
+import { socialHref } from './messages'
 import { ShareLink } from './ShareLink'
 import './social-actions.css'
 
@@ -22,8 +22,8 @@ function Panel({ label, trigger, children }) {
   </Popover.Root>
 }
 
-export function SocialActions({ post, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, selected, branchExpanded, onToggleBranch }) {
-  const { reactions = [], reposts = [], quotes = [] } = activity || {}
+export function SocialActions({ onDetails, post, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, selected, branchExpanded, onToggleBranch }) {
+  const { reactions = [], reposts = [] } = activity || {}
   const reposted = reposts.some(row => row.author === identity)
   const disabled = composeDisabled || !identity
   const menuTrigger = useRef(null)
@@ -32,13 +32,6 @@ export function SocialActions({ post, identity, activity, onInteract, onCompose,
     openingQuote.current = true
     onCompose('quote', post, '', { currentTarget: menuTrigger.current })
   }
-  const activityList = <>
-    {readOnly && !reactions.length && !reposts.length && !quotes.length && <p>No reactions yet</p>}
-      {[...reactions,['Reposts',reposts],['Quotes',quotes]].map(([key,rows]) => rows.length > 0 && <details key={key} className="mt-2 border-t pt-2">
-        <summary className="cursor-pointer font-semibold">{key} · {rows.length}</summary>
-        {rows.map(row => <a key={row.id} className="block truncate py-1 hover:underline" href={key === 'Quotes' ? permalinkHref(row.id) : authorHref(row.author)}>{authorName(row)}{key === 'Quotes' && ' · ' + row.parsed.body}</a>)}
-      </details>)}
-  </>
   const replyLabel = replyCount && !selected ? 'Open thread, ' + replyCount + (replyCount === 1 ? ' reply' : ' replies') : 'Reply'
   return <>
     <Button variant="ghost" size="sm" className="reply-slot" aria-label={replyLabel} title={replyLabel}
@@ -48,14 +41,15 @@ export function SocialActions({ post, identity, activity, onInteract, onCompose,
     </Button>
     {onToggleBranch && replyCount > 0 && <Button size="icon" variant="ghost" aria-label="Toggle replies"
       aria-expanded={branchExpanded} onClick={onToggleBranch}>{branchExpanded ? <ChevronDown/> : <ChevronRight/>}</Button>}
+    {readOnly ? <Button size="icon" variant="ghost" aria-label="View post activity" title="View post activity" onClick={onDetails}><SmilePlus/></Button> :
     <Panel label="Reactions" trigger={
-      <Button size="icon" variant="ghost" aria-label={readOnly ? 'View reactions' : 'React'} title={readOnly ? 'View reactions' : 'React'}>
+      <Button size="icon" variant="ghost" aria-label="React" title="React">
         <SmilePlus/>
       </Button>}>
-      {readOnly ? activityList : <Suspense fallback={<p>Loading emoji…</p>}>
-        <EmojiPicker {...{ post, reactions, identity, disabled, onInteract }}>{activityList}</EmojiPicker>
-      </Suspense>}
-    </Panel>
+      <Suspense fallback={<p>Loading emoji…</p>}>
+        <EmojiPicker key={identity} {...{ post, reactions, identity, disabled, onInteract }}/>
+      </Suspense>
+    </Panel>}
     {!readOnly && <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild ref={menuTrigger}><Button size="icon" variant="ghost" title="Repost or quote" aria-label="Repost or quote" aria-pressed={reposted}><Repeat2/></Button></DropdownMenuTrigger>
       <DropdownMenuContent align="center" side="top" className="min-w-44 data-closed:animate-none" onCloseAutoFocus={event => {

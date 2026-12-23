@@ -1,3 +1,5 @@
+import { Popover } from 'radix-ui'
+import { frequentEmoji } from './emoji-history'
 import { useState } from 'react'
 import { Search } from 'lucide-react'
 import data from 'emojibase-data/en/compact.json'
@@ -17,9 +19,9 @@ const catalog = data.flatMap(item => [item, ...item.skins || []]).map(item => ({
 }))
 const names = new Map(catalog.map(item => [item.emoji, item.name]))
 
-function results(input, reactions, target) {
+function results(input, reactions, target, favorites) {
   const query = input.trim().toLowerCase()
-  if (!query) return [...new Set([...common, ...reactions.map(([key]) => key)])]
+  if (!query) return [...new Set([...favorites, ...common, ...reactions.map(([key]) => key)])]
   const supported = emoji => validInteraction({ type: 'reaction', target, emoji, active: true, body: '' })
   if (supported(query)) return [query]
   const words = query.split(/[\s_:-]+/).filter(Boolean)
@@ -40,9 +42,10 @@ function results(input, reactions, target) {
     .map(item => item.emoji).filter(supported)
 }
 
-export default function EmojiPicker({ post, reactions, identity, disabled, onInteract, children }) {
+export default function EmojiPicker({ post, reactions, identity, disabled, onInteract }) {
   const [input, setInput] = useState('')
-  const matches = results(input, reactions, post.id)
+  const [favorites] = useState(() => frequentEmoji(identity))
+  const matches = results(input, reactions, post.id, favorites)
   const mine = new Set(reactions.filter(([,rows]) => rows.some(row => row.author === identity)).map(([key]) => key))
   return <>
     <label className="flex items-center gap-2 rounded-lg border px-2 focus-within:ring-1">
@@ -51,13 +54,12 @@ export default function EmojiPicker({ post, reactions, identity, disabled, onInt
         placeholder="Search emoji" value={input} maxLength={80} onChange={event => setInput(event.target.value)}/>
     </label>
     <div key={input} role="group" aria-label="Emoji results" className="mt-2 grid max-h-44 grid-cols-6 overflow-auto">
-      {matches.map(emoji => <Button key={emoji} title={names.get(emoji) || emoji}
+      {matches.map(emoji => <Popover.Close key={emoji} asChild><Button title={names.get(emoji) || emoji}
         variant={mine.has(emoji) ? 'secondary' : 'ghost'} aria-pressed={mine.has(emoji)}
         disabled={disabled} className="h-10 px-0 text-lg"
-        onClick={() => onInteract(post, { type: 'reaction', emoji, active: !mine.has(emoji) })}>{emoji}</Button>)}
+        onClick={() => onInteract(post, { type: 'reaction', emoji, active: !mine.has(emoji) })}>{emoji}</Button></Popover.Close>)}
     </div>
     {!matches.length && <p role="status" className="py-2">No emoji found. Try another name.</p>}
     <p className="mt-2 text-xs text-muted-foreground">{identity ? 'Reactions are public. Tap again to remove.' : 'Sign in to react.'}</p>
-    {!input.trim() && children}
   </>
 }
