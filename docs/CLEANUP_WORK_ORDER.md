@@ -4,13 +4,6 @@ Written 23 December 2026 against `863e552`, which removed the unused code left
 over from the Wiredove embed. Line numbers refer to that commit. Search for the
 quoted code if they have moved.
 
-Part A contains small, independent tasks suitable for a smaller model. Part B
-needs a stronger model or a decision from Ev. Do one Part A task per commit.
-
-| Task | Result | Size |
-| --- | --- | --- |
-| A5 | Read the bootstrap author in one place | Very small |
-
 ## Rules for every task
 
 1. Read the root `AGENTS.md` first. Run `git status` and
@@ -70,31 +63,6 @@ row from this file in the same or a following commit. Delete this file when
 nothing remains.
 
 ---
-
-## Part A: tasks for a smaller model
-
-### A5. Read the bootstrap author in one place
-
-**Why:** the same `document.querySelector` expression appears twice.
-
-**Files:** `anproto-app/src/bootstrap-author.js` (new),
-`anproto-app/src/peer-sync.js`, `anproto-app/src/sync/use-bootstrap-timeline.js`,
-`anproto-app/src/Feed.jsx`
-
-1. Create `bootstrap-author.js` containing:
-
-   ```js
-   export const bootstrapAuthor = document.querySelector('meta[name="anproto-bootstrap-author"]')?.content
-   ```
-
-2. Delete the constants in `peer-sync.js` (line 12) and
-   `sync/use-bootstrap-timeline.js` (line 8), and import this one.
-3. In `Feed.jsx` (line 36), import `bootstrapAuthor` from the new file and keep
-   its other imports.
-
-**Check:** run the common checks, `test-record-sync-browser.mjs`, and
-`test-profile-infinite-scroll-browser.mjs`. A search for
-`anproto-bootstrap-author` in `anproto-app/src` must find one file.
 
 ## Part B: stronger model or Ev
 
