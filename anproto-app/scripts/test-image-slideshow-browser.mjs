@@ -100,7 +100,7 @@ try {
       viewport: mobile ? { width: 390, height: 360 } : { width: 1200, height: 800 },
     })
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
-    await context.route('https://esm.sh/gh/evbogue/apds@4934fac/apds.js', route => route.fulfill({
+    await context.route(/^https:\/\/esm\.sh\/gh\/evbogue\/apds@[0-9a-f]+\/apds\.js$/, route => route.fulfill({
       contentType: 'application/javascript',
       headers: { 'access-control-allow-origin': '*' },
       body: `

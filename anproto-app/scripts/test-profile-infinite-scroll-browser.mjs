@@ -61,7 +61,7 @@ try {
   const requested = []
   let bulkRequests = 0
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
-  await context.route('https://esm.sh/gh/evbogue/apds@4934fac/apds.js', route => route.fulfill({
+  await context.route(/^https:\/\/esm\.sh\/gh\/evbogue\/apds@[0-9a-f]+\/apds\.js$/, route => route.fulfill({
     contentType: 'application/javascript',
     body: `const rows = ${JSON.stringify(opened)};
       export const apds = { start: async () => {}, pubkey: async () => null,

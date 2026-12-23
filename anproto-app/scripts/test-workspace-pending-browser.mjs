@@ -8,6 +8,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { chromium } from '../../shared/node_modules/playwright/index.mjs'
+import { waitForOfflineShell } from './wait-in-page.mjs'
 import { an } from '../../shared/vendor/anproto/an.js'
 import { yaml } from '../../shared/vendor/apds/yaml.js'
 import { createProtocol } from '../../shared/client/protocol.js'
@@ -112,7 +113,7 @@ try {
   await page.goto(url + '/tree/docs?rev=' + pinned)
   await page.getByRole('link', { name: 'example.txt' }).click()
   await page.getByText('Second version', { exact: true }).waitFor()
-  await page.waitForFunction(async () => Boolean(await (await caches.open('wiredove-shadcn-offline-shell-v1')).match('/')))
+  await waitForOfflineShell(page)
   await context.setOffline(true)
   await page.reload()
   await page.getByText('Second version', { exact: true }).waitFor()

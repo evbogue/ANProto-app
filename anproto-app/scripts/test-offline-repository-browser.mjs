@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { extname } from 'node:path'
 import { chromium } from '../../shared/node_modules/playwright/index.mjs'
+import { waitForOfflineShell } from './wait-in-page.mjs'
 
 const server = createServer(async (request, response) => {
   const { pathname } = new URL(request.url, 'http://localhost')
@@ -31,7 +32,7 @@ try {
   const context = await browser.newContext()
   const page = await context.newPage()
   await page.goto('http://127.0.0.1:' + server.address().port + '/')
-  await page.waitForFunction(async () => Boolean(await (await caches.open('wiredove-shadcn-offline-shell-v1')).match('/')))
+  await waitForOfflineShell(page)
   await page.reload()
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
   await context.setOffline(true)

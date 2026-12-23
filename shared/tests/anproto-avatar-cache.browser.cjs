@@ -3,11 +3,14 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { execFileSync } = require('node:child_process')
+const { readFileSync } = require('node:fs')
 const { readFile } = require('node:fs/promises')
 const { chromium } = require('playwright')
 const root = path.resolve(__dirname, '../..')
+// Seed with the same APDS version the app loads.
+const [apds, apdsRevision] = readFileSync(path.join(root, 'anproto-app/src/social.js'), 'utf8')
+  .match(/https:\/\/esm\.sh\/gh\/evbogue\/apds@([0-9a-f]+)\//)
 const url = 'http://127.0.0.1:8796'
-const apds = 'https://esm.sh/gh/evbogue/apds@4934fac/'
 const anproto = 'https://esm.sh/gh/evbogue/anproto@ddc040c/'
 const idb = 'https://cdn.jsdelivr.net/npm/idb@8.0.3/+esm'
 const dir = path.join(root, 'anproto-app/dist')
@@ -16,10 +19,10 @@ const fallback = '[data-slot="avatar-fallback"]'
 
 async function fixtureDependency(address) {
   if (process.env.WIREDOVE_TEST_APDS_CHECKOUT && address.startsWith(apds)) {
-    return execFileSync('git', ['-C', process.env.WIREDOVE_TEST_APDS_CHECKOUT, 'show', '4934fac:' + address.slice(apds.length)])
+    return execFileSync('git', ['-C', process.env.WIREDOVE_TEST_APDS_CHECKOUT, 'show', apdsRevision + ':' + address.slice(apds.length)])
   }
   if (process.env.WIREDOVE_TEST_IDB_PATH && address === idb) return readFile(process.env.WIREDOVE_TEST_IDB_PATH)
-  const response = await fetch(address.replace(apds, 'https://raw.githubusercontent.com/evbogue/apds/4934fac/'), {
+  const response = await fetch(address.replace(apds, 'https://raw.githubusercontent.com/evbogue/apds/' + apdsRevision + '/'), {
     signal: AbortSignal.timeout(12000),
   })
   if (!response.ok) throw Error('Fixture dependency unavailable: ' + response.status)

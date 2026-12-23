@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createProtocol } from '../../shared/client/protocol.js'
 import { createArchiveSync } from '../src/sync/archive-sync.js'
 import { chromium } from '../../shared/node_modules/playwright/index.mjs'
+import { waitInPage } from './wait-in-page.mjs'
 
 const apds = resolve(process.argv[2] ?? '../apds')
 const app = fileURLToPath(new URL('../../', import.meta.url))
@@ -334,7 +335,7 @@ try {
   assert.deepEqual((await (await headReply).json()).records, [reply])
   await page.getByText('Reply from followed chain head', { exact: true }).waitFor()
   assert.equal(await page.locator('meta[name="anproto-record-sync"]').getAttribute('content'), 'heads')
-  await page.waitForFunction(async id => {
+  await waitInPage(page, async id => {
     const database = 'wiredove-shadcn-preview-archive:verified-head-records-v1'
     if (!(await indexedDB.databases()).some(entry => entry.name === database)) return false
     return new Promise(resolve => {

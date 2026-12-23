@@ -58,7 +58,7 @@ try {
     colorScheme: 'dark', serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'],
   })
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
-  await context.route('https://esm.sh/gh/evbogue/apds@4934fac/apds.js', route => route.fulfill({
+  await context.route(/^https:\/\/esm\.sh\/gh\/evbogue\/apds@[0-9a-f]+\/apds\.js$/, route => route.fulfill({
     contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' },
     body: 'export const apds = { start: async () => {}, pubkey: async () => null, getOpenedLog: async () => [], getHashLog: async () => [], get: async () => null, getLatest: async () => null }',
   }))
@@ -71,13 +71,16 @@ try {
   assert.match(await profileButton.innerText(), /Share/)
   const profileQr = page.getByRole('button', { name: 'Profile QR code' })
   const postCard = page.locator('[data-post-id]').filter({ hasText: 'Share QR fixture' })
-  const postButton = postCard.getByRole('button', { name: 'Share', exact: true })
-  const postQr = postCard.getByRole('button', { name: 'Post QR code' })
+  const postButton = postCard.getByRole('button', { name: 'Share message' })
   const dialog = page.getByRole('dialog')
   const qr = dialog.getByRole('img', { name: 'QR code for the share link' })
   async function decodeVisibleCode() {
     const { pixels, size } = await qr.evaluate(async element => {
-      const svg = new XMLSerializer().serializeToString(element)
+      // Theme classes do not apply inside a standalone SVG image.
+      const copy = element.cloneNode(true)
+      const shapes = element.querySelectorAll('rect, path')
+      copy.querySelectorAll('rect, path').forEach((shape, i) => shape.setAttribute('fill', getComputedStyle(shapes[i]).fill))
+      const svg = new XMLSerializer().serializeToString(copy)
       const size = Number(element.viewBox.baseVal.width) * 8
       const img = new Image()
       img.src = 'data:image/svg+xml,' + encodeURIComponent(svg)
@@ -88,17 +91,20 @@ try {
       ctx.drawImage(img, 0, 0, size, size)
       return { pixels: Array.from(ctx.getImageData(0, 0, size, size).data), size }
     })
-    return jsQR(Uint8ClampedArray.from(pixels), size, size, { inversionAttempts: 'dontInvert' })?.data
+    // Dark mode draws a light code on a dark background, which jsQR cannot read.
+    const inverted = pixels.map((value, i) => i % 4 === 3 ? value : 255 - value)
+    return jsQR(Uint8ClampedArray.from(inverted), size, size, { inversionAttempts: 'dontInvert' })?.data
   }
   for (const [trigger, qrTrigger, title, qrTitle, id, expectedText] of [
     [profileButton, profileQr, 'Share profile', 'Profile QR code', key, 'Profile for the QR test.'],
-    [postButton, postQr, 'Share message', 'Post QR code', post.id, 'Share QR fixture'],
+    [postButton, null, 'Share message', 'Post QR code', post.id, 'Share QR fixture'],
   ]) {
     await trigger.click()
     await dialog.getByRole('heading', { name: title }).waitFor()
     await dialog.getByText('Preparing short link…').waitFor({ state: 'hidden' })
     assert.equal(await qr.count(), 0)
-    assert.equal(await dialog.getByRole('button', { name: /QR code/ }).count(), 0)
+    // Posts have one compact button, with the QR code inside the share dialog.
+    assert.equal(await dialog.getByRole('button', { name: 'QR code' }).count(), qrTrigger ? 0 : 1)
     const link = await dialog.getByRole('textbox', { name: 'Share link' }).inputValue()
     assert.equal(new URL(link).origin, origin)
     assert.equal(new URL(link).pathname, '/' + publicPathID(id).slice(0, 8))
@@ -113,9 +119,15 @@ try {
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
     assert.equal(await trigger.evaluate(el => el === document.activeElement), true)
-    assert.equal(await trigger.evaluate((el, sibling) => el.nextElementSibling === sibling,
-      await qrTrigger.elementHandle()), true)
-    await qrTrigger.click()
+    if (qrTrigger) {
+      assert.equal(await trigger.evaluate((el, sibling) => el.nextElementSibling === sibling,
+        await qrTrigger.elementHandle()), true)
+      await qrTrigger.click()
+    } else {
+      await trigger.click()
+      await dialog.getByText('Preparing short link…').waitFor({ state: 'hidden' })
+      await dialog.getByRole('button', { name: 'QR code' }).click()
+    }
     await page.getByRole('dialog', { name: qrTitle }).waitFor()
     assert.ok(await dialog.getByRole('heading', { name: qrTitle }).evaluate(el => el.classList.contains('sr-only')))
     await dialog.getByText('Preparing short link…').waitFor({ state: 'hidden' })
@@ -123,7 +135,7 @@ try {
     assert.equal(await qr.evaluate(el => getComputedStyle(el.parentElement).borderTopWidth), '0px')
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
-    assert.equal(await qrTrigger.evaluate(el => el === document.activeElement), true)
+    if (qrTrigger) assert.equal(await qrTrigger.evaluate(el => el === document.activeElement), true)
   }
 
   // An item absent on the public server can still be shared as a clean,
