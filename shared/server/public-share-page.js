@@ -25,6 +25,9 @@ const signInIcon = icon(['m10 17 5-5-5-5', 'M15 12H3', 'M15 3h4a2 2 0 0 1 2 2v14
 // Lucide CircleHelp, matching the in-app HelpPopover.
 // Lucide QrCode, matching the in-app profile Share QR button.
 const qrIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>`
+const ellipsisIcon = icon(['M5 12h.01','M12 12h.01','M19 12h.01'])
+const arrowUpRightIcon = icon(['M7 7h10v10','M7 17 17 7'])
+const copyIcon = icon(['M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z','M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'])
 const helpIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>`
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -152,10 +155,13 @@ function card(post, ctx, depth = null) {
     : escape(initials)
   const staticHref = '/' + webID(post.id)
   const shareURL = canonicalOrigin + staticHref
-  const replyHref = sitePage ? '/app?interact=reply#' + post.id : appHref(post.id)
+  const interactHref = (action, target = post.id) => sitePage || appRoot === '/app'
+    ? '/app?interact=' + action + '#' + target
+    : appHref(target).replace('#', (appHref(target).includes('?') ? '&' : '?') + 'interact=' + action + '#')
+  const replyHref = interactHref('reply')
   const replyCount = post.replyCount || 0
   const { reactions = [] } = post.activity || {}
-  const chips = reactions.map(([emoji, rows]) => {
+  const chips = reactions.slice(0, 3).map(([emoji, rows]) => {
     const people = rows.slice(0, 3)
     const preview = escape(reactionPreview(people.map(row => nameOf(row, authorProfiles)), rows.length))
     const faces = people.map(row => {
@@ -168,7 +174,7 @@ function card(post, ctx, depth = null) {
       <span aria-hidden="true" class="reaction-preview">${escape(emoji)} ${preview}</span></summary>
       <div class="reaction-who"><strong>${escape(emoji)} · ${rows.length}</strong>${rows.map(row =>
         `<a class="card-menu-link" href="/${webID(row.author)}">${escape(nameOf(row, authorProfiles))}</a>`).join('')}</div></details>`
-  }).join('')
+  }).join('') + (reactions.length > 3 ? `<details class="reaction-chip-details"><summary class="reaction-chip" aria-label="View ${reactions.length - 3} more reaction types"><span>+${reactions.length - 3}</span></summary><div class="reaction-who">${reactions.slice(3).map(([emoji, rows]) => `<span class="card-menu-link">${escape(emoji)} · ${rows.length}</span>`).join('')}</div></details>` : '')
   const compact = n => n > 99 ? '99+' : n || ''
   const { entries, filters, emojis } = activityPanel(post.activity, post.directReplies)
   const buttons = (options, label) => `<div class="activity-filters" role="group" aria-label="${label}" hidden>${options.map(([key, count]) =>
@@ -191,16 +197,16 @@ function card(post, ctx, depth = null) {
   return `<article class="card"><header class="card-header">
     <a class="avatar" href="/${webID(post.author)}" tabindex="-1" aria-hidden="true">${avatar}</a>
     <div class="card-byline"><a class="author" href="/${webID(post.author)}">${escape(author)}</a>
-    <span class="card-meta"><a class="date" href="${escape(staticHref)}" aria-label="Posted ${escape(date.toUTCString())}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a>${post.edited ? ' · Edited' : ''}${post.recipient ? ` · <a class="recipient" href="/${webID(post.recipient.id)}">To ${escape(post.recipient.name)}</a>` : ''}</span></div>
+    <span class="card-meta"><a class="date" href="${escape(staticHref)}" aria-label="Posted ${escape(date.toUTCString())}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a>${post.edited ? ' · <span class="edited" title="Edited">Edited</span>' : ''}${post.recipient ? ` · <a class="recipient" href="/${webID(post.recipient.id)}">To ${escape(post.recipient.name)}</a>` : ''}</span></div>
     ${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-header') : ''}
   </header>${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-below') : ''}<div class="body">${markdownHTML(parseMessageBody(body), ctx)}${player}${quote}</div>
   ${chips ? `<div class="reaction-strip" role="group" aria-label="Post reactions">${chips}</div>` : ''}<footer class="card-actions">
     <a class="card-action" aria-label="Reply" href="${escape(replyHref)}">${replyIcon}${compact(replyCount)}</a>
     <details class="card-menu reactions"><summary aria-label="View post activity">${reactIcon}</summary>
-      <div class="card-menu-body"><strong tabindex="-1">Post activity</strong>${activity || '<p>No activity yet.</p>'}<a class="card-menu-link" href="${escape(appHref(post.id))}">React in app</a></div></details>
-    <a class="card-action" aria-label="Repost or quote in app" href="${escape(appHref(post.id))}">${repeatIcon}</a>
+      <div class="card-menu-body"><strong tabindex="-1">Post activity</strong>${activity || '<p>No activity yet.</p>'}<a class="card-menu-link react-prompt" href="${escape(interactHref('react'))}">React — create a keypair</a></div></details>
+    <details class="card-menu repost-menu"><summary aria-label="Repost or quote">${repeatIcon}</summary><div class="card-menu-body"><a class="card-menu-link" href="${escape(interactHref('repost'))}">Repost — create a keypair</a><a class="card-menu-link" href="${escape(interactHref('quote'))}">Quote — create a keypair</a></div></details>
     <button class="card-action" type="button" data-copy="${escape(shareURL)}" aria-label="Copy link">${shareIcon}</button>
-    <details class="card-menu"><summary aria-label="More message actions">…</summary><div class="card-menu-body"><a class="card-menu-link" href="${escape(staticHref)}">${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}</a><button class="card-menu-link" data-open-activity hidden>Post activity</button>${history}<details class="card-menu-item"><summary>Raw</summary><pre class="raw">${escape(post.rawSignature || post.signature)}\n\n${escape(post.rawContent || post.content)}</pre></details><a class="card-menu-link" href="${escape(appHref(post.id))}">Open in app</a></div></details>
+    <details class="card-menu"><summary aria-label="More message actions">${ellipsisIcon}</summary><div class="card-menu-body"><a class="card-menu-link" href="${escape(staticHref)}">${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}</a><button class="card-menu-link" data-open-activity hidden>Post activity</button>${history}<details class="card-menu-item"><summary>Raw</summary><pre class="raw">${escape(post.rawSignature || post.signature)}\n\n${escape(post.rawContent || post.content)}</pre></details><a class="card-menu-link" href="${escape(appHref(post.id))}">Open in app</a></div></details>
   </footer></article>`
 }
 
@@ -219,11 +225,11 @@ function bar(ctx, id) {
 <a class="bar-icon" href="${escape(appRoot + '#about')}" aria-label="About" title="About">${infoIcon}</a>
 <form class="bar-search" data-search-form data-app-root="${escape(appRoot)}" role="search">
 <label class="sr-only" for="share-search">Search</label>
-<input id="share-search" type="search" name="q" placeholder="Search" autocomplete="off">
+${searchIcon}<input id="share-search" type="search" name="q" placeholder="Search" autocomplete="off">
 </form>
 <a class="bar-icon bar-search-link" href="${escape(appRoot)}" aria-label="Search" title="Search">${searchIcon}</a>
 <button class="bar-icon" type="button" data-theme-toggle aria-label="Toggle theme" title="Toggle theme">${themeIcon}</button>
-<a class="bar-signin" href="${escape(homepage ? '/app' : appHref(id))}">${signInIcon}<span>Sign in</span></a>
+<a class="bar-signin" href="${escape(homepage || appRoot === '/app' ? '/app?interact=signin' + (id ? '#' + id : '') : appHref(id).replace('#', (appHref(id).includes('?') ? '&' : '?') + 'interact=signin#'))}">${signInIcon}<span>Sign in</span></a>
 </nav></div></header>`
 }
 
@@ -284,7 +290,7 @@ export function renderSharePage({ canonicalOrigin, canonical, id, post, profile,
   const profileAvatarImage = profileAvatar
     ? `<img src="${escape(profileAvatar)}" alt="" loading="lazy">`
     : escape(Array.from(name).slice(0, 2).join('').toUpperCase())
-  const followHref = homepage ? '/app?interact=follow#' + id : appHref(id)
+  const followHref = homepage || sitePage ? '/app?interact=follow#' + id : appHref(id).replace('#', (appHref(id).includes('?') ? '&' : '?') + 'interact=follow#')
   const shortKey = webID(id).slice(0, 8) + '…' + webID(id).slice(-5)
   const olderHref = nextBefore
     ? (homepage ? '/?before=' : '/' + webID(id) + '?before=') + encodeURIComponent(nextBefore) : null
@@ -309,10 +315,10 @@ ${olderHref ? '<script type="module" src="/client/ui/share-pagination.js"></scri
 ${bar(ctx, id)}
 <main>
 ${post ? `<h1 class="sr-only">Thread</h1><ol aria-label="Thread" class="thread-replies">${missingParent ? '<li class="muted"><a href="/' + webID(post.replyContext.id) + '">Parent message unavailable</a></li>' : ''}${ancestors.map((ancestor, index) => threadItem(ancestor, index, ctx)).join('')}${threadItem(post, ancestors.length, ctx)}${replies.map(reply => threadItem(reply, ancestors.length + (reply.depth || 1), ctx)).join('')}</ol>${repliesTotal > replies.length ? `<p class="muted">Showing the first ${replies.length} of ${repliesTotal} replies. <a href="${escape(appHref(id))}">Open in app</a> for the full thread.</p>` : ''}`
-      : `<section class="card profile"><header class="profile-header"><a class="avatar profile-avatar" href="/${webID(profile.author)}" tabindex="-1" aria-hidden="true">${profileAvatarImage}</a><div class="profile-heading"><h1>${escape(name)}</h1><code class="key" title="${escape(id)}">${escape(shortKey)}</code><div class="profile-actions"><button class="card-action" type="button" data-copy="${escape(id)}" data-copy-label="Copy public key">Copy public key</button><button class="card-action" type="button" data-copy="${escape(canonical)}" data-copy-label="Share">${shareIcon} Share</button><details class="profile-qr"><summary class="card-action" aria-label="Profile QR code" title="Profile QR code">${qrIcon}</summary><div class="profile-qr-body">${qrSVG(canonical)}</div></details></div></div><a class="profile-follow" href="${escape(followHref)}">Follow</a></header>
+      : `<section class="card profile"><header class="profile-header"><a class="avatar profile-avatar" href="/${webID(profile.author)}" tabindex="-1" aria-hidden="true">${profileAvatarImage}</a><div class="profile-heading"><h1>${escape(name)}</h1><code class="key" title="${escape(id)}">${escape(shortKey)}</code><div class="profile-actions"><button class="card-action" type="button" data-copy="${escape(id)}" data-copy-label="Copy public key" aria-label="Copy public key" title="Copy public key">${copyIcon}</button><button class="card-action" type="button" data-copy="${escape(canonical)}" data-copy-label="Share">${shareIcon} Share</button><details class="profile-qr"><summary class="card-action" aria-label="Profile QR code" title="Profile QR code">${qrIcon}</summary><div class="profile-qr-body">${qrSVG(canonical)}</div></details></div></div><a class="profile-follow" href="${escape(followHref)}">Follow</a></header>
       ${typeof profile.parsed.bio === 'string' ? '<div class="body">' + markdownHTML(parseMessageBody(profile.parsed.bio), ctx) + '</div>' : ''}
       ${(profile.parsed.links || []).length ? `<ul class="profile-links" aria-label="Profile links">${profile.parsed.links.map(({ url, label }) =>
-        `<li><a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(label)} ↗</a></li>`).join('')}</ul>` : ''}
+        `<li><a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(label)} ${arrowUpRightIcon}</a></li>`).join('')}</ul>` : ''}
       </section><section class="card join-card"><div><div class="join-heading"><h2>Join the conversation</h2><span class="anproto-help"><button type="button" aria-label="About ANProto" aria-describedby="anproto-explanation">${helpIcon}</button><span id="anproto-explanation" role="tooltip">ANProto uses public keys and signatures to verify who created a post. Your private key lets you sign your own posts.</span></span></div><p>Follow ${escape(name)}, reply to posts, and share your own in the ANProto App.</p></div><a class="join-button" href="${escape(followHref)}">Open ANProto App ${appIcon}</a></section><div class="profile-posts" data-profile-posts>${items.map(item => card(item, ctx)).join('')}</div>${olderHref ? `<p class="load-older" data-profile-pagination><a class="join-button" href="${escape(olderHref)}">Load older posts</a><span role="status"></span></p>` : ''}`}
 </main></body></html>`
 }
