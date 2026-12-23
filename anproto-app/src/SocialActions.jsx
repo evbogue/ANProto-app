@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useRef } from 'react'
 import { Popover } from 'radix-ui'
 import { MessageSquare, Repeat2, Quote, SmilePlus, ChevronRight, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -26,7 +26,19 @@ export function SocialActions({ post, identity, activity, onInteract, onCompose,
   const { reactions = [], reposts = [], quotes = [] } = activity || {}
   const reposted = reposts.some(row => row.author === identity)
   const disabled = composeDisabled || !identity
-  const quote = e => onCompose('quote', post, '', e)
+  const menuTrigger = useRef(null)
+  const openingQuote = useRef(false)
+  function quote() {
+    openingQuote.current = true
+    onCompose('quote', post, '', { currentTarget: menuTrigger.current })
+  }
+  const activityList = <>
+    {readOnly && !reactions.length && !reposts.length && !quotes.length && <p>No reactions yet</p>}
+      {[...reactions,['Reposts',reposts],['Quotes',quotes]].map(([key,rows]) => rows.length > 0 && <details key={key} className="mt-2 border-t pt-2">
+        <summary className="cursor-pointer font-semibold">{key} · {rows.length}</summary>
+        {rows.map(row => <a key={row.id} className="block truncate py-1 hover:underline" href={key === 'Quotes' ? permalinkHref(row.id) : authorHref(row.author)}>{authorName(row)}{key === 'Quotes' && ' · ' + row.parsed.body}</a>)}
+      </details>)}
+  </>
   const replyLabel = replyCount && !selected ? 'Open thread, ' + replyCount + (replyCount === 1 ? ' reply' : ' replies') : 'Reply'
   return <>
     <Button variant="ghost" size="sm" className="reply-slot" aria-label={replyLabel} title={replyLabel}
@@ -40,20 +52,19 @@ export function SocialActions({ post, identity, activity, onInteract, onCompose,
       <Button size="icon" variant="ghost" aria-label={readOnly ? 'View reactions' : 'React'} title={readOnly ? 'View reactions' : 'React'}>
         <SmilePlus/>
       </Button>}>
-      {!readOnly && <Suspense fallback={<p>Loading emoji…</p>}>
-        <EmojiPicker {...{ post, reactions, identity, disabled, onInteract }}/>
+      {readOnly ? activityList : <Suspense fallback={<p>Loading emoji…</p>}>
+        <EmojiPicker {...{ post, reactions, identity, disabled, onInteract }}>{activityList}</EmojiPicker>
       </Suspense>}
-      {readOnly && !reactions.length && <p>No reactions yet</p>}
-      {[...reactions,['Reposts',reposts],['Quotes',quotes]].map(([key,rows]) => rows.length > 0 && <details key={key} className="mt-2 border-t pt-2">
-        <summary className="cursor-pointer font-semibold">{key} · {rows.length}</summary>
-        {rows.map(row => <a key={row.id} className="block truncate py-1 hover:underline" href={key === 'Quotes' ? permalinkHref(row.id) : authorHref(row.author)}>{authorName(row)}{key === 'Quotes' && ' · ' + row.parsed.body}</a>)}
-      </details>)}
     </Panel>
-    {!readOnly && <DropdownMenu>
-      <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" title="Repost or quote" aria-label="Repost or quote" aria-pressed={reposted}><Repeat2/></Button></DropdownMenuTrigger>
-      <DropdownMenuContent align="center" side="top">
-        <DropdownMenuItem disabled={disabled} onSelect={() => onInteract(post,{ type:'repost', active: !reposted })}><Repeat2/>{reposted ? 'Undo repost' : 'Repost'}</DropdownMenuItem>
-        <DropdownMenuItem disabled={composeDisabled} onSelect={quote}><Quote/>Quote</DropdownMenuItem>
+    {!readOnly && <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild ref={menuTrigger}><Button size="icon" variant="ghost" title="Repost or quote" aria-label="Repost or quote" aria-pressed={reposted}><Repeat2/></Button></DropdownMenuTrigger>
+      <DropdownMenuContent align="center" side="top" className="min-w-44 data-closed:animate-none" onCloseAutoFocus={event => {
+        // Quote moves focus to the composer during the initiating gesture.
+        if (openingQuote.current) event.preventDefault()
+        openingQuote.current = false
+      }}>
+        <DropdownMenuItem className="min-h-11 gap-3 px-3 text-base" disabled={disabled} onSelect={() => onInteract(post,{ type:'repost', active: !reposted })}><Repeat2/>{reposted ? 'Undo repost' : 'Repost'}</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-11 gap-3 px-3 text-base" disabled={composeDisabled} onSelect={quote}><Quote/>Quote</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>}
     <ShareLink id={post.id} compact/>

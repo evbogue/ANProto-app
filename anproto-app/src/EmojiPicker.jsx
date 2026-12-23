@@ -5,8 +5,13 @@ import { validInteraction } from '../../shared/client/interactions.js'
 import { Button } from '@/components/ui/button'
 
 const common = ['👍','❤️','😂','🎉','🔥','👀','🙏','🤔','👏','🚀','💯','🌱']
+const preferred = new Map([
+  ['heart', '❤️'], ['love', '❤️'], ['like', '👍'], ['laugh', '😂'],
+  ['party', '🎉'], ['clap', '👏'], ['thanks', '🙏'], ['smile', '😊'],
+])
 const catalog = data.flatMap(item => [item, ...item.skins || []]).map(item => ({
   emoji: item.unicode,
+  variant: item.label.includes('skin tone'),
   name: item.label,
   keywords: [item.label, ...item.tags || []].join(' ').toLowerCase().replace(/[-_:]/g, ' '),
 }))
@@ -19,13 +24,23 @@ function results(input, reactions, target) {
   if (supported(query)) return [query]
   const words = query.split(/[\s_:-]+/).filter(Boolean)
   if (!words.length) return []
-  const rank = item => item.name.toLowerCase() === query ? 0 : item.keywords.startsWith(query) ? 1 : 2
-  return catalog.filter(item => words.every(word => item.keywords.includes(word)))
+  const favorite = preferred.get(query)
+  function rank(item) {
+    const name = item.name.toLowerCase()
+    if (name === query) return 0
+    if (item.emoji === favorite) return 1
+    if (item.variant) return 6
+    if (name.startsWith(query)) return 2
+    if (name.includes(query)) return 3
+    if (item.keywords.split(' ').includes(query)) return 4
+    return 5
+  }
+  return catalog.filter(item => item.emoji === favorite || words.every(word => item.keywords.includes(word)))
     .sort((a, b) => rank(a) - rank(b))
     .map(item => item.emoji).filter(supported)
 }
 
-export default function EmojiPicker({ post, reactions, identity, disabled, onInteract }) {
+export default function EmojiPicker({ post, reactions, identity, disabled, onInteract, children }) {
   const [input, setInput] = useState('')
   const matches = results(input, reactions, post.id)
   const mine = new Set(reactions.filter(([,rows]) => rows.some(row => row.author === identity)).map(([key]) => key))
@@ -35,7 +50,7 @@ export default function EmojiPicker({ post, reactions, identity, disabled, onInt
       <input type="search" className="h-10 min-w-0 flex-1 text-base outline-none" aria-label="Search emoji"
         placeholder="Search emoji" value={input} maxLength={80} onChange={event => setInput(event.target.value)}/>
     </label>
-    <div key={input} className="mt-2 grid max-h-44 grid-cols-6 overflow-auto">
+    <div key={input} role="group" aria-label="Emoji results" className="mt-2 grid max-h-44 grid-cols-6 overflow-auto">
       {matches.map(emoji => <Button key={emoji} title={names.get(emoji) || emoji}
         variant={mine.has(emoji) ? 'secondary' : 'ghost'} aria-pressed={mine.has(emoji)}
         disabled={disabled} className="h-10 px-0 text-lg"
@@ -43,5 +58,6 @@ export default function EmojiPicker({ post, reactions, identity, disabled, onInt
     </div>
     {!matches.length && <p role="status" className="py-2">No emoji found. Try another name.</p>}
     <p className="mt-2 text-xs text-muted-foreground">{identity ? 'Reactions are public. Tap again to remove.' : 'Sign in to react.'}</p>
+    {!input.trim() && children}
   </>
 }
