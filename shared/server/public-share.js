@@ -1,3 +1,4 @@
+import { indexInteraction, isOperation, summarize, validInteraction } from '../client/interactions.js'
 import { createHash, createPublicKey, verify } from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import { join } from 'node:path'
@@ -66,6 +67,7 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
   const reverse = new Map([...aliases].map(([alias, id]) => [id, alias]))
   let aliasQueue = Promise.resolve()
   const protocols = createProtocol({ an: serverAN, yaml })
+  const interactions = new Map()
   const posts = new Map()
   const profiles = new Map()
   const edits = new Map()
@@ -83,6 +85,11 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
         for (const record of page.records) {
           const post = await protocols.verify(record.signature, record.content, { maxBytes: 2 * 1024 * 1024 }).catch(() => null)
           if (!post || (record.id && post.id !== record.id) || String(post.parsed?.type || '').startsWith('git-')) continue
+          if (isOperation(post.parsed) || post.parsed.type === 'quote') {
+            if (!validInteraction(post.parsed)) continue
+            indexInteraction(interactions, post)
+            if (isOperation(post.parsed)) continue
+          }
           const author = webID(post.author)
           mergeAuthorProfile(authorProfiles, post)
           const current = profiles.get(author)
@@ -326,6 +333,8 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
         parsed: edit ? { ...item.parsed, body: edit.parsed.body } : item.parsed,
         edited: Boolean(edit),
         versions,
+        activity: summarize(interactions.get(item.id)),
+        quoted: item.parsed.type === 'quote' ? posts.get(webID(item.parsed.target)) : null,
         replyCount: replyCountOf(item),
         rawSignature: edit ? edit.signature : item.signature,
         rawContent: edit ? edit.content : item.content,

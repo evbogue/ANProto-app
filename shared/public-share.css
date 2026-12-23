@@ -150,3 +150,15 @@ a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visibl
 .profile-qr-body svg { display: block; width: min(14rem, calc(100vw - 6rem)); height: auto; aspect-ratio: 1; }
 .profile-qr-body .qr-bg { fill: var(--card); }
 .profile-qr-body .qr-fg { fill: var(--foreground); }
+
+.card-actions { container-type: inline-size; flex-wrap: nowrap; justify-content: space-between; gap: 0; }
+.card-actions .card-menu { margin: 0; }
+.card-actions .card-action, .card-actions .reactions > summary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-width: 40px; height: 44px; padding: 0; font-size: .875rem; font-variant-numeric: tabular-nums;
+}
+.card-actions .reactions > summary, .card-actions > a:first-child { width: 54px; }
+.card-actions svg { width: 18px; height: 18px; }
+.reactions .card-menu-body { left: -44px; right: auto; width: min(16rem, 65vw); }
+.quoted-post { display: block; margin-top: .5rem; border: 1px solid var(--border); border-radius: .5rem; padding: .75rem; }
+@container (width < 440px) { .card-actions .direct-quote { display: none; } }

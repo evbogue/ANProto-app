@@ -10,7 +10,7 @@ import { ShareQr } from './ShareQr'
 const shareOrigin = document.querySelector('meta[name="public-share-origin"]')?.content ||
   import.meta.env.ANPROTO_PREVIEW_SHARE_ORIGIN
 
-export function ShareLink({ id, kind = 'post', className, variant = 'ghost' }) {
+export function ShareLink({ id, kind = 'post', className, compact, variant = 'ghost' }) {
   const [dialog, setDialog] = useState(null)
   const [result, setResult] = useState(null)
   const [copyStatus, setCopyStatus] = useState('')
@@ -73,11 +73,11 @@ export function ShareLink({ id, kind = 'post', className, variant = 'ghost' }) {
   )
 
   return (
-    <div className="inline-flex items-center gap-0.5">
+    <div className={compact ? 'compact-share' : 'inline-flex items-center gap-0.5'}>
       <Dialog open={dialog === 'share'} onOpenChange={value => changeDialog('share', value)}>
         <DialogTrigger asChild>
-          <Button variant={variant} size="sm" className={className} aria-label={profile ? title : undefined}>
-            <Link2 aria-hidden="true" /> Share
+          <Button variant={variant} size="sm" className={className} aria-label={profile || compact ? title : undefined} title={title}>
+            <Link2 aria-hidden="true" />{!compact && " Share"}
           </Button>
         </DialogTrigger>
         <DialogContent aria-describedby={undefined} className="max-h-[calc(100dvh-2rem)]">
@@ -89,15 +89,16 @@ export function ShareLink({ id, kind = 'post', className, variant = 'ghost' }) {
             <Input id={fieldID} readOnly value={link} onFocus={event => event.target.select()} />
             <Button className="self-start" onClick={copy}>Copy link</Button>
             {linkStatus}
+            {compact && <Button variant="outline" onClick={() => setDialog('qr')}><QrCode />QR code</Button>}
           </Field>
         </DialogContent>
       </Dialog>
       <Dialog open={dialog === 'qr'} onOpenChange={value => changeDialog('qr', value)}>
-        <DialogTrigger asChild>
+        {!compact && <DialogTrigger asChild>
           <Button variant={variant} size="icon-sm" className={className} aria-label={qrTitle} title={qrTitle}>
             <QrCode aria-hidden="true" />
           </Button>
-        </DialogTrigger>
+        </DialogTrigger>}
         <DialogContent aria-describedby={undefined} className="max-h-[calc(100dvh-2rem)] max-w-[min(17rem,calc(100vw-2rem))] pt-11 sm:max-w-[17rem]">
           <DialogTitle className="sr-only">{qrTitle}</DialogTitle>
           <ShareQr key={link} link={link} />

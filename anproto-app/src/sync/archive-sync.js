@@ -1,3 +1,4 @@
+import { validInteraction } from '../../../shared/client/interactions.js'
 import { replyParentId } from '../messages.js'
 import { isMessageHash } from '../../../shared/client/protocol.js'
 import { createTipDiscovery } from './gossip-tips.js'
@@ -16,7 +17,7 @@ export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecor
     onRecord(record) {
       onRecord?.(record)
       if (!followReplies || socialChainLink(record) === undefined || record.parsed.edit) return
-      const parent = replyParentId(record)
+      const parent = validInteraction(record.parsed) ? record.parsed.target : replyParentId(record)
       if (parent && parent !== record.id) replies.set(record.id, { record, parent })
     },
     persist: record => hydrating ? undefined : store.set(record.id, record),
@@ -164,7 +165,7 @@ export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecor
       replies.delete(key)
       try {
         await resolve(parent, { author })
-        const revision = record.parsed.replyRevision
+        const revision = record.parsed.replyRevision ?? record.parsed.quoteRevision
         if (isMessageHash(revision) && revision !== parent) {
           await resolve(revision, { author: peer.author(parent), editOf: parent })
         }

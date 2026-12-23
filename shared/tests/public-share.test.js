@@ -35,7 +35,8 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   const withPhoto = await protocol.compose(key, 'Photo post', { name: 'Author <name>', image: '/#' + image })
   const barePhoto = await protocol.compose(key, 'Bare hash photo post', { name: 'Author <name>', image: 'D'.repeat(43) + '=' })
   const noPhoto = await protocol.compose(key, 'No photo post', { name: 'Author <name>', image: '/#' + 'C'.repeat(43) })
-  for (const record of [parent, reply, audio, video, withPhoto, barePhoto, noPhoto]) {
+  const reaction = await protocol.compose(key, '', { type: 'reaction', target: parent.id, emoji: '👍', active: true })
+  for (const record of [reaction, parent, reply, audio, video, withPhoto, barePhoto, noPhoto]) {
     const response = await archive.handleRequest(new Request(origin + '/api/application', { method: 'POST', body: JSON.stringify(record) }))
     assert.equal(response.status, 200)
   }
@@ -59,6 +60,7 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   let share = await createPublicShare(options)
   const request = (path, method) => share(new Request(origin + path, { method }))
   assert.equal(await request('/'), null)
+  assert.match(await (await request('/' + webID(parent.id))).text(), /View reactions, 1/)
   const home = await createPublicShare({ ...options, siteFeedAuthor: parent.author })
   const homepage = await home(new Request(origin))
   const homeHTML = await homepage.text()

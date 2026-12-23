@@ -2,7 +2,7 @@ import { human } from '../../shared/client/ui/format.js'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { readBrowserGit } from './local-git'
 import { gitHref } from './git-route.js'
-import { ChevronDown, ChevronRight, ChevronUp, Ellipsis, FolderGit2, GitBranch, GitCommitHorizontal, MessageSquare, ShieldCheck } from 'lucide-react'
+import { ChevronDown, ChevronUp, Ellipsis, FolderGit2, GitBranch, GitCommitHorizontal, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -14,12 +14,12 @@ import { PostBody } from './PostBody'
 import { ReplyContext } from './ReplyContext'
 import { feedPostExcerpt } from './feed-post-excerpt'
 import { attachmentDisplayBody } from '../../shared/client/andfs.js'
-import { ShareLink } from './ShareLink'
+import { SocialActions } from './SocialActions'
 
 const actionClass = 'max-sm:px-1.5 text-muted-foreground hover:bg-accent focus-visible:bg-accent dark:hover:bg-accent'
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function PostCard({ post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, collapseBody = false }) {
+export function PostCard({ activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, collapseBody = false }) {
   const [dialog, setDialog] = useState(null)
   const historyTrigger = useRef(null)
   const author = profile?.name?.value || authorName(post)
@@ -31,6 +31,9 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
   const concealed = blocked || muted || hidden
   return (
     <Card size="sm" className={selected ? "min-w-0 gap-2 ring-muted-foreground/40" : "min-w-0 gap-2"}>
+      {!concealed && activity?.reposts?.length > 0 && <div className="px-3 text-xs text-muted-foreground">
+        {authorName(activity.reposts[0])}{activity.reposts.length > 1 && ' and ' + (activity.reposts.length - 1) + ' more'} reposted
+      </div>}
       <MessageAuthorHeader name={author} href={permalinkHref(post.author)}
         image={concealed ? undefined : profile?.image?.value ?? post.parsed.image}
         aside={!concealed && replyContext
@@ -71,26 +74,14 @@ export function PostCard({ post, repoName, profile, replyContext, recipientConte
           : gitLinks ? <GitCardBody key={post.id + ':' + (gitLinks.commit || '')} post={post} links={gitLinks} repoName={repoName} />
             : collapseBody ? <FeedPostBody body={latest.parsed.body} attachment={post.parsed} />
               : <PostBody body={latest.parsed.body} attachment={post.parsed} />}
+        {!concealed && post.parsed.type === 'quote' && <a className="mt-2 block rounded-lg border p-3 text-sm hover:bg-muted" href={permalinkHref(post.parsed.target)}>
+          {quoted ? <><strong>{authorName(quoted)}</strong><span className="line-clamp-3 whitespace-pre-wrap break-words">{quoted.parsed.body}</span></> : 'View original post'}
+        </a>}
       </CardContent>
-      <CardFooter className="flex flex-wrap gap-0.5 bg-transparent px-2 py-0.5">
-        {!concealed && (
-          <>
-            {!readOnly && <Button variant="ghost" size="sm" className={actionClass} disabled={composeDisabled} onClick={event => onCompose('reply', post, '', event)}><MessageSquare /> Reply</Button>}
-            {replyCount > 0 && onToggleBranch ? (
-              <Button variant="ghost" size="sm" className={actionClass} aria-expanded={branchExpanded} onClick={onToggleBranch}>
-                {branchExpanded ? <ChevronDown /> : <ChevronRight />}
-                {replyCount} {replyCount === 1 ? 'reply' : 'replies'}
-              </Button>
-            ) : (
-              <Button asChild variant="ghost" size="sm" className={actionClass}>
-                <a href={permalinkHref(post.id)}>{replyCount} {replyCount === 1 ? 'reply' : 'replies'}</a>
-              </Button>
-            )}
-            <ShareLink id={post.id} className={actionClass} />
-          </>
-        )}
+      <CardFooter className="social-actions flex justify-between bg-transparent px-2 py-0">
+        {!concealed && <SocialActions {...{ post, selected, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, branchExpanded, onToggleBranch }} />}
         <DropdownMenu>
-          <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className={actionClass + ' ml-auto'} aria-label="More message actions"><Ellipsis /></Button></DropdownMenuTrigger>
+          <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className={concealed ? actionClass + ' ml-auto' : actionClass} aria-label="More message actions"><Ellipsis /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {own && !git && !concealed && !readOnly && <DropdownMenuItem disabled={composeDisabled} onSelect={() => onCompose('edit', post, latest.parsed.body)}>Edit</DropdownMenuItem>}
             {!concealed && (

@@ -1,3 +1,4 @@
+import { isOperation, indexInteraction, summarize } from '../../shared/client/interactions.js'
 import { isMessageHash } from '../../shared/client/protocol.js'
 
 export const shortPublicKey = key => key.slice(0, 8) + '…' + key.slice(-5)
@@ -53,7 +54,13 @@ export function authorName(post) {
   return name || post.author.slice(0, 12)
 }
 
-export function indexMessages(records) {
+export function indexMessages(records, excluded) {
+  const events = new Map()
+  for (const row of records) {
+    if (isOperation(row.parsed) || row.parsed.type === 'quote') indexInteraction(events, row)
+  }
+  const activity = new Map([...events].map(([id, group]) => [id, summarize(group, excluded)]))
+  records = records.filter(row => !isOperation(row.parsed))
   const posts = records.filter(post => !post.parsed.edit)
   const byId = new Map(posts.map(post => [post.id, post]))
   const byAuthor = new Map()
@@ -73,7 +80,7 @@ export function indexMessages(records) {
     const parent = replyParentId(post)
     if (!post.parsed.edit && parent) add(replies, parent, post)
   }
-  return { posts, byId, byAuthor, edits, replies }
+  return { posts, byId, byAuthor, edits, replies, activity }
 }
 
 export function collectThread(target, byId, expanded, repliesFor, concealed) {

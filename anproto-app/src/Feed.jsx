@@ -1,3 +1,4 @@
+import { isOperation } from '../../shared/client/interactions.js'
 import { offerFirstPostNotifications } from './PostNotifications'
 import { isFirstConfirmedPost } from './first-post-notifications.js'
 import { additionalTipSources } from './peer-connections'
@@ -18,7 +19,7 @@ import { usePostPages } from './hooks/use-post-pages'
 import { useThreadAnchor } from './hooks/use-thread-anchor'
 import { useOlderProfilePosts } from './hooks/use-older-profile-posts'
 import { usePreference } from './hooks/use-preview-state'
-import { clearComposerDraft, createSiteFeedSync, hostedPreview as hosted, isFeedPost, pendingPost, publishPost, publishProfile, readComposerDraft, readLocalPost, readLocalProfile, readPendingPublication, retryPost, saveComposerDraft } from './social'
+import { clearComposerDraft, createSiteFeedSync, hostedPreview as hosted, isFeedRecord, pendingPost, publishPost, publishProfile, readComposerDraft, readLocalPost, readLocalProfile, readPendingPublication, retryPost, saveComposerDraft } from './social'
 
 import { authorHref, authorName, collectThread, indexMessages, replyParentId, socialHref, socialRoute } from './messages'
 import { DraftAttachmentsPreview, MediaAttachments, MediaPicker } from './MediaAttachments'
@@ -69,7 +70,7 @@ const emptyPosts = []
 const emptyThread = { rows: [], path: new Set() }
 const newestFirst = (a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id)
 
-function usePageablePosts({ searching, posts, edits, blocked, needle, routeKind, recentReady, followingAuthors, localIds, authorBlocked, authorPosts, bootstrapRecords }) {
+function usePageablePosts({ searching, activity, posts, edits, blocked, needle, routeKind, recentReady, followingAuthors, localIds, authorBlocked, authorPosts, bootstrapRecords }) {
   const [homeCutoff, setHomeCutoff] = useState(() => Date.now() - homeFeedMaxAge)
   useEffect(() => {
     if (routeKind) return
@@ -85,13 +86,15 @@ function usePageablePosts({ searching, posts, edits, blocked, needle, routeKind,
       return !blocked(post.author) && latest.content.toUpperCase().includes(needle)
     })
     if (!routeKind) {
+      const reposted = post => activity.get(post.id)?.reposts.some(row => row.timestamp >= homeCutoff &&
+        (!followingAuthors || followingAuthors.has(row.author)) && (!bootstrapRecords || bootstrapRecords.has(row.id)))
       if (bootstrapRecords) return posts.filter(post => !blocked(post.author)
-        && (bootstrapRecords.has(post.id) || localIds.has(post.id)))
-      return posts.filter(post => post.timestamp >= homeCutoff && (recentReady || localIds.has(post.id))
-        && !blocked(post.author) && (!followingAuthors || followingAuthors.has(post.author)))
+        && (bootstrapRecords.has(post.id) || localIds.has(post.id) || reposted(post)))
+      return posts.filter(post => !blocked(post.author) && (reposted(post) ||
+        (post.timestamp >= homeCutoff && (recentReady || localIds.has(post.id)) && (!followingAuthors || followingAuthors.has(post.author)))))
     }
     return routeKind === 'author' && !authorBlocked ? authorPosts : emptyPosts
-  }, [searching, posts, edits, blocked, needle, routeKind, homeCutoff, recentReady, followingAuthors, localIds, authorBlocked, authorPosts, bootstrapRecords])
+  }, [searching, activity, posts, edits, blocked, needle, routeKind, homeCutoff, recentReady, followingAuthors, localIds, authorBlocked, authorPosts, bootstrapRecords])
 }
 
 function useVirtualPage({ target, threadRows, visiblePage, blocked, sentReplies, searching, byId }) {
@@ -185,17 +188,18 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const messages = useMemo(() => {
     const byId = new Map(feed.posts.map(post => [post.id, post]))
     for (const post of peerPosts) {
-      if (!byId.has(post.id) && isFeedPost(post.parsed)) byId.set(post.id, post)
+      if (!byId.has(post.id) && isFeedRecord(post.parsed)) byId.set(post.id, post)
     }
     for (const [id, post] of bootstrap.records) {
-      if (!byId.has(id) && isFeedPost(post.parsed)) byId.set(id, post)
+      if (!byId.has(id) && isFeedRecord(post.parsed)) byId.set(id, post)
     }
     const archived = new Set(byId.keys())
     const local = [...sentPosts, ...sentReplies].filter(post => !archived.has(post.id))
-    if (localPost && isFeedPost(localPost.parsed) && !archived.has(localPost.id) && !local.some(post => post.id === localPost.id)) local.push(localPost)
+    if (localPost && isFeedRecord(localPost.parsed) && !archived.has(localPost.id) && !local.some(post => post.id === localPost.id)) local.push(localPost)
     // Keep newly staged cards ahead of remote arrivals and dedupe when synced.
-    return indexMessages([...local.sort(newestFirst), ...[...byId.values()].sort(newestFirst)])
-  }, [feed.posts, localPost, peerPosts, sentPosts, sentReplies, bootstrap.records])
+    return indexMessages([...local.sort(newestFirst), ...[...byId.values()].sort(newestFirst)],
+      row => blocked(row.author) || moderation.muted?.includes(row.author) || moderation.hidden?.includes(row.id))
+  }, [feed.posts, localPost, peerPosts, sentPosts, sentReplies, bootstrap.records, blocked, moderation])
   const authors = useMemo(() => new Set([...feed.authors, ...peerPosts.map(post => post.author)]), [feed.authors, peerPosts])
   const profiles = useMemo(() => {
     const merged = new Map(feed.profiles)
@@ -226,7 +230,13 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     : emptyThread
   const boundary = messages.byId.get(boundaryId)
   const threadIds = new Set(threadRows.map(row => row.post.id))
-  const authorPosts = route?.kind === 'author' ? messages.byAuthor.get(route.id) ?? emptyPosts : emptyPosts
+  const authorPosts = useMemo(() => {
+    if (route?.kind !== 'author') return emptyPosts
+    const own = messages.byAuthor.get(route.id) || emptyPosts
+    const reposts = messages.posts.filter(row => row.author !== route.id && !blocked(row.author)
+      && messages.activity.get(row.id)?.reposts.some(event => event.author === route.id))
+    return [...own, ...reposts].sort(newestFirst)
+  }, [messages, route?.kind, route?.id, blocked])
   const profile = route?.kind === 'author' ? profiles.get(route.id) : null
   const profileName = profile?.name?.value || (route?.id === identity && name.trim()) ||
     (authorPosts[0] ? authorName(authorPosts[0]) : route?.id?.slice(0, 12))
@@ -268,7 +278,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const { posts, edits, byId } = messages
   const localIds = useMemo(() => new Set([...sentPosts, ...sentReplies].map(post => post.id).concat(localPost?.id || [])), [sentPosts, sentReplies, localPost])
   const pageablePosts = usePageablePosts({
-    searching, posts, edits, blocked, needle, routeKind, recentReady: headsOnly ? loaded : recentReady, followingAuthors, localIds, authorBlocked, authorPosts,
+    searching, activity: messages.activity, posts, edits, blocked, needle, routeKind, recentReady: headsOnly ? loaded : recentReady, followingAuthors, localIds, authorBlocked, authorPosts,
     bootstrapRecords: bootstrapping ? bootstrap.records : null,
   })
   const { posts: visiblePage, pendingCount, hasMore, sentinel, loadMore, showNewPosts } =
@@ -295,7 +305,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     if (composition?.key !== key) {
       const token = Symbol()
       // Pin what the reply action was opened on, not a later edit during typing.
-      const replyRevision = kind === 'reply' ? messages.edits.get(post.id)?.[0]?.id || post.id : undefined
+      const replyRevision = kind === 'reply' || kind === 'quote' ? messages.edits.get(post.id)?.[0]?.id || post.id : undefined
       // Mount the field during the tap so mobile browsers can open the keyboard.
       flushSync(() => {
         setComposition({ key, token, identity, kind, post, recipient, replyRevision, body: value, attachments: [], loading: true })
@@ -384,6 +394,9 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     const repository = messages.byId.get(gitRepositoryId(post))
     const repoName = gitCardType(repository?.parsed) === 'Repository' ? repository.parsed.name.trim() : undefined
     const replyContext = showParent && getReplyContext(replyParentId(post), post.parsed.replyRevision)
+    const original = messages.byId.get(post.parsed.target)
+    const quoted = original && !blocked(original.author) && !moderation.muted?.includes(original.author)
+      && !moderation.hidden?.includes(original.id) ? messages.edits.get(original.id)?.[0] || original : null
     const recipient = !replyParentId(post) && post.parsed.replyto
     const recipientContext = isMessageHash(recipient) && !blocked(recipient) && {
       id: recipient,
@@ -391,7 +404,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     }
     return (
       <Fragment key={post.id}>
-        <PostCard post={post} repoName={repoName} profile={profiles.get(post.author)} replyContext={replyContext} recipientContext={recipientContext} selected={selected} own={post.author === identity}
+        <PostCard post={post} activity={messages.activity.get(post.id)} identity={identity} quoted={quoted} onInteract={interact} repoName={repoName} profile={profiles.get(post.author)} replyContext={replyContext} recipientContext={recipientContext} selected={selected} own={post.author === identity}
           collapseBody={routeKind !== 'message'}
           versions={messages.edits.get(post.id) || []}
           replyCount={visibleReplies(post).length}
@@ -424,7 +437,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
 
   const rememberPublication = useCallback(post => {
     setLocalPost(post)
-    if (post.parsed.edit || !isFeedPost(post.parsed)) return
+    if (post.parsed.edit || !isFeedRecord(post.parsed)) return
     const parent = replyParentId(post)
     const remember = previous => previous.some(row => row.id === post.id) ? previous : [...previous.slice(-19), post]
     if (parent) {
@@ -576,6 +589,30 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     reviewHeading.current?.focus({ preventScroll: true })
   }
 
+  async function interact(post, operation) {
+    if (readOnly || !identity || busy || pending !== false) return
+    setBusy('interaction')
+    setNotice(null)
+    try {
+      const result = await publishPost(hosted, identity, '', { ...operation, target: post.id }, {
+        fallbackProfile: { name: ownName || name.trim(), image: ownPhoto },
+        async onStaged(record) {
+          rememberPublication(await readLocalPost(record))
+          setPending({ postId: post.id, sending: true })
+        },
+      })
+      setPending(result.relayed === false ? { postId: post.id } : false)
+      if (result.relayed === false) setNotice({ message: result.error || 'Waiting for delivery', postId: post.id })
+      else if (online) announcePeerPost(result)
+      setAttempt(n => n + 1)
+    } catch (error) {
+      setNotice({ message: error.message, postId: post.id })
+      setPending(await pendingPost(hosted).catch(() => ({ postId: post.id })))
+    } finally {
+      setBusy(null)
+    }
+  }
+
   async function submit(context = null, retry = false) {
     const body = context ? context.body : draft
     const attachments = context ? context.attachments : draftAttachments
@@ -586,7 +623,8 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     try {
       const post = context?.post
       const editing = context?.kind === 'edit'
-      const metadata = editing ? { edit: post.id } : post ? { reply: post.id, replyto: post.author, replyRevision: context.replyRevision }
+      if (context?.kind === 'quote' && attachments.some(({ file }) => !file.type?.startsWith('image/'))) throw Error('Quotes support images only.')
+      const metadata = context?.kind === 'quote' ? { type: 'quote', target: post.id, quoteRevision: context.replyRevision } : editing ? { edit: post.id } : post ? { reply: post.id, replyto: post.author, replyRevision: context.replyRevision }
         : context?.recipient ? { replyto: context.recipient } : {}
       const result = retry
         ? await retryPost(hosted)
@@ -631,6 +669,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
         const target = result.target || (editing ? post.id : result.id)
         if (!waiting) {
           if (online) announcePeerPost(result)
+          if (isOperation(local?.parsed)) return
           if (isProfileUpdate(local?.parsed)) setProfileSaveStatus({ id: local.author, message: 'Profile published' })
           else toast.success('Published', {
             action: { label: 'View post', onClick: () => { location.hash = socialHref(target) } },
@@ -665,9 +704,9 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     const recipient = context?.recipient
     const replyContext = context?.kind === 'reply'
       ? getReplyContext(context.post.id, context.replyRevision, context.post) : null
-    const label = editing ? 'Edit message' : recipient ? 'Public message to ' + profileName
+    const label = context?.kind === 'quote' ? 'Quote post' : editing ? 'Edit message' : recipient ? 'Public message to ' + profileName
       : replyContext ? (replyContext.author ? 'Replying to ' + replyContext.author : 'Replying to a message') : 'Message'
-    const placeholder = editing ? 'Edit your message…' : recipient ? 'Write a public message…'
+    const placeholder = context?.kind === 'quote' ? 'Add your thoughts…' : editing ? 'Edit your message…' : recipient ? 'Write a public message…'
       : replyContext ? (replyContext.author ? 'Reply to ' + replyContext.author + '…' : 'Write a reply…') : 'Write a post…'
     return (
       <div className="space-y-3">
@@ -677,6 +716,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           <span>Now</span>
         </MessageAuthorHeader>
         <ReplyContext context={replyContext} />
+        {context?.kind === 'quote' && <blockquote className="line-clamp-3 rounded-lg border p-3">{context.post.parsed.body}</blockquote>}
         {recipient && (
           <p className="break-words text-sm text-muted-foreground">
             Public message to{' '}

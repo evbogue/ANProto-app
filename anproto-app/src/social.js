@@ -1,3 +1,4 @@
+import { validInteraction, isOperation } from '../../shared/client/interactions.js'
 import { sendAcceptance } from './merge-acceptance.js'
 import { imageMime } from '../../shared/client/ui/image-source.js'
 import { createAndFSMediaClient, isAndFSPlayableMedia } from '../../shared/client/andfs.js'
@@ -38,7 +39,13 @@ export async function readStoredFeed(browsing) {
   return await feedCache.get(checkpointKey) || await feedCache.get('checkpoint')
 }
 
+export function isFeedRecord(parsed) {
+  return isOperation(parsed) ? validInteraction(parsed) : isFeedPost(parsed)
+}
+
 export function isFeedPost(parsed) {
+  if (isOperation(parsed)) return false
+  if (parsed?.type === 'quote') return validInteraction(parsed)
   return Boolean(gitCardType(parsed)) || !String(parsed?.type || '').startsWith('git-')
     && ((typeof parsed?.body === 'string' && Boolean(parsed.body.trim())) || isAndFSPlayableMedia(parsed))
 }
@@ -64,7 +71,7 @@ export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
       if (post.parsed.anbot === 1 && String(post.parsed.type || '').startsWith('git-')) {
         gitJobs.push(post)
       }
-      if (isFeedPost(post.parsed)) posts.set(post.id, post)
+      if (isFeedRecord(post.parsed)) posts.set(post.id, post)
       changed = true
     },
   })
@@ -286,8 +293,8 @@ async function openWriter(hosted) {
 export async function pendingPost(hosted) {
   const [record] = await identityStore(hosted).get('outbox') || []
   if (!record) return false
-  const { edit } = await yaml.parse(record.content)
-  return { postId: edit || record.id }
+  const parsed = await yaml.parse(record.content)
+  return { postId: isOperation(parsed) ? parsed.target : parsed.edit || record.id }
 }
 
 let localFiles

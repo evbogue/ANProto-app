@@ -36,7 +36,7 @@ assert.ok(long.endsWith('…'))
 assert.equal(feedPostExcerpt('x'.repeat(280)), null)
 assert.equal(feedPostExcerpt('👨‍👩‍👧‍👦'.repeat(280)), null)
 assert.equal(feedPostExcerpt('[short label](https://example.com/' + 'x'.repeat(300) + ')'), null)
-assert.equal(feedPostExcerpt('x'.repeat(281)), 'x'.repeat(280) + '…')
+assert.equal(feedPostExcerpt('x'.repeat(281))[0].units.map(unit => unit.text).join(''), 'x'.repeat(280) + '…')
 
 nacl.setPRNG(bytes => crypto.getRandomValues(bytes))
 process.env.APDS_TEST_CHECKOUT ||= resolve('../apds')
@@ -116,13 +116,13 @@ try {
   const staticID = id => id.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
   await staticPage.goto(origin + '/' + staticID(replier.slice(0, 44)))
   const staticReply = staticPage.locator('article.card').filter({ hasText: 'Reply with a visible parent' })
-  const staticParent = staticReply.locator('.reply-context')
+  const staticParent = staticReply.locator('.reply-context:visible')
   await staticParent.getByText('Original parent text', { exact: true }).waitFor()
   assert.equal(await staticParent.getAttribute('href'), '/' + staticID(parent))
   assert.equal(await staticParent.locator('.reply-context-avatar').count(), 1)
   assert.equal(await staticParent.evaluate(el => getComputedStyle(el).display), 'flex')
   assert.equal(await staticPage.locator('article.card').filter({ hasText: 'Reply with an unavailable parent' })
-    .locator('.reply-context').getAttribute('href'), '/' + 'a'.repeat(43))
+    .locator('.reply-context:visible').getAttribute('href'), '/' + 'a'.repeat(43))
   await staticParent.click()
   assert.equal(new URL(staticPage.url()).pathname, '/' + staticID(parent))
   await staticPage.getByText('Original parent text', { exact: true }).first().waitFor()
@@ -133,7 +133,7 @@ try {
     await context.route(origin + '/vendor/apds/yaml.js', route => route.fulfill({
       contentType: 'application/javascript', path: 'shared/vendor/apds/yaml.js',
     }))
-    await context.route('https://esm.sh/gh/evbogue/apds@4934fac/apds.js', route => route.fulfill({
+    await context.route('https://esm.sh/gh/evbogue/apds@*/apds.js', route => route.fulfill({
       contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' },
       body: `
         const values = new Map()
@@ -165,6 +165,7 @@ try {
       await context.addInitScript(id => localStorage.setItem('wiredove-shadcn:message-moderation', JSON.stringify({ hidden: [id] })), parent)
     }
     const page = await context.newPage()
+    const href = id => ':is([href="#' + id + '"], [href$="/' + staticID(id) + '"])'
     if (!hidden) {
       await page.goto(origin + '/app#' + publicMessage)
       const shortRecipient = undiscoveredRecipient.slice(0, 12)
@@ -174,7 +175,7 @@ try {
     }
     await page.goto(origin + '/app#author/' + encodeURIComponent(replier.slice(0, 44)))
     if (!hidden) {
-      const longCard = page.locator('[data-slot="card"]').filter({ has: page.locator('a[href="#' + longPost + '"] > time') })
+      const longCard = page.locator('[data-slot="card"]').filter({ has: page.locator('a' + href(longPost) + ' > time') })
       const toggle = longCard.getByRole('button', { name: 'Show more', exact: true })
       await toggle.waitFor()
       assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
@@ -193,19 +194,19 @@ try {
       await toggle.waitFor()
       await image.waitFor()
       assert.equal(await longCard.getByText('End of the long story.', { exact: true }).count(), 0)
-      await longCard.locator('a[href="#' + longPost + '"] > time').click()
+      await longCard.locator('a' + href(longPost) + ' > time').click()
       await page.getByRole('list', { name: 'Thread' }).getByText('End of the long story.', { exact: true }).waitFor()
       assert.equal(await page.getByRole('button', { name: 'Show more', exact: true }).count(), 0)
       await page.goto(origin + '/app#author/' + encodeURIComponent(replier.slice(0, 44)))
     }
-    const missingLink = page.locator('a').filter({ hasText: 'Replying to a message' }).and(page.locator('[href="#' + 'a'.repeat(43) + '="]'))
+    const missingLink = page.locator('a:visible').filter({ hasText: 'Replying to a message' }).and(page.locator(href('a'.repeat(43) + '=')))
     await missingLink.waitFor()
     assert.equal((await missingLink.textContent()).trim(), 'Replying to a message')
     assert.equal(await missingLink.getByText('Parent edited', { exact: true }).count(), 0)
     const cardFor = text => page.getByText(text, { exact: true }).locator('xpath=ancestor::*[@data-slot="card"][1]')
-    const parentSelector = '[href="#' + parent + '"]'
-    const parentLink = cardFor('Reply with a visible parent').locator(parentSelector)
-    const delayedLink = cardFor('Reply to the delayed revision').locator(parentSelector)
+    const parentSelector = href(parent)
+    const parentLink = cardFor('Reply with a visible parent').locator(parentSelector).filter({ visible: true })
+    const delayedLink = cardFor('Reply to the delayed revision').locator(parentSelector).filter({ visible: true })
     const changedLabel = 'Changed since this reply'
     await parentLink.waitFor()
     if (hidden) {
@@ -236,12 +237,12 @@ try {
       await page.getByRole('list', { name: 'Thread' }).waitFor()
       assert.equal(new URL(page.url()).hash, '#' + parent)
       const parentCard = page.locator('[data-slot="card"]').filter({
-        has: page.locator('a[href="#' + parent + '"] > time'),
+        has: page.locator('a' + href(parent) + ' > time'),
       })
       await parentCard.getByRole('button', { name: 'Reply', exact: true }).click()
       const field = page.getByRole('textbox', { name: 'Replying to Parent Author' })
       const composerCard = field.locator('xpath=ancestor::*[@data-slot="card"][1]')
-      const replyContext = composerCard.locator(parentSelector)
+      const replyContext = composerCard.locator(parentSelector).filter({ visible: true })
       await replyContext.getByText('Replying to Parent Author', { exact: true }).waitFor()
       await replyContext.getByText('The updated parent excerpt.', { exact: true }).waitFor()
       await replyContext.getByText('Parent edited', { exact: true }).waitFor()
@@ -251,7 +252,7 @@ try {
       const preview = page.getByRole('region', { name: 'Preview · Replying to Parent Author' })
       await preview.waitFor()
       const previewCard = preview.locator('xpath=ancestor::*[@data-slot="card"][1]')
-      await previewCard.locator(parentSelector).getByText('The updated parent excerpt.', { exact: true }).waitFor()
+      await previewCard.locator(parentSelector).filter({ visible: true }).getByText('The updated parent excerpt.', { exact: true }).waitFor()
       await preview.getByRole('button', { name: 'Back to editing' }).click()
       assert.equal(await field.inputValue(), 'Reply composed in the app')
       await replyContext.getByText('The updated parent excerpt.', { exact: true }).waitFor()
@@ -317,7 +318,7 @@ try {
       const assertThreadTarget = async (id, label) => {
         const thread = page.getByRole('list', { name: 'Thread' })
         const selected = thread.locator('[aria-current="location"]')
-        await selected.locator('a[href="#' + id + '"] > time').waitFor()
+        await selected.locator('a' + href(id) + ' > time').waitFor()
         assert.equal(await selected.count(), 1)
         assert.equal(await selected.getAttribute('aria-label'), label)
         assert.equal(await selected.locator('[data-slot="card"]').evaluate(card =>
@@ -336,7 +337,7 @@ try {
       await page.goto(origin + '/app#' + linkedReply)
       await assertThreadTarget(linkedReply, 'Selected reply')
       const rootTimestamp = page.getByRole('list', { name: 'Thread' })
-        .locator('a[href="#' + threadRoot + '"]').filter({ has: page.locator('time') })
+        .locator('a' + href(threadRoot)).filter({ has: page.locator('time') })
       await rootTimestamp.click()
       await assertThreadTarget(threadRoot, 'Selected post')
       await page.goBack()
@@ -348,7 +349,7 @@ try {
       await assertThreadTarget(deepLink, 'Selected reply')
       const thread = page.getByRole('list', { name: 'Thread' })
       const target = thread.locator('[aria-current="location"]')
-      const timestamp = id => thread.locator('a[href="#' + id + '"] > time')
+      const timestamp = id => thread.locator('a' + href(id) + ' > time')
       await deliver(lateParent)
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
       await timestamp(lateParent.id).waitFor()
@@ -366,6 +367,39 @@ try {
       await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
       assert.ok(Math.abs(await page.evaluate(() => scrollY) - readingPosition) < 3,
         'The app snapped back to the link after the reader began scrolling')
+
+      await page.goto(origin + '/app#' + parent)
+      const react = parentCard.getByRole('button', { name: 'React', exact: true })
+      await react.click()
+      const thumbs = page.getByRole('button', { name: '👍', exact: true })
+      await thumbs.click()
+      await parentCard.getByRole('button', { name: 'React, 1 reaction', exact: true }).waitFor()
+      await page.waitForFunction(() => !document.querySelector('[aria-label="Reactions"] button')?.disabled)
+      await page.reload()
+      await parentCard.getByRole('button', { name: 'React, 1 reaction', exact: true }).click()
+      assert.equal(await thumbs.getAttribute('aria-pressed'), 'true')
+      await thumbs.click()
+      await react.waitFor()
+      await page.keyboard.press('Escape')
+      const repost = parentCard.getByRole('button', { name: 'Repost or quote' })
+      await repost.click()
+      await page.getByRole('menuitem', { name:'Repost', exact:true }).click()
+      await parentCard.getByText(/reposted/).waitFor()
+      await repost.click()
+      await page.getByRole('menuitem', { name:'Undo repost' }).click()
+      await parentCard.getByText(/reposted/).waitFor({state:'hidden'})
+      await repost.click()
+      await page.getByRole('menuitem', { name:'Quote' }).click()
+      await page.getByRole('textbox', { name:'Quote post' }).fill('My comment on the original')
+      await page.getByRole('button', { name: 'Preview', exact: true }).click()
+      const quoteSaved = page.waitForResponse(r => new URL(r.url()).pathname === '/api/application' && r.request().method() === 'POST' && r.ok())
+      await page.getByRole('button', { name: 'Publish', exact: true }).click()
+      const quoteRecord = (await quoteSaved).request().postDataJSON()
+      const quote = await protocol.verify(quoteRecord.signature, quoteRecord.content)
+      assert.equal(quote.parsed.type, 'quote')
+      assert.equal(quote.parsed.target, parent)
+      assert.equal(quote.parsed.body, 'My comment on the original')
+      assert.equal(quote.parsed.reply, undefined)
     }
     await context.close()
   }

@@ -1,0 +1,58 @@
+import { chromium } from '../../shared/node_modules/playwright/index.mjs'
+import { createServer } from 'vite'
+import assert from 'node:assert/strict'
+
+const fixture = `
+import {createRoot} from 'react-dom/client'
+import {PostCard} from '/src/PostCard.jsx'
+import '/src/index.css'
+const id = 'A'.repeat(43)+'='
+const actor = i => ({ id: String(i), author: String(i).repeat(43)+'=', parsed:{name:'Reader '+i} })
+const activity = { reactions:[['👍',[1,2,3,4].map(actor)],['❤️',[4,5].map(actor)]], reposts:[], quotes:[] }
+const post = { id, author:id, timestamp:Date.now()-120000, parsed:{name:'dot',body:'A shared sync path for images, posts and Git updates. One less thing to maintain.'} }
+const root = createRoot(document.getElementById('root'))
+window.draw = activity => root.render(<PostCard post={post} identity={actor(1).author} versions={[]} replyCount={2} activity={activity}
+  onInteract={(_,operation)=>window.action=operation} onCompose={kind=>window.composed=kind}/>)
+window.draw(activity)
+`
+const server = await createServer({ server:{ host:'127.0.0.1',port:0 }, plugins:[{
+  name:'fixture', resolveId(id){ if(id==='/fixture.jsx') return id },
+  load(id){ if(id==='/fixture.jsx') return fixture },
+  transformIndexHtml:{ order:'pre', handler:()=>'<html class="dark"><head></head><body style="padding:16px"><div id="root"></div><script type="module" src="/fixture.jsx"></script></body></html>' }
+}] })
+await server.listen()
+const browser = await chromium.launch()
+try {
+  const page = await browser.newPage({ colorScheme:'dark', deviceScaleFactor:2 })
+  page.on('pageerror', e=>console.error(e.message))
+  page.on('console', m=>{ if(m.type()==='error') console.error(m.text().slice(0,300)) })
+  await page.goto(server.resolvedUrls.local[0])
+  const footer = page.locator('.social-actions')
+  await footer.waitFor({ timeout:8000 })
+  await page.evaluate(()=>document.fonts.ready)
+  for (const width of [680,320,390]) {
+    await page.setViewportSize({ width,height:600 })
+    const height = await page.locator('#root').evaluate(el=>Math.ceil(el.getBoundingClientRect().bottom)+16)
+    if(process.env.PREVIEW) await page.screenshot({path:process.env.PREVIEW+'/'+width+'.png',clip:{ x:0,y:0,width,height }})
+    assert(await footer.evaluate(el=>el.scrollWidth<=el.clientWidth), 'overflow at '+width)
+  }
+  await page.getByLabel('Repost or quote').click()
+  await page.getByRole('menuitem',{name:'Quote'}).click()
+  assert.equal(await page.evaluate(()=>window.composed),'quote')
+  await page.getByRole('button',{name:'React, 6 reactions',exact:true}).click()
+  await page.getByRole('button',{name:'👍',exact:true}).click()
+  assert.deepEqual(await page.evaluate(()=>window.action),{type:'reaction',emoji:'👍',active:false})
+  await page.locator('summary').first().click()
+  await page.getByText('Reader 1').waitFor()
+  await page.keyboard.press('Escape')
+  const positions = () => footer.locator('button:visible').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().x))
+  const before = await positions()
+  for (const n of [0,1,1000]) {
+    await page.evaluate(n=>window.draw({ reactions:n ? [['👍',Array.from({length:n},(_,i)=>({author:String(i),id:String(i),parsed:{}}))]] : [] }),n)
+    await page.getByLabel(n ? 'React, '+n+' reaction'+(n===1?'':'s') : 'React',{exact:true}).waitFor()
+    assert.deepEqual(await positions(),before)
+  }
+} finally {
+  await browser.close()
+  await server.close()
+}
