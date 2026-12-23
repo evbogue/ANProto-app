@@ -16,6 +16,7 @@ import { Feed } from './Feed'
 import { searchQuery, socialHref, socialTarget } from './messages'
 import { useHash, usePreference } from './hooks/use-preview-state'
 import { readPublicIdentity, remotePreviewFeed } from './social'
+import { interactionIntent } from './interaction-intent'
 import { adoptGuestFollows } from './hooks/use-follows'
 import { Profile } from './Profile'
 import { ChoosePublicKey } from './ChoosePublicKey'
@@ -107,18 +108,24 @@ export default function App() {
   const readOnly = remotePreviewFeed && !identity
   const [identityError, setIdentityError] = useState(false)
   const [siteApp] = useState(() => location.pathname === '/app' || document.querySelector('meta[name="author-homepage"]')?.content === '1')
-  const interaction = siteApp && new URLSearchParams(location.search).get('interact')
+  const [interaction, setInteraction] = useState(() => interactionIntent(location.search, hash))
   useEffect(() => {
-    if (siteApp && location.pathname === '/app' && (identity || new URLSearchParams(location.search).get('home') === '1')) {
-      const params = new URLSearchParams(location.search)
-      params.delete('home')
-      if (identity) params.delete('interact')
-      const query = params.toString()
-      history.replaceState(history.state, '', '/' + (query ? '?' + query : '') + location.hash)
+    const url = new URL(location.href)
+    const returnHome = siteApp && url.pathname === '/app' && (identity || url.searchParams.get('home') === '1')
+    if (returnHome) {
+      url.pathname = '/'
+      url.searchParams.delete('home')
     }
-  }, [identity, siteApp])
-  const joining = interaction === 'reply' || interaction === 'follow'
-  const [choosingKey, setChoosingKey] = useState(joining)
+    if (identity && interactionIntent(url.search, hash)) url.searchParams.delete('interact')
+    if (url.href !== location.href) history.replaceState(history.state, '', url)
+  }, [identity, siteApp, hash])
+  const joining = Boolean(interaction?.id)
+  const [choosingKey, setChoosingKey] = useState(Boolean(interaction))
+  useEffect(() => {
+    if (!identity) return
+    setChoosingKey(false)
+    if (interaction && (interaction.action !== 'react' || socialTarget(hash)?.id !== interaction.id)) setInteraction(null)
+  }, [hash, identity, interaction])
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [profileSetup, setProfileSetup] = useState(null)
@@ -162,7 +169,28 @@ export default function App() {
   function finishInteractionSetup(key) {
     setIdentity(key)
     setChoosingKey(false)
-    history.replaceState(history.state, '', location.pathname + location.hash)
+    // Keep the signed target, including after restoring a backup. Remove only
+    // the entry action; unrelated URL parameters still belong to the visitor.
+    const url = new URL(location.href)
+    url.searchParams.delete('interact')
+    history.replaceState(history.state, '', url)
+    if (interaction?.action !== 'react') setInteraction(null)
+  }
+
+  function chooseReaction(post) {
+    setInteraction({ action: 'react', id: post.id })
+    if (socialTarget(hash)?.id !== post.id) location.hash = socialHref(post.id)
+    setChoosingKey(true)
+  }
+
+  function changeKeyDialog(open) {
+    setChoosingKey(open)
+    if (!open && !identity) {
+      setInteraction(null)
+      const url = new URL(location.href)
+      url.searchParams.delete('interact')
+      history.replaceState(history.state, '', url)
+    }
   }
 
   async function finishKeySetup(key) {
@@ -265,7 +293,7 @@ export default function App() {
             </div>
             <Settings theme={theme} setTheme={setTheme} open={settingsOpen} onOpenChange={setSettingsOpen} hideTrigger />
             {!identity && (identity !== undefined || identityError) &&
-              <ChoosePublicKey open={choosingKey} setOpen={setChoosingKey} unavailable={identityError && identity === undefined}
+              <ChoosePublicKey open={choosingKey} setOpen={changeKeyDialog} unavailable={identityError && identity === undefined}
                 onReady={setIdentity} onChoose={finishKeySetup} onRestore={joining ? finishInteractionSetup : openIdentityProfile} />}
             <Profile {...profile} />
           </div>
@@ -279,6 +307,9 @@ export default function App() {
                 draft={draft} setDraft={setDraft} composer={composer} profileSetup={profileSetup}
                 composerOpen={composerOpen} setComposerOpen={setComposerOpen} composeTrigger={composeTrigger}
                 onInlineComposingChange={setInlineComposing}
+                reactionTarget={interaction?.action === 'react' ? interaction.id : null}
+                onReactionOpened={() => setInteraction(null)}
+                onChooseReaction={identity === undefined && !identityError ? undefined : chooseReaction}
                 onChooseKey={identity === undefined && !identityError ? undefined : () => setChoosingKey(true)} />
             </section>
             {about && (

@@ -124,7 +124,7 @@ function useVirtualPage({ target, threadRows, visiblePage, blocked, sentReplies,
   }, [target, threadRows, visiblePage, blocked, sentReplies, searching, byId])
 }
 
-export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, draft, setDraft, composer, profileSetup, onChooseKey, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange }) {
+export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, draft, setDraft, composer, profileSetup, onChooseKey, reactionTarget, onReactionOpened, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange }) {
   const [draftAttachments, setDraftAttachments] = useState([])
   const draftMediaInput = useRef(null)
   const actionMediaInput = useRef(null)
@@ -424,7 +424,8 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           onToggleBranch={threadIds.has(post.id) && !threadPath.has(post.id) ? () => toggleBranch(post.id) : undefined}
           hidden={moderation.hidden?.includes(post.id)} muted={moderation.muted?.includes(post.author)}
           blocked={blocked(post.author)} onCompose={beginComposition} onModerate={toggleModeration}
-          composeDisabled={Boolean(busy) || pending !== false || identity === undefined} readOnly={readOnly} />
+          composeDisabled={Boolean(busy) || pending !== false || identity === undefined} readOnly={readOnly}
+          openReaction={selected && reactionTarget === post.id} onReactionOpened={onReactionOpened} onChooseReaction={onChooseReaction} />
         {!readOnly && composition?.post?.id === post.id && renderInlineComposer(composition)}
         {inlineStatus && post.id === statusTarget && <div className="mt-2 space-y-2">{renderDeliveryStatus()}</div>}
         {repliesByParent.get(post.id)?.map(reply => (

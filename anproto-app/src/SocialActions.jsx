@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Popover } from 'radix-ui'
 import { MessageSquare, Repeat2, Quote, SmilePlus, ChevronRight, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -10,8 +10,8 @@ import './social-actions.css'
 const EmojiPicker = lazy(() => import('./EmojiPicker'))
 const count = n => n ? (n > 99 ? '99+' : n) : null
 
-function Panel({ label, trigger, children }) {
-  return <Popover.Root>
+function Panel({ label, trigger, children, open, onOpenChange }) {
+  return <Popover.Root open={open} onOpenChange={onOpenChange}>
     <Popover.Trigger asChild>{trigger}</Popover.Trigger>
     <Popover.Portal>
       <Popover.Content aria-label={label} side="top" sideOffset={6} collisionPadding={10}
@@ -22,12 +22,19 @@ function Panel({ label, trigger, children }) {
   </Popover.Root>
 }
 
-export function SocialActions({ onDetails, post, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, selected, branchExpanded, onToggleBranch }) {
+export function SocialActions({ onDetails, post, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, selected, branchExpanded, onToggleBranch, openReaction, onReactionOpened, onChooseReaction }) {
   const { reactions = [], reposts = [] } = activity || {}
   const reposted = reposts.some(row => row.author === identity)
   const disabled = composeDisabled || !identity
   const menuTrigger = useRef(null)
   const openingQuote = useRef(false)
+  const [reactionOpen, setReactionOpen] = useState(false)
+  useEffect(() => {
+    if (openReaction && identity && !readOnly && !composeDisabled) {
+      setReactionOpen(true)
+      onReactionOpened?.()
+    }
+  }, [openReaction, identity, readOnly, composeDisabled, onReactionOpened])
   function quote() {
     openingQuote.current = true
     onCompose('quote', post, '', { currentTarget: menuTrigger.current })
@@ -42,7 +49,9 @@ export function SocialActions({ onDetails, post, identity, activity, onInteract,
     {onToggleBranch && replyCount > 0 && <Button size="icon" variant="ghost" aria-label="Toggle replies"
       aria-expanded={branchExpanded} onClick={onToggleBranch}>{branchExpanded ? <ChevronDown/> : <ChevronRight/>}</Button>}
     {readOnly ? <Button size="icon" variant="ghost" aria-label="View post activity" title="View post activity" onClick={onDetails}><SmilePlus/></Button> :
-    <Panel label="Reactions" trigger={
+    !identity ? <Button size="icon" variant="ghost" aria-label="React — create a keypair" title="React — create a keypair"
+      disabled={!onChooseReaction} onClick={() => onChooseReaction(post)}><SmilePlus/></Button> :
+    <Panel label="Reactions" open={reactionOpen} onOpenChange={setReactionOpen} trigger={
       <Button size="icon" variant="ghost" aria-label="React" title="React">
         <SmilePlus/>
       </Button>}>

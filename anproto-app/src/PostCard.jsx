@@ -20,7 +20,7 @@ import { SocialActions } from './SocialActions'
 const actionClass = 'max-sm:px-1.5 text-muted-foreground hover:bg-accent focus-visible:bg-accent dark:hover:bg-accent'
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, collapseBody = false }) {
+export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, openReaction, onReactionOpened, onChooseReaction, collapseBody = false }) {
   const [dialog, setDialog] = useState(null)
   const historyTrigger = useRef(null)
   const [selectedEmoji, setSelectedEmoji] = useState(null)
@@ -89,7 +89,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
         {!concealed && <ReactionStrip profiles={profiles} onDetails={showActivity} {...{ post, activity, identity, readOnly, composeDisabled, onInteract }} />}
       </CardContent>
       <CardFooter className="social-actions flex justify-between bg-transparent px-2 py-0">
-        {!concealed && <SocialActions onDetails={event => showActivity(event.currentTarget)} {...{ post, selected, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, branchExpanded, onToggleBranch }} />}
+        {!concealed && <SocialActions onDetails={event => showActivity(event.currentTarget)} {...{ post, selected, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, branchExpanded, onToggleBranch, openReaction, onReactionOpened, onChooseReaction }} />}
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className={concealed ? actionClass + ' ml-auto' : actionClass} aria-label="More message actions"><Ellipsis /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
@@ -131,8 +131,15 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
               ))}
             </ol>
           )}
-          {dialog === 'activity' && !concealed && <ActivityPanel {...{ activity, replies, profiles, edits }}
-            initialEmoji={selectedEmoji} close={() => setDialog(null)} />}
+          {dialog === 'activity' && !concealed && <>
+            <ActivityPanel {...{ activity, replies, profiles, edits }}
+              initialEmoji={selectedEmoji} close={() => setDialog(null)} />
+            {!identity && onChooseReaction && <Button onClick={() => {
+              historyTrigger.current = null
+              setDialog(null)
+              onChooseReaction(post)
+            }}>React — create a keypair</Button>}
+          </>}
           {dialog === 'raw' && (
             <pre className="max-h-[60vh] overflow-auto rounded-md bg-muted p-3 text-xs">{latest.signature}{'\n\n'}{latest.content}</pre>
           )}
