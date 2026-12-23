@@ -1,4 +1,4 @@
-// Black-on-white QR with a four-module quiet zone, shared by both renderers.
+// QR with a four-module quiet zone, shared by both renderers.
 export function qrGeometry(qrcode, link) {
   const code = qrcode(0, 'M')
   code.addData(link, 'Byte')

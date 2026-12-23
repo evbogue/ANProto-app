@@ -182,7 +182,12 @@ try {
       URL.revokeObjectURL(source)
       return { pixels: Array.from(ctx.getImageData(0, 0, size, size).data), size }
     })
-    return jsQR(Uint8ClampedArray.from(pixels), size, size, { inversionAttempts: 'dontInvert' })?.data
+    // Some QR readers normalize inverted matrices before locating the
+    // finder patterns. Test both polarities on the actual rendered colors.
+    const original = Uint8ClampedArray.from(pixels)
+    const inverted = original.map((value, i) => i % 4 === 3 ? value : 255 - value)
+    return jsQR(original, size, size, { inversionAttempts: 'dontInvert' })?.data
+      || jsQR(inverted, size, size, { inversionAttempts: 'dontInvert' })?.data
   }
   // The signed-out page already contains persisted short links, so copying
   // and showing a QR code do not require a session or a network round trip.
@@ -227,6 +232,27 @@ try {
       await modal.getByText('Preparing short link…').waitFor({ state: 'hidden' })
       await code.waitFor()
       await modal.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished.catch(() => {}))))
+      const colors = await code.evaluate(el => ({
+        background: getComputedStyle(el.closest('[role="dialog"],dialog')).backgroundColor,
+        qrBg: getComputedStyle(el.querySelector('rect')).fill,
+        qrFg: getComputedStyle(el.querySelector('path')).fill,
+      }))
+      assert.equal(colors.qrBg, colors.background, 'QR quiet zone blends into dialog')
+      // App colors can be serialized as oklch(), so compare the actual
+      // rasterized pixel brightness instead of interpreting those components.
+      const inverted = await code.evaluate(el => {
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 1
+        const ctx = canvas.getContext('2d')
+        const mean = shape => {
+          ctx.fillStyle = getComputedStyle(el.querySelector(shape)).fill
+          ctx.fillRect(0,0,1,1)
+          const [r,g,b] = ctx.getImageData(0,0,1,1).data
+          return .2126*r + .7152*g + .0722*b
+        }
+        return mean('path') > mean('rect')
+      })
+      assert.equal(inverted, width !== 1024, 'dark inverts the QR modules')
       const box = await code.boundingBox()
       assert.ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= height)
       assert.equal(await decodeVisibleCode(code), staticProfileLink)

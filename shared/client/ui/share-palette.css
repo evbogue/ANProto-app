@@ -104,3 +104,7 @@ button.reaction-chip { cursor: pointer; }
   max-width: min(24rem, calc(100dvh - 6rem)); aspect-ratio: 1;
   border-radius: .375rem;
 }
+
+/* The quiet zone blends into the actual modal, in either color scheme. */
+.share-qr-code .share-qr-bg { fill: var(--popover, var(--card)); }
+.share-qr-code .share-qr-fg { fill: var(--popover-foreground, var(--foreground)); }

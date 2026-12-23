@@ -23,8 +23,8 @@ export function ShareQr({ link }) {
       {code?.path
         ? <svg role="img" aria-label="QR code for the share link" viewBox={`0 0 ${code.size} ${code.size}`}
             className="share-qr-code" shapeRendering="crispEdges">
-            <rect width={code.size} height={code.size} fill="#fff" />
-            <path d={code.path} fill="#000" />
+            <rect width={code.size} height={code.size} className="share-qr-bg" />
+            <path d={code.path} className="share-qr-fg" />
           </svg>
         : <p role="status" className="text-xs text-muted-foreground">
             {code?.error ? 'Couldn’t create a QR code. Use Share to copy the link.' : 'Preparing QR code…'}

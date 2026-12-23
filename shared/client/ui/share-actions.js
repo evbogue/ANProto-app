@@ -157,8 +157,8 @@ if (shareDialog) {
       svg.setAttribute('viewBox', `0 0 ${size} ${size}`)
       svg.setAttribute('shape-rendering', 'crispEdges')
       svg.classList.add('share-qr-code')
-      shape('rect', { width: size, height: size, fill: '#fff' })
-      shape('path', { d: path, fill: '#000' })
+      shape('rect', { width: size, height: size, class: 'share-qr-bg' })
+      shape('path', { d: path, class: 'share-qr-fg' })
       codePanel.append(svg)
       setStatus('')
     } catch {
