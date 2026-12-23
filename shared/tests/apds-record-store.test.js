@@ -147,7 +147,12 @@ test('Git, media and social records share the app and APDS sync contract', async
   const exact = '/records/sync?' + new URLSearchParams({ id: repository.id })
   assert.deepEqual(await (await read(exact)).json(), await (await fetch(relay.origin + exact)).json())
   const block = '/andfs/blocks/' + manifestHash
-  assert.deepEqual(new Uint8Array(await (await read(block)).arrayBuffer()), new Uint8Array(await (await fetch(relay.origin + block)).arrayBuffer()))
+  const blockResponse = await read(block)
+  assert.equal(blockResponse.headers.get('cache-control'), 'public, max-age=31536000, immutable')
+  assert.deepEqual(new Uint8Array(await blockResponse.arrayBuffer()), new Uint8Array(await (await fetch(relay.origin + block)).arrayBuffer()))
+  const missingBlock = await read('/andfs/blocks/' + 'A'.repeat(43))
+  assert.equal(missingBlock.status, 404)
+  assert.equal(missingBlock.headers.get('cache-control'), 'no-store')
   // The old read and Git-only routes no longer serve an alternate archive.
   assert.equal((await read('/api/application')).status, 405)
   assert.equal((await read('/api/record-sync')).status, 404)

@@ -43,6 +43,9 @@ export function createStaticHandler({ root, privatePaths = [] }) {
       const modified = stat.mtime.toUTCString()
       const etag = `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`
       const headers = new Headers({ 'content-type': types[extname(file).toLowerCase()] || 'application/octet-stream', 'last-modified': modified, etag, 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff' })
+      if (/^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/.test(pathname)) {
+        headers.set('cache-control', 'public, max-age=31536000, immutable')
+      }
       const match = request.headers.get('if-none-match')
       if ((match && (match === '*' || match.split(/,\s*/).includes(etag))) || (!match && request.headers.has('if-modified-since') && Date.parse(request.headers.get('if-modified-since')) >= Date.parse(modified))) return new Response(null, { status: 304, headers })
       let start = 0, end = stat.size, status = 200
@@ -55,6 +58,7 @@ export function createStaticHandler({ root, privatePaths = [] }) {
         }
         if (!parts || (!parts[1] && !parts[2]) || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start >= end || start < 0 || end > stat.size) {
           headers.set('content-range', `bytes */${stat.size}`)
+          headers.delete('cache-control')
           return new Response(null, { status: 416, headers })
         }
         status = 206; headers.set('content-range', `bytes ${start}-${end - 1}/${stat.size}`)

@@ -23,7 +23,7 @@ const fixture = async ({ withAPDS = true } = {}) => {
   const root = await fs.mkdtemp(join(tmpdir(), 'wiredove-server-'))
   const data = join(root, 'private-state')
   await fs.mkdir(data)
-  for (const name of ['index.html', 'client/test.js', 'vendor/test.js']) {
+  for (const name of ['index.html', 'client/test.js', 'vendor/test.js', 'assets/app-Abcd1234.js', 'assets/plain.js']) {
     await fs.mkdir(resolve(root, name, '..'), { recursive: true })
     await fs.writeFile(join(root, name), name.endsWith('.html') ? '<!doctype html><title>ANProto App</title>' : '/* fixture */')
   }
@@ -132,6 +132,30 @@ test('Node HTTP routes, signatures, media, notifications and disk restart', asyn
       assert.equal((await get('/', { headers: { 'if-none-match': response.headers.get('etag') } })).status, 304)
       const partial = await get('/', { headers: { range: 'bytes=0-3' } }); assert.equal(partial.status, 206); assert.equal(await partial.text(), text.slice(0, 4))
       assert.equal((await get('/', { headers: { range: 'bytes=99999-' } })).status, 416)
+      const immutable = 'public, max-age=31536000, immutable'
+      const asset = '/assets/app-Abcd1234.js'
+      const assetResponse = await get(asset)
+      assert.equal(assetResponse.status, 200)
+      assert.equal(assetResponse.headers.get('cache-control'), immutable)
+      for (const init of [
+        { method: 'HEAD' },
+        { headers: { 'if-none-match': assetResponse.headers.get('etag') } },
+        { headers: { range: 'bytes=0-3' } },
+      ]) {
+        const cached = await get(asset, init)
+        assert.equal(cached.status, init.method === 'HEAD' ? 200 : init.headers.range ? 206 : 304)
+        assert.equal(cached.headers.get('cache-control'), immutable)
+      }
+      for (const [path, init, status] of [
+        ['/assets/missing-Abcd1234.js', {}, 404],
+        [asset, { headers: { range: 'bytes=99999-' } }, 416],
+        ['/assets/plain.js', {}, 200],
+        ['/', {}, 200],
+      ]) {
+        const uncached = await get(path, init)
+        assert.equal(uncached.status, status)
+        assert.notEqual(uncached.headers.get('cache-control'), immutable)
+      }
       for (const path of ['/client/test.js', '/vendor/test.js']) assert.equal((await get(path)).headers.get('access-control-allow-origin'), '*')
       await fs.symlink(f.env.VAPID_CONFIG_PATH, join(f.root, 'leaked.json'))
       for (const path of ['/config.json', '/private-state/vapid.json', '/leaked.json', '/.git/config', '/%2egit/config', '/data%2Fsubscriptions.json', '/node_modules/web-push/package.json', '/app-embed.js', '/embed.js', '/dist/app-v1/app-embed.js', '/missing']) assert.equal((await get(path)).status, 404, path)

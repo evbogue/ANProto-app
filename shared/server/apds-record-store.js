@@ -31,7 +31,8 @@ export const createApdsRecordStore = ({ origin, fetchImpl = fetch, onSaved = () 
       try {
         const response = await requestAPDS(url.pathname)
         return new Response(response.body, { status: response.status, headers: {
-          'content-type': 'application/octet-stream', 'cache-control': 'no-store',
+          'content-type': 'application/octet-stream',
+          'cache-control': response.status === 200 ? 'public, max-age=31536000, immutable' : 'no-store',
         } })
       } catch { return unavailable() }
     }
