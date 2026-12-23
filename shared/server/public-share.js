@@ -334,6 +334,9 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
         edited: Boolean(edit),
         versions,
         activity: summarize(interactions.get(item.id)),
+        directReplies: byParent.get(webID(item.id)) || [],
+        activityBody: row => homepage && webID(row.author) !== homepageAuthor
+          ? '' : (editOf(row) || row).parsed.body,
         quoted: item.parsed.type === 'quote' ? posts.get(webID(item.parsed.target)) : null,
         replyCount: replyCountOf(item),
         rawSignature: edit ? edit.signature : item.signature,
@@ -369,15 +372,21 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
     const previewImage = firstImage && { path: imagePaths.get(firstImage.src), alt: firstImage.alt }
     const avatarItems = new Map(cards.map(item => [item.id, item]))
     for (const item of cards) {
-      for (const [, rows] of item.activity?.reactions || []) {
-        for (const row of rows.slice(0, 3)) avatarItems.set(row.id, row)
+      for (const rows of [item.directReplies, item.activity.reposts, item.activity.quotes,
+        ...item.activity.reactions.map(([, rows]) => rows)]) {
+        for (const row of rows) avatarItems.set(row.id, row)
       }
       const parentID = item.replyContext?.id
       const parent = parentID && posts.get(webID(parentID))
       if (parent) avatarItems.set(parent.id, parent)
     }
+    const photos = new Map()
+    function photo(image) {
+      if (!photos.has(image)) photos.set(image, resolveAvatarPath(image))
+      return photos.get(image)
+    }
     const avatarPaths = new Map(await Promise.all([...avatarItems.values()].map(async item =>
-      [item.id, await resolveAvatarPath(profileOf(item).image?.value) || await resolveAvatarPath(item.parsed.image)])))
+      [item.id, await photo(profileOf(item).image?.value) || await photo(item.parsed.image)])))
     const profileAvatar = profile ? await resolveAvatarPath(profile.parsed.image) : null
     const authorProfilesPlain = Object.fromEntries([...authorProfiles].map(([author, profile]) => [author, {
       name: profile.name?.value, image: profile.image?.value,

@@ -1,3 +1,4 @@
+import { activityPanel, activityLabels } from '../client/ui/activity-panel.js'
 import { attachmentDisplayBody, isAndFSPlayableMedia } from '../client/andfs.js'
 import { isMessageHash } from '../client/protocol.js'
 import { anprotoMark } from '../client/ui/anproto-mark.js'
@@ -153,7 +154,7 @@ function card(post, ctx, depth = null) {
   const shareURL = canonicalOrigin + staticHref
   const replyHref = sitePage ? '/app?interact=reply#' + post.id : appHref(post.id)
   const replyCount = post.replyCount || 0
-  const { reactions = [], reposts = [], quotes = [] } = post.activity || {}
+  const { reactions = [] } = post.activity || {}
   const chips = reactions.map(([emoji, rows]) => {
     const people = rows.slice(0, 3)
     const preview = escape(reactionPreview(people.map(row => nameOf(row, authorProfiles)), rows.length))
@@ -162,16 +163,27 @@ function card(post, ctx, depth = null) {
       const initials = Array.from(nameOf(row, authorProfiles).trim()).slice(0, 2).join('').toUpperCase()
       return `<span class="reaction-face">${src ? `<img src="${escape(src)}" alt="" loading="lazy">` : escape(initials)}</span>`
     }).join('')
-    return `<details class="reaction-chip-details" name="reactions-${webID(post.id)}"><summary class="reaction-chip" aria-label="View who reacted with ${escape(emoji)}, ${rows.length}. ${preview}">
+    return `<details class="reaction-chip-details" name="reactions-${webID(post.id)}"><summary class="reaction-chip" data-activity-emoji="${escape(emoji)}" aria-label="View who reacted with ${escape(emoji)}, ${rows.length}. ${preview}">
       <span>${escape(emoji)}</span><span class="reaction-faces" aria-hidden="true">${faces}</span><span class="reaction-total">${rows.length}</span>
       <span aria-hidden="true" class="reaction-preview">${escape(emoji)} ${preview}</span></summary>
       <div class="reaction-who"><strong>${escape(emoji)} · ${rows.length}</strong>${rows.map(row =>
         `<a class="card-menu-link" href="/${webID(row.author)}">${escape(nameOf(row, authorProfiles))}</a>`).join('')}</div></details>`
   }).join('')
   const compact = n => n > 99 ? '99+' : n || ''
-  const activity = [...reactions, ['Reposts', reposts], ['Quotes', quotes]].filter(([,rows]) => rows.length)
-    .map(([label,rows]) => `<details><summary>${escape(label)} · ${rows.length}</summary>${rows.map(row =>
-      `<a class="card-menu-link" href="/${webID(label === 'Quotes' ? row.id : row.author)}">${escape(nameOf(row, authorProfiles))}</a>`).join('')}</details>`).join('')
+  const { entries, filters, emojis } = activityPanel(post.activity, post.directReplies)
+  const buttons = (options, label) => `<div class="activity-filters" role="group" aria-label="${label}" hidden>${options.map(([key, count]) =>
+    `<button type="button" aria-pressed="${key === 'All'}" data-filter="${escape(key)}">${escape(key)} ${count}</button>`).join('')}</div>`
+  const activity = entries.length ? `<div class="activity-panel">${buttons(filters, 'Activity type')}${buttons(emojis, 'Reaction emoji')}
+    <div class="activity-rows">${entries.map(({ kind, row, emoji }) => {
+      const name = nameOf(row, authorProfiles)
+      const src = avatarPaths?.get(row.id)
+      const avatar = src ? `<img loading="lazy" alt="" src="${escape(src)}">` : escape(clip(name, 2).toUpperCase())
+      const excerpt = kind === 'Replies' || kind === 'Quotes'
+        ? `<a class="activity-excerpt" href="/${webID(row.id)}">${escape(clip(post.activityBody?.(row) ?? row.parsed.body, 160) || 'View message')}</a>` : ''
+      return `<div class="activity-row" data-kind="${kind}" data-emoji="${escape(emoji)}">
+        <a href="/${webID(row.author)}"><span class="avatar" aria-hidden="true">${avatar}</span><strong>${escape(name)}</strong></a>
+        <span>${escape(emoji || activityLabels[kind])}</span><time datetime="${new Date(row.timestamp).toISOString()}">${human(row.timestamp)}</time>${excerpt}</div>`
+    }).join('')}</div></div>` : ''
   const quote = post.parsed.type === 'quote' ? `<a class="quoted-post" href="/${webID(post.parsed.target)}">${post.quoted ? escape(nameOf(post.quoted,authorProfiles) + ' · ' + post.quoted.parsed.body.slice(0,180)) : 'View original post'}</a>` : ''
   const context = post.replyContext
   const versions = post.versions || []
@@ -185,10 +197,10 @@ function card(post, ctx, depth = null) {
   ${chips ? `<div class="reaction-strip" role="group" aria-label="Post reactions">${chips}</div>` : ''}<footer class="card-actions">
     <a class="card-action" aria-label="Reply" href="${escape(replyHref)}">${replyIcon}${compact(replyCount)}</a>
     <details class="card-menu reactions"><summary aria-label="View post activity">${reactIcon}</summary>
-      <div class="card-menu-body"><strong>Post activity</strong>${activity || '<p>No activity yet.</p>'}<a class="card-menu-link" href="${escape(appHref(post.id))}">React in app</a></div></details>
+      <div class="card-menu-body"><strong tabindex="-1">Post activity</strong>${activity || '<p>No activity yet.</p>'}<a class="card-menu-link" href="${escape(appHref(post.id))}">React in app</a></div></details>
     <a class="card-action" aria-label="Repost or quote in app" href="${escape(appHref(post.id))}">${repeatIcon}</a>
     <button class="card-action" type="button" data-copy="${escape(shareURL)}" aria-label="Copy link">${shareIcon}</button>
-    <details class="card-menu"><summary aria-label="More message actions">…</summary><div class="card-menu-body"><a class="card-menu-link" href="${escape(staticHref)}">${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}</a>${history}<details class="card-menu-item"><summary>Raw</summary><pre class="raw">${escape(post.rawSignature || post.signature)}\n\n${escape(post.rawContent || post.content)}</pre></details><a class="card-menu-link" href="${escape(appHref(post.id))}">Open in app</a></div></details>
+    <details class="card-menu"><summary aria-label="More message actions">…</summary><div class="card-menu-body"><a class="card-menu-link" href="${escape(staticHref)}">${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}</a><button class="card-menu-link" data-open-activity hidden>Post activity</button>${history}<details class="card-menu-item"><summary>Raw</summary><pre class="raw">${escape(post.rawSignature || post.signature)}\n\n${escape(post.rawContent || post.content)}</pre></details><a class="card-menu-link" href="${escape(appHref(post.id))}">Open in app</a></div></details>
   </footer></article>`
 }
 

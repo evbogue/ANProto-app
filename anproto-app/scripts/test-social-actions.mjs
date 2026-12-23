@@ -7,11 +7,11 @@ import {createRoot} from 'react-dom/client'
 import {PostCard} from '/src/PostCard.jsx'
 import '/src/index.css'
 const id = 'A'.repeat(43)+'='
-const actor = i => ({ id: String(i), author: String(i).repeat(43)+'=', parsed:{name:'Reader '+i} })
-const activity = { reactions:[['👍',[1,2,3,4].map(actor)],['❤️',[4,5].map(actor)]], reposts:[], quotes:[] }
+const actor = i => ({ id: String(i), timestamp: Date.now()-60000, author: String(i).repeat(43)+'=', parsed:{name:'Reader '+i} })
+const activity = { reactions:[['👍',[1,2,3,4].map(actor)],['❤️',[4,5].map(actor)]], reposts:[actor(6)], quotes:[{...actor(7),parsed:{body:"Quote text"}}] }
 const post = { id, author:id, timestamp:Date.now()-120000, parsed:{name:'dot',body:'A shared sync path for images, posts and Git updates. One less thing to maintain.'} }
 const root = createRoot(document.getElementById('root'))
-window.draw = activity => root.render(<PostCard post={post} identity={actor(1).author} versions={[]} replyCount={2} activity={activity}
+window.draw = activity => root.render(<PostCard post={post} identity={actor(1).author} versions={[]} replies={[{...actor(8),timestamp:Date.now(),parsed:{body:"A reply"}}]} replyCount={1} activity={activity}
   onInteract={(_,operation)=>window.action=operation} onCompose={kind=>window.composed=kind}/>)
 window.draw(activity)
 `
@@ -94,13 +94,27 @@ try {
   await chips.first().hover()
   await page.mouse.down()
   await page.getByText('Reader 1').waitFor()
+  const panel = page.getByRole('dialog',{name:'Post activity'})
   await page.mouse.up()
+  await panel.getByRole('button',{name:'👍 4',pressed:true}).waitFor()
+  assert.equal(await panel.locator('.activity-row').count(), 4)
+  await panel.getByRole('button',{name:'❤️ 2'}).click()
+  assert.equal(await panel.locator('.activity-row').count(), 2)
+  await panel.getByRole('button',{name:'All 6'}).click()
+  assert.equal(await panel.locator('.activity-row').count(), 6)
   assert.equal(await page.evaluate(() => window.action), null)
   await page.keyboard.press('Escape')
   await page.getByRole('dialog').waitFor({state:'detached'})
   await page.getByLabel('More message actions').click()
   await page.getByRole('menuitem',{name:'Post activity'}).click()
-  await page.getByRole('dialog',{name:'Post activity'}).waitFor()
+  await panel.getByRole('button',{name:'All 9',pressed:true}).waitFor()
+  assert.equal(await panel.locator('.activity-row').count(), 9)
+  await panel.locator('.activity-row').first().getByText('A reply').waitFor()
+  for (const category of ['Replies','Reposts','Quotes']) {
+    await panel.getByRole('button',{name:category+' 1'}).click()
+    assert.equal(await panel.locator('.activity-row').count(), 1)
+  }
+  await panel.getByRole('link',{name:'Quote text'}).waitFor()
   await page.keyboard.press('Escape')
   await page.getByRole('dialog').waitFor({state:'detached'})
   const favorites = await page.evaluate(async () => {
@@ -131,6 +145,30 @@ try {
     else await chips.first().waitFor({state:'detached'})
     assert.deepEqual(await positions(),before)
   }
+  const touch = await browser.newPage({ hasTouch:true, viewport:{width:375,height:720} })
+  touch.setDefaultTimeout(5000)
+  await touch.goto(server.resolvedUrls.local[0])
+  const heart = touch.locator('.reaction-toggle').last()
+  await heart.waitFor()
+  const box = await heart.boundingBox()
+  const session = await touch.context().newCDPSession(touch)
+  const point = { x:box.x + box.width/2, y:box.y + box.height/2 }
+  const dispatch = (type, ...touchPoints) => session.send('Input.dispatchTouchEvent', {type, touchPoints})
+  await dispatch('touchStart', point)
+  await dispatch('touchMove', {...point, y:point.y+35})
+  await dispatch('touchEnd')
+  await touch.waitForTimeout(550)
+  assert.equal(await touch.getByRole('dialog').count(), 0)
+  await dispatch('touchStart', point)
+  const sheet = touch.getByRole('dialog',{name:'Post activity'})
+  await sheet.getByRole('button',{name:'❤️ 2',pressed:true}).waitFor()
+  await dispatch('touchEnd')
+  await sheet.waitFor()
+  assert.equal(await touch.evaluate(()=>window.action), undefined)
+  await sheet.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+  const bounds = await sheet.boundingBox()
+  assert(Math.abs(bounds.y + bounds.height - 720) < 2, JSON.stringify(bounds))
+  await touch.close()
 } finally {
   await browser.close()
   await server.close()

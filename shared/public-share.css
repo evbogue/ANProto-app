@@ -160,7 +160,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visibl
 .card-actions .reactions > summary { width: 44px; }
 .card-actions > a:first-child { width: 54px; }
 .card-actions svg { width: 18px; height: 18px; }
-.reactions .card-menu-body { left: -44px; right: auto; width: min(16rem, 65vw); }
+.reactions .card-menu-body { left: -44px; right: auto; width: min(24rem, 78vw); }
 .reaction-chip-details[open] .reaction-preview { display: none; }
 .reaction-chip-details > summary { list-style: none; cursor: pointer; }
 .reaction-chip-details > summary::-webkit-details-marker { display: none; }
@@ -168,3 +168,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visibl
 .reaction-who { position: absolute; top: 100%; left: 0; max-width: 100%; z-index: 30; width: min(16rem, 80vw); max-height: 60vh; overflow: auto; margin-top: .25rem; padding: .5rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--card); box-shadow: 0 12px 32px #0004; }
 .reaction-who strong { display: block; padding: .5rem; }
 .quoted-post { display: block; margin-top: .5rem; border: 1px solid var(--border); border-radius: .5rem; padding: .75rem; }
+.activity-panel [hidden], [data-open-activity][hidden] { display: none; }
+.activity-enabled [data-open-activity][hidden] { display: block; border: none; background: transparent; font: inherit; }
+.reactions .activity-panel { margin-top: .5rem; }
+.reaction-chip-details summary { user-select: none; -webkit-touch-callout: none; }

@@ -396,6 +396,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   }
 
   function renderPost(post, { showParent = true, selected = false } = {}) {
+    const replies = visibleReplies(post)
     const repository = messages.byId.get(gitRepositoryId(post))
     const repoName = gitCardType(repository?.parsed) === 'Repository' ? repository.parsed.name.trim() : undefined
     const replyContext = showParent && getReplyContext(replyParentId(post), post.parsed.replyRevision)
@@ -412,7 +413,8 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
         <PostCard profiles={profiles} post={post} activity={messages.activity.get(post.id)} identity={identity} quoted={quoted} onInteract={interact} repoName={repoName} profile={profiles.get(post.author)} replyContext={replyContext} recipientContext={recipientContext} selected={selected} own={post.author === identity}
           collapseBody={routeKind !== 'message'}
           versions={messages.edits.get(post.id) || []}
-          replyCount={visibleReplies(post).length}
+          replyCount={replies.length} edits={messages.edits}
+          replies={replies.filter(row => !moderation.muted?.includes(row.author) && !moderation.hidden?.includes(row.id))}
           branchExpanded={expandedBranches.has(post.id)}
           onToggleBranch={threadIds.has(post.id) && !threadPath.has(post.id) ? () => toggleBranch(post.id) : undefined}
           hidden={moderation.hidden?.includes(post.id)} muted={moderation.muted?.includes(post.author)}

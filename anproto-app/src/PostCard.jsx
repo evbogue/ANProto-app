@@ -1,3 +1,4 @@
+import { ActivityPanel } from './ActivityPanel'
 import { ReactionStrip } from './ReactionStrip'
 import { human } from '../../shared/client/ui/format.js'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -20,12 +21,12 @@ import { SocialActions } from './SocialActions'
 const actionClass = 'max-sm:px-1.5 text-muted-foreground hover:bg-accent focus-visible:bg-accent dark:hover:bg-accent'
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function PostCard({ profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, collapseBody = false }) {
+export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, collapseBody = false }) {
   const [dialog, setDialog] = useState(null)
   const historyTrigger = useRef(null)
   const [selectedEmoji, setSelectedEmoji] = useState(null)
   const { reactions = [], reposts = [], quotes = [] } = activity || {}
-  const details = [...reactions, ['Reposts', reposts], ['Quotes', quotes]].filter(([, rows]) => rows.length)
+  const hasActivity = reactions.length || reposts.length || quotes.length || replies.length
   function showActivity(trigger, emoji = null) {
     historyTrigger.current = trigger
     setSelectedEmoji(emoji)
@@ -93,7 +94,7 @@ export function PostCard({ profiles, activity, identity, quoted, onInteract, pos
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className={concealed ? actionClass + ' ml-auto' : actionClass} aria-label="More message actions"><Ellipsis /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            {!concealed && details.length > 0 && <DropdownMenuItem onSelect={() => showActivity(null)}>Post activity</DropdownMenuItem>}
+            {!concealed && hasActivity > 0 && <DropdownMenuItem onSelect={() => showActivity(null)}>Post activity</DropdownMenuItem>}
             {own && !git && !concealed && !readOnly && <DropdownMenuItem disabled={composeDisabled} onSelect={() => onCompose('edit', post, latest.parsed.body)}>Edit</DropdownMenuItem>}
             {!concealed && (
               <DropdownMenuItem onSelect={() => setDialog('raw')}>
@@ -109,14 +110,14 @@ export function PostCard({ profiles, activity, identity, quoted, onInteract, pos
         </DropdownMenu>
       </CardFooter>
       <Dialog open={dialog !== null} onOpenChange={open => { if (!open) setDialog(null) }}>
-        <DialogContent className="min-w-0" onCloseAutoFocus={event => {
+        <DialogContent data-activity={dialog === 'activity' || undefined} className="min-w-0" onCloseAutoFocus={event => {
           const trigger = historyTrigger.current
           historyTrigger.current = null
           if (trigger?.isConnected) {
             event.preventDefault()
             trigger.focus()
           }
-        }} {...(dialog === 'raw' && { 'aria-describedby': undefined })}>
+        }} {...(dialog !== 'history' && { 'aria-describedby': undefined })}>
           <DialogHeader>
             <DialogTitle>{dialog === 'activity' ? 'Post activity' : dialog === 'raw' ? 'Raw' : 'Edit history'}</DialogTitle>
             {dialog === 'history' && <DialogDescription>Signed versions from the original author.</DialogDescription>}
@@ -131,16 +132,8 @@ export function PostCard({ profiles, activity, identity, quoted, onInteract, pos
               ))}
             </ol>
           )}
-          {dialog === 'activity' && !concealed && <div className="max-h-[60dvh] space-y-3 overflow-auto">
-            {!details.length && <p>No activity yet.</p>}
-            {details.map(([key, rows]) => <details key={key} open={key === selectedEmoji || (!selectedEmoji && details.length === 1)}>
-              <summary className="cursor-pointer font-semibold">{key} · {rows.length}</summary>
-              {rows.map(row => <a key={row.id} className="block truncate py-2 hover:underline" onClick={() => setDialog(null)}
-                href={key === 'Quotes' ? permalinkHref(row.id) : authorHref(row.author)}>
-                {profiles?.get(row.author)?.name?.value || authorName(row)}{key === 'Quotes' && ' · ' + row.parsed.body}
-              </a>)}
-            </details>)}
-          </div>}
+          {dialog === 'activity' && !concealed && <ActivityPanel {...{ activity, replies, profiles, edits }}
+            initialEmoji={selectedEmoji} close={() => setDialog(null)} />}
           {dialog === 'raw' && (
             <pre className="max-h-[60vh] overflow-auto rounded-md bg-muted p-3 text-xs">{latest.signature}{'\n\n'}{latest.content}</pre>
           )}

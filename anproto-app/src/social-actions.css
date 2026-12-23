@@ -13,3 +13,12 @@
   .social-actions .compact-share { display: none; }
 }
 .reaction-toggle, button.reaction-chip { touch-action: manipulation; user-select: none; -webkit-touch-callout: none; }
+@media (max-width: 639px) {
+  [data-slot="dialog-content"][data-activity] {
+    top: calc(var(--preview-viewport-top, 0px) + var(--preview-viewport-height, 100dvh));
+    translate: -50% -100%;
+    max-width: var(--preview-viewport-width, 100vw);
+    border-radius: 1rem 1rem 0 0;
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+}

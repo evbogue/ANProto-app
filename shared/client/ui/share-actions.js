@@ -41,3 +41,76 @@ for (const form of document.querySelectorAll('[data-search-form]')) {
     if (query) location.href = (form.dataset.appRoot || '/') + '#?' + encodeURIComponent(query)
   })
 }
+
+// Delegate so older cards appended by profile pagination work too.
+document.documentElement.classList.add('activity-enabled')
+function filterActivity(menu, kind, emoji = 'All') {
+  const [types, reactions] = menu.querySelectorAll('.activity-filters')
+  if (!types) return
+  types.hidden = false
+  reactions.hidden = kind !== 'Reactions'
+  for (const [group, selected] of [[types, kind], [reactions, emoji]]) {
+    for (const button of group.children) button.setAttribute('aria-pressed', String(button.dataset.filter === selected))
+  }
+  for (const row of menu.querySelectorAll('.activity-row')) {
+    row.hidden = (kind !== 'All' && row.dataset.kind !== kind) || (emoji !== 'All' && row.dataset.emoji !== emoji)
+  }
+  menu.querySelector('.activity-rows').scrollTop = 0
+}
+
+function openActivity(trigger) {
+  const menu = trigger.closest('article').querySelector('.card-menu.reactions')
+  const emoji = trigger.dataset.activityEmoji
+  trigger.closest('details').open = false
+  filterActivity(menu, emoji ? 'Reactions' : 'All', emoji)
+  menu.open = true
+  menu.querySelector('strong').focus()
+}
+
+document.addEventListener('click', event => {
+  for (const open of document.querySelectorAll('.card-menu.reactions[open]')) {
+    if (!open.contains(event.target)) open.open = false
+  }
+  const trigger = event.target.closest('[data-activity-emoji], [data-open-activity]')
+  if (trigger) {
+    event.preventDefault()
+    openActivity(trigger)
+    return
+  }
+  const menu = event.target.closest('.card-menu.reactions')
+  if (!menu) return
+  const button = event.target.closest('[data-filter]')
+  if (button) {
+    const group = button.closest('.activity-filters')
+    if (group === menu.querySelector('.activity-filters')) filterActivity(menu, button.dataset.filter)
+    else filterActivity(menu, 'Reactions', button.dataset.filter)
+  } else if (event.target.closest('summary')) filterActivity(menu, 'All')
+})
+
+let hold
+function cancelHold() {
+  clearTimeout(hold?.timer)
+  hold = null
+}
+document.addEventListener('pointerdown', event => {
+  cancelHold()
+  const chip = event.target.closest('[data-activity-emoji]')
+  if (!chip || event.button !== 0 || !event.isPrimary) return
+  hold = { x: event.clientX, y: event.clientY, timer: setTimeout(() => {
+    if (chip.isConnected) openActivity(chip)
+    cancelHold()
+  }, 480) }
+})
+document.addEventListener('pointermove', event => {
+  if (hold && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 10) cancelHold()
+})
+for (const type of ['pointerup', 'pointercancel', 'scroll']) document.addEventListener(type, cancelHold, true)
+
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return
+  const menu = event.target.closest('.card-menu.reactions[open]')
+  if (menu) {
+    menu.open = false
+    menu.querySelector('summary').focus()
+  }
+})

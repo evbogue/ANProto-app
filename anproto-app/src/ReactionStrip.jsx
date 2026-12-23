@@ -48,6 +48,8 @@ function ReactionChip({ profiles, post, emoji, rows, active, identity, disabled,
   const label = `View who reacted with ${emoji}, ${rows.length}. ${preview}`
   const hint = <span aria-hidden="true" className="reaction-preview">{emoji} {preview}</span>
   if (browse) return <button type="button" className="reaction-chip" aria-label={label}
+    onPointerDown={startHold} onPointerMove={move} onPointerCancel={cancelHold}
+    onPointerLeave={cancelHold} onPointerUp={cancelHold}
     onClick={event => onDetails(event.currentTarget, emoji)}>
     <span>{emoji}</span>{count}{hint}
   </button>
