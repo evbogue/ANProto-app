@@ -1,7 +1,7 @@
 import { attachmentDisplayBody, isAndFSPlayableMedia } from '../client/andfs.js'
 import { isMessageHash } from '../client/protocol.js'
 import { anprotoMark } from '../client/ui/anproto-mark.js'
-import { human } from '../client/ui/format.js'
+import { human, reactionPreview } from '../client/ui/format.js'
 import { parseMessageBody } from '../client/ui/body.js'
 import { safeLinkURL } from '../client/ui/image-source.js'
 import qrcode from 'qrcode-generator'
@@ -154,9 +154,20 @@ function card(post, ctx, depth = null) {
   const replyHref = sitePage ? '/app?interact=reply#' + post.id : appHref(post.id)
   const replyCount = post.replyCount || 0
   const { reactions = [], reposts = [], quotes = [] } = post.activity || {}
-  const chips = reactions.map(([emoji, rows]) =>
-    `<details class="reaction-chip-details"><summary class="reaction-chip" title="View who reacted" aria-label="View who reacted with ${escape(emoji)}, ${rows.length}"><span>${escape(emoji)}</span>${rows.length}</summary><div class="reaction-who"><strong>${escape(emoji)} · ${rows.length}</strong>${rows.map(row =>
-      `<a class="card-menu-link" href="/${webID(row.author)}">${escape(nameOf(row, authorProfiles))}</a>`).join('')}</div></details>`).join('')
+  const chips = reactions.map(([emoji, rows]) => {
+    const people = rows.slice(0, 3)
+    const preview = escape(reactionPreview(people.map(row => nameOf(row, authorProfiles)), rows.length))
+    const faces = people.map(row => {
+      const src = avatarPaths?.get(row.id)
+      const initials = Array.from(nameOf(row, authorProfiles).trim()).slice(0, 2).join('').toUpperCase()
+      return `<span class="reaction-face">${src ? `<img src="${escape(src)}" alt="" loading="lazy">` : escape(initials)}</span>`
+    }).join('')
+    return `<details class="reaction-chip-details" name="reactions-${webID(post.id)}"><summary class="reaction-chip" aria-label="View who reacted with ${escape(emoji)}, ${rows.length}. ${preview}">
+      <span>${escape(emoji)}</span><span class="reaction-faces" aria-hidden="true">${faces}</span><span class="reaction-total">${rows.length}</span>
+      <span aria-hidden="true" class="reaction-preview">${escape(emoji)} ${preview}</span></summary>
+      <div class="reaction-who"><strong>${escape(emoji)} · ${rows.length}</strong>${rows.map(row =>
+        `<a class="card-menu-link" href="/${webID(row.author)}">${escape(nameOf(row, authorProfiles))}</a>`).join('')}</div></details>`
+  }).join('')
   const compact = n => n > 99 ? '99+' : n || ''
   const activity = [...reactions, ['Reposts', reposts], ['Quotes', quotes]].filter(([,rows]) => rows.length)
     .map(([label,rows]) => `<details><summary>${escape(label)} · ${rows.length}</summary>${rows.map(row =>

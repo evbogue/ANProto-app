@@ -369,6 +369,9 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
     const previewImage = firstImage && { path: imagePaths.get(firstImage.src), alt: firstImage.alt }
     const avatarItems = new Map(cards.map(item => [item.id, item]))
     for (const item of cards) {
+      for (const [, rows] of item.activity?.reactions || []) {
+        for (const row of rows.slice(0, 3)) avatarItems.set(row.id, row)
+      }
       const parentID = item.replyContext?.id
       const parent = parentID && posts.get(webID(parentID))
       if (parent) avatarItems.set(parent.id, parent)

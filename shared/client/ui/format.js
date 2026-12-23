@@ -53,3 +53,8 @@ export const visual = (pubkey, width = 256) => {
 export const displayName = (parsed, author) =>
   parsed?.name || String(author || "").substring(0, 10);
 
+
+export function reactionPreview(names, total) {
+  const more = total - names.length
+  return names.join(', ') + (more ? ' and ' + more + ' more' : '')
+}

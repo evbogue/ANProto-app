@@ -19,17 +19,45 @@
   --anproto-app-dark-primary-foreground: #20201f;
 }
 
-.reaction-strip { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.reaction-strip { position: relative; display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 .reaction-chip {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   min-height: 32px; min-width: 44px; padding: 2px 9px;
   border-radius: 99px; border: 1px solid var(--border); background: var(--muted);
   color: var(--foreground); font-size: 14px; font-variant-numeric: tabular-nums;
 }
-.reaction-chip > span { font-size: 16px; }
+.reaction-chip > span:first-child { font-size: 16px; }
 button.reaction-chip { cursor: pointer; }
-button.reaction-chip:hover { border-color: var(--muted-foreground); }
-.reaction-chip[aria-pressed=true] {
+.reaction-chip:hover { border-color: var(--muted-foreground); }
+.reaction-chip:has(.reaction-toggle[aria-pressed=true]) {
   background: color-mix(in srgb, #519df3 16%, var(--card));
   border-color: #519df3;
 }
+.reaction-split { padding: 0; gap: 0; }
+.reaction-split button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 32px; cursor: pointer; border-radius: 99px; color: inherit;
+}
+.reaction-split button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.reaction-split .reaction-toggle { min-width: 34px; font-size: 16px; }
+.reaction-split .reaction-count { padding: 0 9px 0 3px; min-width: 40px; }
+.reaction-faces { display: inline-flex; isolation: isolate; }
+.reaction-faces .reaction-face {
+  display: inline-flex; align-items: center; justify-content: center; overflow: hidden;
+  width: 18px; height: 18px; border-radius: 50%; background: var(--card);
+  box-shadow: 0 0 0 1px var(--card); font-size: 9px; font-weight: 600;
+}
+.reaction-face + .reaction-face { margin-left: -5px; }
+.reaction-face img { width: 100%; height: 100%; object-fit: cover; }
+.reaction-face [data-slot=avatar-fallback] { font-size: inherit; background: var(--card); }
+.reaction-preview {
+  display: none; position: absolute; bottom: calc(100% + 4px); left: 0; z-index: 31;
+  max-width: min(100%, 22rem); padding: 5px 9px; pointer-events: none;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 3px 12px #0002; text-align: left; overflow-wrap: anywhere;
+}
+@media (hover: hover) {
+  .reaction-chip:hover .reaction-preview { display: block; }
+}
+.reaction-chip:focus-visible .reaction-preview,
+.reaction-chip:has(:focus-visible) .reaction-preview { display: block; }

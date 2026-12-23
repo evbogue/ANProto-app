@@ -20,7 +20,7 @@ import { SocialActions } from './SocialActions'
 const actionClass = 'max-sm:px-1.5 text-muted-foreground hover:bg-accent focus-visible:bg-accent dark:hover:bg-accent'
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function PostCard({ activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, collapseBody = false }) {
+export function PostCard({ profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, collapseBody = false }) {
   const [dialog, setDialog] = useState(null)
   const historyTrigger = useRef(null)
   const [selectedEmoji, setSelectedEmoji] = useState(null)
@@ -86,7 +86,7 @@ export function PostCard({ activity, identity, quoted, onInteract, post, repoNam
         {!concealed && post.parsed.type === 'quote' && <a className="mt-2 block rounded-lg border p-3 text-sm hover:bg-muted" href={permalinkHref(post.parsed.target)}>
           {quoted ? <><strong>{authorName(quoted)}</strong><span className="line-clamp-3 whitespace-pre-wrap break-words">{quoted.parsed.body}</span></> : 'View original post'}
         </a>}
-        {!concealed && <ReactionStrip onDetails={showActivity} {...{ post, activity, identity, readOnly, composeDisabled, onInteract }} />}
+        {!concealed && <ReactionStrip profiles={profiles} onDetails={showActivity} {...{ post, activity, identity, readOnly, composeDisabled, onInteract }} />}
       </CardContent>
       <CardFooter className="social-actions flex justify-between bg-transparent px-2 py-0">
         {!concealed && <SocialActions onDetails={event => showActivity(event.currentTarget)} {...{ post, selected, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, branchExpanded, onToggleBranch }} />}
@@ -137,7 +137,7 @@ export function PostCard({ activity, identity, quoted, onInteract, post, repoNam
               <summary className="cursor-pointer font-semibold">{key} · {rows.length}</summary>
               {rows.map(row => <a key={row.id} className="block truncate py-2 hover:underline" onClick={() => setDialog(null)}
                 href={key === 'Quotes' ? permalinkHref(row.id) : authorHref(row.author)}>
-                {authorName(row)}{key === 'Quotes' && ' · ' + row.parsed.body}
+                {profiles?.get(row.author)?.name?.value || authorName(row)}{key === 'Quotes' && ' · ' + row.parsed.body}
               </a>)}
             </details>)}
           </div>}
