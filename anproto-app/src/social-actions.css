@@ -3,9 +3,6 @@
 .social-actions button svg { width: 18px; height: 18px; stroke-width: 1.8; }
 .social-actions [aria-pressed=true] { color: var(--foreground); background: var(--accent); }
 .social-actions .reply-slot { width: 54px; }
-@container (width < 440px) {
-  .social-actions .direct-quote { display: none; }
-}
 @container (width < 312px) {
   .social-actions button { padding-inline: 2px; min-width: 40px; }
 }

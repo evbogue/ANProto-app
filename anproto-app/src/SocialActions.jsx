@@ -56,7 +56,6 @@ export function SocialActions({ post, identity, activity, onInteract, onCompose,
         <DropdownMenuItem disabled={composeDisabled} onSelect={quote}><Quote/>Quote</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>}
-    {!readOnly && <Button size="icon" variant="ghost" className="direct-quote" title="Quote" aria-label="Quote" disabled={composeDisabled} onClick={quote}><Quote/></Button>}
     <ShareLink id={post.id} compact/>
   </>
 }

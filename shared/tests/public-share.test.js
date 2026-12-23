@@ -61,6 +61,8 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   const request = (path, method) => share(new Request(origin + path, { method }))
   assert.equal(await request('/'), null)
   const parentHTML = await (await request('/' + webID(parent.id))).text()
+  assert(parentHTML.includes('aria-label="Repost or quote in app"'))
+  assert(!parentHTML.includes('aria-label="Quote in app"'))
   assert(parentHTML.includes('<span class="reaction-chip"><span>👍</span>1</span>'))
   assert(parentHTML.includes('<summary aria-label="View reactions"><svg'))
   const home = await createPublicShare({ ...options, siteFeedAuthor: parent.author })

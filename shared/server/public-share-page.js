@@ -14,7 +14,6 @@ const mark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="
 const appIcon = icon(['M5 12h14', 'm12 5 7 7-7 7'])
 const reactIcon = icon(['M22 11v1a10 10 0 1 1-9-10','M16 8h6','M19 5v6','M8 14s1.5 2 4 2 4-2 4-2','M9 9h.01','M15 9h.01'])
 const repeatIcon = icon(['m17 2 4 4-4 4','M3 11V9a3 3 0 0 1 3-3h15','m7 22-4-4 4-4','M21 13v2a3 3 0 0 1-3 3H3'])
-const quoteIcon = icon(['M3 5h7v9l-4 5H3l3-6H3z','M14 5h7v9l-4 5h-3l3-6h-3z'])
 const replyIcon = icon(['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'])
 const shareIcon = icon(['M9 17H7A5 5 0 0 1 7 7h2', 'M15 7h2a5 5 0 1 1 0 10h-2', 'M8 12h8'])
 const themeIcon = icon(['M12 8a2.83 2.83 0 0 0 4 4 4 4 0 1 1-4-4', 'M12 2v2', 'M12 20v2', 'm4.9 4.9 1.4 1.4', 'm17.7 17.7 1.4 1.4', 'M2 12h2', 'M20 12h2', 'm6.3 17.7-1.4 1.4', 'm19.1 4.9-1.4 1.4'])
@@ -176,7 +175,6 @@ function card(post, ctx, depth = null) {
     <details class="card-menu reactions"><summary aria-label="View reactions">${reactIcon}</summary>
       <div class="card-menu-body">${activity}<a class="card-menu-link" href="${escape(appHref(post.id))}">React in app</a></div></details>
     <a class="card-action" aria-label="Repost or quote in app" href="${escape(appHref(post.id))}">${repeatIcon}</a>
-    <a class="card-action direct-quote" aria-label="Quote in app" href="${escape(appHref(post.id))}">${quoteIcon}</a>
     <button class="card-action" type="button" data-copy="${escape(shareURL)}" aria-label="Copy link">${shareIcon}</button>
     <details class="card-menu"><summary aria-label="More message actions">…</summary><div class="card-menu-body"><a class="card-menu-link" href="${escape(staticHref)}">${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}</a>${history}<details class="card-menu-item"><summary>Raw</summary><pre class="raw">${escape(post.rawSignature || post.signature)}\n\n${escape(post.rawContent || post.content)}</pre></details><a class="card-menu-link" href="${escape(appHref(post.id))}">Open in app</a></div></details>
   </footer></article>`

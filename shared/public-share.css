@@ -162,4 +162,3 @@ a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visibl
 .card-actions svg { width: 18px; height: 18px; }
 .reactions .card-menu-body { left: -44px; right: auto; width: min(16rem, 65vw); }
 .quoted-post { display: block; margin-top: .5rem; border: 1px solid var(--border); border-radius: .5rem; padding: .75rem; }
-@container (width < 440px) { .card-actions .direct-quote { display: none; } }
