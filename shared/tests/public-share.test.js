@@ -60,7 +60,7 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   let share = await createPublicShare(options)
   const request = (path, method) => share(new Request(origin + path, { method }))
   assert.equal(await request('/'), null)
-  assert.match(await (await request('/' + webID(parent.id))).text(), /View reactions, 1/)
+  assert.match(await (await request('/' + webID(parent.id))).text(), /View reactions, 1"[^>]*><span class="reaction-preview" aria-hidden="true"><span>👍<\/span>/)
   const home = await createPublicShare({ ...options, siteFeedAuthor: parent.author })
   const homepage = await home(new Request(origin))
   const homeHTML = await homepage.text()

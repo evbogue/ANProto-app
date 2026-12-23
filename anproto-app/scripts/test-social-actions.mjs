@@ -32,6 +32,7 @@ try {
   await page.evaluate(()=>document.fonts.ready)
   for (const width of [680,320,390]) {
     await page.setViewportSize({ width,height:600 })
+    assert.deepEqual(await footer.locator('.reaction-preview > span').allTextContents(), ['👍','❤️'])
     const height = await page.locator('#root').evaluate(el=>Math.ceil(el.getBoundingClientRect().bottom)+16)
     if(process.env.PREVIEW) await page.screenshot({path:process.env.PREVIEW+'/'+width+'.png',clip:{ x:0,y:0,width,height }})
     assert(await footer.evaluate(el=>el.scrollWidth<=el.clientWidth), 'overflow at '+width)
@@ -47,6 +48,10 @@ try {
   await page.keyboard.press('Escape')
   const positions = () => footer.locator('button:visible').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().x))
   const before = await positions()
+  await page.evaluate(()=>window.draw({reactions:['👍','❤️','🎉','🔥'].map(key=>[key,[{id:key,author:'test',parsed:{}}]])}))
+  await page.getByLabel('React, 4 reactions').waitFor()
+  assert.deepEqual(await footer.locator('.reaction-preview > span').allTextContents(), ['👍','❤️'])
+  assert.deepEqual(await positions(),before)
   for (const n of [0,1,1000]) {
     await page.evaluate(n=>window.draw({ reactions:n ? [['👍',Array.from({length:n},(_,i)=>({author:String(i),id:String(i),parsed:{}}))]] : [] }),n)
     await page.getByLabel(n ? 'React, '+n+' reaction'+(n===1?'':'s') : 'React',{exact:true}).waitFor()

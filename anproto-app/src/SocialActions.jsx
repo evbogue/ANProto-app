@@ -4,7 +4,7 @@ import { MessageSquare, Repeat2, Quote, SmilePlus, ChevronRight, ChevronDown } f
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { authorHref, authorName, permalinkHref, socialHref } from './messages'
-import { validInteraction } from '../../shared/client/interactions.js'
+import { reactionPreview, validInteraction } from '../../shared/client/interactions.js'
 import { ShareLink } from './ShareLink'
 import './social-actions.css'
 
@@ -29,7 +29,7 @@ export function SocialActions({ post, identity, activity, onInteract, onCompose,
   const mine = rows => rows?.some(row => row.author === identity)
   const active = emoji => Boolean(mine(reactions.find(([key]) => key === emoji)?.[1]))
   const react = emoji => onInteract(post, { type: 'reaction', emoji, active: !active(emoji) })
-  const total = reactions.reduce((n, [,rows]) => n + rows.length, 0)
+  const { emoji, total } = reactionPreview(reactions)
   const reacted = reactions.some(([,rows]) => mine(rows))
   const reactionLabel = (readOnly ? 'View reactions' : 'React') + (total ? ', ' + total + (total === 1 ? ' reaction' : ' reactions') : '')
   const reposted = Boolean(mine(reposts))
@@ -48,7 +48,10 @@ export function SocialActions({ post, identity, activity, onInteract, onCompose,
     <Panel label="Reactions" trigger={
       <Button size="sm" variant="ghost" className="react-slot" data-active={reacted}
         aria-label={reactionLabel} title={reactionLabel}>
-        <SmilePlus/>{count(total)}
+        {total ? <span className="reaction-preview" aria-hidden="true">
+          {emoji.map(key => <span key={key}>{key}</span>)}
+        </span> : <SmilePlus/>}
+        {count(total)}
       </Button>}>
       {!readOnly && <>
       <div className="grid grid-cols-6">{[...new Set([...common, ...reactions.map(([emoji]) => emoji)])].map(emoji => <Button key={emoji} variant={active(emoji) ? 'secondary' : 'ghost'}

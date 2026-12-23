@@ -18,3 +18,8 @@
   --anproto-app-dark-primary: #d3d0c9;
   --anproto-app-dark-primary-foreground: #20201f;
 }
+
+/* Two overlapping glyphs share one action on app and public cards. */
+.reaction-preview { display: inline-flex; flex: none; font-size: 16px; line-height: 1.25; }
+.reaction-preview > span { width: 1.25em; text-align: center; }
+.reaction-preview > span + span { margin-inline-start: -0.375em; }
