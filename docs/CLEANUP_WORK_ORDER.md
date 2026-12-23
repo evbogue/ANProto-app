@@ -11,12 +11,8 @@ needs a stronger model or a decision from Ev. Do one Part A task per commit.
 | --- | --- | --- |
 | A1 | Load the Git viewer only when needed | Small |
 | A2 | Let browsers cache hashed assets and media blocks | Small |
-| A3 | Stop logging full gossip messages | Very small |
 | A4 | Fix the shadowed `authors` variable | Medium |
 | A5 | Read the bootstrap author in one place | Very small |
-| A6 | Correct the notification guide | Small |
-| A7 | Run the forgotten tests in CI | Small |
-| A8 | Remove leftover paths for the retired site | Very small |
 
 A5 must follow A4 because both can touch feed code. The others can be done in
 any order. A1 has the largest effect on loading time.
@@ -167,20 +163,6 @@ to confirm that `/` still sends `private, no-store`.
 
 **Stop if:** a file in `anproto-app/dist/assets` has no hash in its name.
 
-### A3. Stop logging full gossip messages
-
-**Why:** the browser console receives every peer message in full. This is noisy
-and slows busy syncs.
-
-**File:** `shared/gossip.js`
-
-Delete the four `console.log` calls at lines 71, 82, 95, and 109. Keep the code
-around them, including `pausedPeers.delete(id)`. Leave `console.warn` and
-`console.error` calls alone.
-
-**Check:** run the common checks. `grep -n "console.log" shared/gossip.js` must
-print nothing.
-
 ### A4. Fix the shadowed `authors` variable
 
 **Why:** in `createSiteFeedSync` in `anproto-app/src/social.js`, the outer
@@ -235,65 +217,6 @@ what you tried, since the bug may be hidden by another code path.
 **Check:** run the common checks, `test-record-sync-browser.mjs`, and
 `test-profile-infinite-scroll-browser.mjs`. A search for
 `anproto-bootstrap-author` in `anproto-app/src` must find one file.
-
-### A6. Correct the notification guide
-
-**Why:** `NOTIFICATION_WORKFLOW.md` describes code that no longer exists or no
-longer runs. It says that the composer sends an ntfy broadcast, but the app does
-not call that code. It also names `notifications.js`, `sw.js`, and
-`tests/composer-notifications.browser.cjs`, which are absent.
-
-**File:** `NOTIFICATION_WORKFLOW.md`
-
-1. Keep the "Read-only monitor" section. Correct its command to
-   `node shared/scripts/monitor-posts.js`, relative to the repository root, and
-   run `node --check` on that path.
-2. Remove the old live test, the "Local validation" section, and claims about the
-   composer broadcasting to ntfy.
-3. Describe how the app subscribes now, using
-   `/api/notifications/subscribe` and `/api/notifications/unsubscribe`. Read
-   `shared/notifications_server.js` and
-   `anproto-app/public/post-notifications.js`, and include only what you can
-   point to in code.
-4. State that the monitor reads the ntfy topic and that the current app does not
-   post to it. Keep the warnings that the topic is public and untrusted.
-5. Keep the file name. `docs/AGENT_PUBLISHING.md:221` links to it.
-
-**Check:** every file and route named in the guide must exist. Do not change
-notification code or send a notification.
-
-### A7. Run the forgotten tests in CI
-
-**Why:** seven passing test files are not included in any npm script.
-
-**Files:** `shared/package.json`, `anproto-app/package.json`,
-`.github/workflows/media-prototype.yml`
-
-1. In `shared/package.json`, append these to `test:media`:
-   `tests/image-thumbnail.test.js tests/interactions.test.js tests/workspace-git-pending.test.js tests/release-frontend.test.js`.
-   Leave `test:media:deno` unchanged; these files have not been checked in Deno.
-2. In `anproto-app/package.json`, add
-   `"test": "node --test src/*.test.js"`.
-3. In the workflow's `anproto-app` job, run
-   `npm --prefix anproto-app test` before the build. This job installs only the
-   app's packages. If a test needs packages from `shared/`, stop and report it.
-4. In the `node-server` job, add `npm test`. It currently runs only
-   `test:server` and `test:media`.
-
-**Check:** `test:media` should grow from 16 to 24 tests, and the app should
-report 12. Run each on Node 22 and Node 24 if both are available; otherwise read
-the CI result after pushing.
-
-### A8. Remove leftover paths for the retired site
-
-**File:** `.gitignore`
-
-Confirm that `git ls-files legacy-wiredove` prints nothing and that the local
-folder does not exist. Delete the "State from the retired standalone site"
-comment and its five `/legacy-wiredove/` lines. If the folder exists, stop: it
-could contain private configuration that these lines keep out of Git.
-
----
 
 ## Part B: stronger model or Ev
 
