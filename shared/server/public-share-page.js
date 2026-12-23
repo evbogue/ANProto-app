@@ -1,4 +1,3 @@
-import { reactionPreview } from '../client/interactions.js'
 import { attachmentDisplayBody, isAndFSPlayableMedia } from '../client/andfs.js'
 import { isMessageHash } from '../client/protocol.js'
 import { anprotoMark } from '../client/ui/anproto-mark.js'
@@ -156,8 +155,8 @@ function card(post, ctx, depth = null) {
   const replyHref = sitePage ? '/app?interact=reply#' + post.id : appHref(post.id)
   const replyCount = post.replyCount || 0
   const { reactions = [], reposts = [], quotes = [] } = post.activity || {}
-  const { emoji, total } = reactionPreview(reactions)
-  const preview = emoji.map(key => `<span>${escape(key)}</span>`).join('')
+  const chips = reactions.map(([emoji, rows]) =>
+    `<span class="reaction-chip"><span>${escape(emoji)}</span>${rows.length}</span>`).join('')
   const compact = n => n > 99 ? '99+' : n || ''
   const activity = [...reactions, ['Reposts', reposts], ['Quotes', quotes]].filter(([,rows]) => rows.length)
     .map(([label,rows]) => `<details><summary>${escape(label)} · ${rows.length}</summary>${rows.map(row =>
@@ -171,9 +170,10 @@ function card(post, ctx, depth = null) {
     <div class="card-byline"><a class="author" href="/${webID(post.author)}">${escape(author)}</a>
     <span class="card-meta"><a class="date" href="${escape(staticHref)}" aria-label="Posted ${escape(date.toUTCString())}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a>${post.edited ? ' · Edited' : ''}${post.recipient ? ` · <a class="recipient" href="/${webID(post.recipient.id)}">To ${escape(post.recipient.name)}</a>` : ''}</span></div>
     ${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-header') : ''}
-  </header>${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-below') : ''}<div class="body">${markdownHTML(parseMessageBody(body), ctx)}${player}${quote}</div><footer class="card-actions">
+  </header>${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-below') : ''}<div class="body">${markdownHTML(parseMessageBody(body), ctx)}${player}${quote}</div>
+  ${chips ? `<div class="reaction-strip" role="group" aria-label="Post reactions">${chips}</div>` : ''}<footer class="card-actions">
     <a class="card-action" aria-label="Reply" href="${escape(replyHref)}">${replyIcon}${compact(replyCount)}</a>
-    <details class="card-menu reactions"><summary aria-label="View reactions, ${total}">${total ? `<span class="reaction-preview" aria-hidden="true">${preview}</span>` : reactIcon}${compact(total)}</summary>
+    <details class="card-menu reactions"><summary aria-label="View reactions">${reactIcon}</summary>
       <div class="card-menu-body">${activity}<a class="card-menu-link" href="${escape(appHref(post.id))}">React in app</a></div></details>
     <a class="card-action" aria-label="Repost or quote in app" href="${escape(appHref(post.id))}">${repeatIcon}</a>
     <a class="card-action direct-quote" aria-label="Quote in app" href="${escape(appHref(post.id))}">${quoteIcon}</a>

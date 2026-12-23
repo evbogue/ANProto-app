@@ -3,15 +3,11 @@
 .social-actions button svg { width: 18px; height: 18px; stroke-width: 1.8; }
 .social-actions [aria-pressed=true] { color: var(--foreground); background: var(--accent); }
 .social-actions .reply-slot { width: 54px; }
-.social-actions .react-slot { width: 68px; padding-inline: 1px; }
-.social-actions .react-slot[data-active=true] { color: #3177ba; font-weight: 650; }
-.dark .social-actions .react-slot[data-active=true] { color: #8dc4ff; }
 @container (width < 440px) {
   .social-actions .direct-quote { display: none; }
 }
 @container (width < 312px) {
   .social-actions button { padding-inline: 2px; min-width: 40px; }
-  .social-actions .react-slot { padding-inline: 0; gap: 3px; }
 }
 @container (width < 286px) {
   .social-actions:has([aria-label="Toggle replies"]) .compact-share { display: none; }

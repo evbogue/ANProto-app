@@ -17,6 +17,7 @@
     "cn": "^0.5.2",
     "diff": "^9.0.0",
     "embla-carousel-react": "^8.6.0",
+    "emojibase-data": "^18.0.0",
     "isomorphic-git": "^1.45.16",
     "lucide-react": "^1.77.0",
     "qrcode-generator": "2.0.4",

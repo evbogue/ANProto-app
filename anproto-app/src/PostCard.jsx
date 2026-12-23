@@ -1,3 +1,4 @@
+import { ReactionStrip } from './ReactionStrip'
 import { human } from '../../shared/client/ui/format.js'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { readBrowserGit } from './local-git'
@@ -77,6 +78,7 @@ export function PostCard({ activity, identity, quoted, onInteract, post, repoNam
         {!concealed && post.parsed.type === 'quote' && <a className="mt-2 block rounded-lg border p-3 text-sm hover:bg-muted" href={permalinkHref(post.parsed.target)}>
           {quoted ? <><strong>{authorName(quoted)}</strong><span className="line-clamp-3 whitespace-pre-wrap break-words">{quoted.parsed.body}</span></> : 'View original post'}
         </a>}
+        {!concealed && <ReactionStrip {...{ post, activity, identity, readOnly, composeDisabled, onInteract }} />}
       </CardContent>
       <CardFooter className="social-actions flex justify-between bg-transparent px-2 py-0">
         {!concealed && <SocialActions {...{ post, selected, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, branchExpanded, onToggleBranch }} />}

@@ -39,10 +39,3 @@ export function summarize(events, excluded = () => false) {
   }
   return { reactions: [...reactions].sort(([a,x],[b,y]) => y.length - x.length || (a < b ? -1 : 1)), reposts, quotes }
 }
-
-export function reactionPreview(reactions) {
-  return {
-    emoji: reactions.slice(0, 2).map(([key]) => key),
-    total: reactions.reduce((n, [, rows]) => n + rows.length, 0),
-  }
-}
