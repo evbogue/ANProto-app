@@ -3,9 +3,6 @@
 export const isMessageHash = (value) =>
   typeof value === "string" && /^[A-Za-z0-9+/]{43}=$/.test(value);
 
-export const isAndFSHash = (value) =>
-  typeof value === "string" && /^[A-Za-z0-9_-]{43}$/.test(value);
-
 export function createProtocol({ an, yaml, now = () => Date.now() }) {
   if (!an?.hash || !an?.sign || !an?.open || !yaml?.parse || !yaml?.create) {
     throw new Error("ANProto and YAML adapters are required");

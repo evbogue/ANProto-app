@@ -22,20 +22,6 @@ export function normalizeProfileLinks(value, { strict = false } = {}) {
   });
 }
 
-// Input must already be scoped to one author's verified messages.
-// A missing field preserves history; an explicit empty list clears it.
-export function profileLinksFromHistory(entries) {
-  const sorted = [...entries].sort((a, b) => Number(b.ts || b.timestamp || 0) - Number(a.ts || a.timestamp || 0));
-  for (const entry of sorted) {
-    const yaml = entry.yaml || entry.parsed || {};
-    if (yaml.reply || yaml.replyHash || yaml.replyto || yaml.replyTo) continue;
-    if (Object.hasOwn(yaml, 'links') && Array.isArray(yaml.links)) {
-      return normalizeProfileLinks(yaml.links);
-    }
-  }
-  return null;
-}
-
 const services = {
   'github.com': 'github', 'x.com': 'x', 'twitter.com': 'x',
   'bsky.app': 'bluesky', 'bsky.social': 'bluesky',

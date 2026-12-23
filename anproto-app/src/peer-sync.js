@@ -385,7 +385,6 @@ const allAuthors = () => null
 export function openPeerStorage() {
   storageOpening ||= openIdentity(hostedPreview).then(apds => {
     subscribeRenderer({
-      shouldWe() {},
       blob: (blob, source) => received(apds, blob, source).catch(error => console.warn('Peer record processing failed', error)),
     })
     storageReady = apds
@@ -630,29 +629,4 @@ resolvePeerImage.subscribe = subscribeHashRequest
 export function announcePeerPost(record) {
   queueSend(record.content, { priority: 'normal' })
   queueSend(record.signature, { priority: 'normal' })
-}
-
-const mirrored = new Set()
-let mirrorWork = Promise.resolve()
-
-export function mirrorArchive(records) {
-  const pending = records.filter(record => !mirrored.has(record.id))
-  if (!pending.length) return mirrorWork
-  pending.forEach(record => mirrored.add(record.id))
-  mirrorWork = mirrorWork.then(async () => {
-    const apds = await startPeerSync()
-    for (const record of pending) {
-      if (blocked(record.author)) {
-        mirrored.delete(record.id)
-        continue
-      }
-      try {
-        if (!await apds.get(record.contentHash)) await apds.make(record.content)
-        if (!await apds.get(record.id)) await apds.add(record.signature)
-      } catch {
-        mirrored.delete(record.id)
-      }
-    }
-  }).catch(() => pending.forEach(record => mirrored.delete(record.id)))
-  return mirrorWork
 }

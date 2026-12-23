@@ -9,7 +9,7 @@ import { yaml } from '../vendor/apds/yaml.js'
 import { createProtocol } from '../client/protocol.js'
 import { createPublicShare } from '../server/public-share.js'
 import { anprotoMark } from '../client/ui/anproto-mark.js'
-import { createApplicationBackend } from '../application_backend.js'
+import { createApplicationBackend } from './fixtures/application-backend.js'
 
 nacl.setPRNG(bytes => crypto.getRandomValues(bytes))
 const protocol = createProtocol({ an, yaml })

@@ -86,7 +86,6 @@ export const makeRoom = async (pubkey, { acceptBlob } = {}) => {
       //await process(blob) <-- trystero and ws should use the same process function
       await apds.make(blob)
       if (!canSync(room, id)) return
-      await deliverToRenderers('shouldWe', blob)
       await apds.add(blob)
       await deliverToRenderers('blob', blob, 'gossip')
     })

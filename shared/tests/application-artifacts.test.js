@@ -8,7 +8,7 @@ import { join } from 'node:path'
 const test = globalThis.Deno?.test || nodeTest
 const temporaryDirectory = () => globalThis.Deno ? Deno.makeTempDir() : fs.mkdtemp(join(tmpdir(), 'wiredove-test-'))
 import { an } from '../vendor/anproto/an.js'
-import { createApplicationBackend } from '../application_backend.js'
+import { createApplicationBackend } from './fixtures/application-backend.js'
 import { createArtifactSession } from '../client/runtime/artifact-session.js'
 const assert = (condition, message = 'Assertion failed') => { if (!condition) throw Error(message) }
 const rejects = async operation => { let rejected = false; try { await operation() } catch { rejected = true } assert(rejected, 'Expected rejection') }

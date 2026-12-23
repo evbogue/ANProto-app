@@ -22,24 +22,6 @@ export function createProfileLinkIcon(url) {
   return svg;
 }
 
-export function renderProfileLinks(container, links) {
-  container.replaceChildren();
-  container.classList.add('profile-links');
-  container.setAttribute('aria-label', 'Profile links');
-  for (const link of normalizeProfileLinks(links)) {
-    const anchor = document.createElement('a');
-    anchor.className = 'profile-link';
-    anchor.href = link.url;
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer me';
-    anchor.title = link.url;
-    const label = document.createElement('span');
-    label.textContent = link.label;
-    anchor.append(createProfileLinkIcon(link.url), label);
-    container.append(anchor);
-  }
-}
-
 export function createProfileLinksEditor({ showHint = true, compact = false, onRowsChange } = {}) {
   const element = document.createElement('fieldset');
   element.className = 'profile-links-editor profile-edit-only';

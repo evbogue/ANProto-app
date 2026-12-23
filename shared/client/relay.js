@@ -30,6 +30,3 @@ export function createGossipClient(
 
   };
 }
-
-// Compatibility export for older consumers.
-export { createGossipClient as createWiredoveRelay };

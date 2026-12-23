@@ -64,6 +64,3 @@ export async function loadAuthorFeed({
   check();
   return posts.sort((a, b) => b.timestamp - a.timestamp);
 }
-
-// Compatibility export for older consumers.
-export { loadAuthorFeed as loadWiredoveFeed };

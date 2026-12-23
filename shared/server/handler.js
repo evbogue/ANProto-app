@@ -235,6 +235,3 @@ export async function createAnprotoAppHandler({ env = processEnv, root = cwd(), 
     return response
   }
 }
-
-// Compatibility export for older consumers.
-export { createAnprotoAppHandler as createWiredoveHandler };

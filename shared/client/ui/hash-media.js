@@ -1,5 +1,3 @@
-import { readAndFSMedia } from '../andfs.js';
-
 // Detect presentation from verified bytes, never from a hash's spelling or a URL suffix.
 export function mediaMime(bytes) {
   const at = (offset, text) => [...text].every((c, i) => bytes[offset + i] === c.charCodeAt(0));
@@ -26,25 +24,4 @@ export function mediaMime(bytes) {
   }
   if (at(0, 'ID3') || (bytes[0] === 255 && (bytes[1] & 224) === 224)) return 'audio/mpeg';
   return 'application/octet-stream';
-}
-
-export async function createHashMediaView(hash, { source, signal, document: doc = globalThis.document, ...options } = {}) {
-  const bytes = await readAndFSMedia({ andfs: hash, media_source: source }, { ...options, signal });
-  const mime = mediaMime(bytes);
-  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
-  const view = doc.createElement('section');
-  view.className = 'hash-media-view';
-  const type = mime.split('/')[0];
-  let player;
-  if (['image', 'audio', 'video'].includes(type)) {
-    player = doc.createElement(type === 'image' ? 'img' : type);
-    player.className = 'media-player'; player.src = url;
-    if (type === 'image') player.alt = 'Image';
-    else { player.controls = true; player.playsInline = true; }
-    view.append(player);
-  }
-  const download = doc.createElement('a');
-  download.href = url; download.download = hash; download.textContent = 'Download file';
-  view.append(download);
-  return { view, dispose() { player?.removeAttribute('src'); URL.revokeObjectURL(url); } };
 }

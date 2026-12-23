@@ -11,4 +11,3 @@ config.json
 *.pem
 .env
 .env.*
-.upload-parts

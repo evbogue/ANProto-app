@@ -1,5 +1,5 @@
 import * as fs from 'node:fs/promises'
-import { an } from './vendor/anproto/an.js'
+import { an } from '../../vendor/anproto/an.js'
 
 // Append-only verified artifact archive. Scope is this backend's stored records,
 // not the public network. Sequence cursors do not depend on author timestamps.

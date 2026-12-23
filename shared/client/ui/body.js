@@ -163,7 +163,3 @@ function renderBlocks(target, blocks, options, doc) {
 export function appendFormattedBlocks(target, blocks, options = {}) {
   renderBlocks(target, blocks, options, target.ownerDocument);
 }
-
-export function appendFormattedText(target, text, options = {}) {
-  appendFormattedBlocks(target, parseMessageBody(text), options);
-}

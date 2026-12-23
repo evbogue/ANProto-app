@@ -102,7 +102,6 @@ const handleIncoming = async (msg, state) => {
   if (state?.acceptBlob && !await state.acceptBlob(msg)) return
   const author = msg.substring(0, 44)
   if (await isBlockedAuthor(author) || state?.abort.signal.aborted) { return }
-  await deliverToRenderers('shouldWe', msg)
   await apds.make(msg)
   await apds.add(msg)
   await deliverToRenderers('blob', msg, 'ws')
