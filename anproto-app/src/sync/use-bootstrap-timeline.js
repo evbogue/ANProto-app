@@ -4,8 +4,8 @@ import { replyParentId } from '../messages'
 import { additionalTipSources, localRelay, isLocalRelayPreferred } from '../peer-connections'
 import { loadVerifiedAuthor, loadVerifiedRecord } from '../peer-sync'
 import { isFeedPost } from '../social'
+import { bootstrapAuthor } from '../bootstrap-author'
 
-export const bootstrapAuthor = document.querySelector('meta[name="anproto-bootstrap-author"]')?.content
 const relatedPostLimit = 4
 const maxRelatedJobs = 2
 const maxHeadCandidates = 8

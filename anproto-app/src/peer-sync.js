@@ -5,11 +5,11 @@ import { createBrowserStore } from '../../shared/client/runtime/browser-store.js
 import { an } from '../../shared/vendor/anproto/an.js'
 import { fetchSiteRecord, hostedPreview, isFeedPost, openIdentity, protocol, readStoredFeed } from './social'
 import { fetchLegacyPeerImage, legacyImage, maxLegacyImageBytes } from './peer-media'
+import { bootstrapAuthor } from './bootstrap-author'
 
 const maxRecordBytes = 2 * 1024 * 1024
 const maxPending = 1800
 const historyDepth = 32
-const bootstrapAuthor = document.querySelector('meta[name="anproto-bootstrap-author"]')?.content
 const replaySliceMs = 8
 const initialFeedSize = 5
 const firstPageLimit = 50
