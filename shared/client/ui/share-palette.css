@@ -1,4 +1,5 @@
 :root {
+  --anproto-feed-post-gap: 8px;
   --anproto-app-light-background: #f4f3f0;
   --anproto-app-light-foreground: #302f2c;
   --anproto-app-light-card: #fffdf9;

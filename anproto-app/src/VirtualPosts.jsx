@@ -32,7 +32,7 @@ function MeasuredPost({ post, renderPost, observer, onVisible }) {
     intersection.observe(node.current)
     return () => intersection.disconnect()
   }, [onVisible, post])
-  return <div data-post-id={post.id} ref={node} style={{ paddingBottom: 8 }}>{renderPost(post)}</div>
+  return <div data-post-id={post.id} ref={node} style={{ paddingBottom: 'var(--anproto-feed-post-gap)' }}>{renderPost(post)}</div>
 }
 
 // Keep a bounded set of post cards in the DOM while preserving their scroll space.

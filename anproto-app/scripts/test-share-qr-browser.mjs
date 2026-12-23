@@ -31,6 +31,7 @@ try {
   const author = await an.gen()
   const post = await protocol.compose(author, 'Share QR fixture', { name: 'QR Author', bio: 'Profile for the QR test.' })
   const key = (await protocol.verify(post.signature, post.content)).author
+  const secondPost = await protocol.compose(author, 'Another spacing fixture', { name: 'QR Author', bio: 'Profile for the QR test.' })
   app = spawn(process.execPath, ['serve-app-node.js'], { env: {
     ...process.env, HOST: '127.0.0.1', PORT: String(port), DATA_DIR: join(dir, 'app'),
     // Exercise share routes with the signed HTTP archive; gossip sync is tested separately.
@@ -51,6 +52,8 @@ try {
   })
   const saved = await fetch(origin + '/api/application', { method: 'POST', body: JSON.stringify(post) })
   assert.ok(saved.ok, await saved.text())
+  const savedSecond = await fetch(origin + '/api/application', { method: 'POST', body: JSON.stringify(secondPost) })
+  assert.ok(savedSecond.ok, await savedSecond.text())
 
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
   const context = await browser.newContext({
@@ -135,6 +138,17 @@ try {
     await assertMobileLayout(staticPage, true, width)
     await assertMobileLayout(page, false, width)
     await assertMobileLayout(signedInPage, false, width)
+    // Compare actual card bounds, not just CSS values. The app's virtual
+    // row padding must match the signed-out feed's grid gap.
+    async function postGap(target, selector) {
+      const cards = target.locator(selector)
+      await cards.nth(1).waitFor()
+      return cards.evaluateAll(([first, second]) => second.getBoundingClientRect().top - first.getBoundingClientRect().bottom)
+    }
+    const loggedOutGap = await postGap(staticPage, '.profile-posts > article.card')
+    const loggedInGap = await postGap(signedInPage, '[data-post-id] > [data-slot="card"]')
+    assert.equal(loggedInGap, 8)
+    assert.equal(loggedOutGap, loggedInGap, 'static and signed-in post spacing must match at ' + width)
   }
   if (process.env.PROFILE_LAYOUT_SCREENSHOTS) {
     await staticPage.setViewportSize({ width: 390, height: 844 })
@@ -178,8 +192,8 @@ try {
   await staticPage.getByRole('button', { name: 'Copy public key' }).click()
   await staticPage.getByRole('button', { name: 'Copy public key' }).filter({ hasText: 'Copied' }).waitFor()
   assert.equal(await staticPage.evaluate(() => navigator.clipboard.readText()), key)
-  await staticPage.getByRole('button', { name: 'Copy link' }).click()
-  await staticPage.getByRole('button', { name: 'Copy link' }).filter({ hasText: 'Copied' }).waitFor()
+  await staticPage.locator('article.card').filter({ hasText: 'Share QR fixture' }).getByRole('button', { name: 'Copy link' }).click()
+  await staticPage.locator('article.card').filter({ hasText: 'Share QR fixture' }).getByRole('button', { name: 'Copy link' }).filter({ hasText: 'Copied' }).waitFor()
   assert.equal(await staticPage.evaluate(() => navigator.clipboard.readText()), staticPostLink)
   assert.ok((await (await fetch(staticProfileLink)).text()).includes('Profile for the QR test.'))
   assert.ok((await (await fetch(staticPostLink)).text()).includes('Share QR fixture'))
