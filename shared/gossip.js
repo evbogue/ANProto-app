@@ -68,7 +68,6 @@ export const makeRoom = async (pubkey, { acceptBlob } = {}) => {
 
     onHash(async (hash, id) => {
       if (!canSync(room, id)) return
-      console.log(`Received: ${hash}`)
       const get = await apds.get(hash)
       if (!canSync(room, id)) return
       if (get) { sendBlob(get, id)}
@@ -79,7 +78,6 @@ export const makeRoom = async (pubkey, { acceptBlob } = {}) => {
 
     onBlob(async (blob, id) => {
       if (!canSync(room, id) || (acceptBlob && !await acceptBlob(blob))) return
-      console.log(`Received: ${blob}`)
       noteReceived(blob)
       const author = blob.substring(0, 44)
       if (await isBlockedAuthor(author) || !canSync(room, id)) { return }
@@ -92,7 +90,6 @@ export const makeRoom = async (pubkey, { acceptBlob } = {}) => {
 
     room.onPeerJoin(async (id) => {
       if (!canSync(room, id)) return
-      console.log(id + ' joined the room ' + pubkey)
       const latest = await apds.getLatest(await apds.pubkey())
       if (!canSync(room, id)) return
       if (latest?.hash) {
@@ -106,7 +103,6 @@ export const makeRoom = async (pubkey, { acceptBlob } = {}) => {
 
     room.onPeerLeave(id => {
       pausedPeers.delete(id)
-      console.log(id + ' left the room ' + pubkey)
     })
 
     chan = room
