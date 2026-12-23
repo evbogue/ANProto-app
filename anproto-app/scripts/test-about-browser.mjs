@@ -37,7 +37,7 @@ try {
     const appPath = authorHome ? '/app' : '/'
     app = spawn(process.execPath, ['serve-app-node.js'], { env: {
       ...process.env, HOST: '127.0.0.1', PORT: String(port), DATA_DIR: join(dir, 'app-' + authorHome),
-      APDS_ORIGIN: relay.origin, FEED_ROWS_UPSTREAM: relay.origin, ANPROTO_RECORD_SYNC: '0',
+      NOTIFICATIONS_RELAY_POLL_MS: '0', APDS_ORIGIN: relay.origin, FEED_ROWS_UPSTREAM: relay.origin, ANPROTO_RECORD_SYNC: '0',
       APDS_RELAY_URL: relay.origin.replace('http:', 'ws:'), APDS_ALTERNATE_RELAY_URL: '',
       PUBLIC_SHARE_ORIGIN: origin, SITE_FEED_AUTHOR: authorHome ? author : '',
     } })
@@ -63,7 +63,7 @@ try {
       // external browser key storage; the App and APDS server are real.
       await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
       await context.routeWebSocket('**/*', route => route.close())
-      await context.route('https://esm.sh/gh/evbogue/apds@4934fac/apds.js', route => route.fulfill({
+      await context.route('https://esm.sh/gh/evbogue/apds@*/apds.js', route => route.fulfill({
         contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' },
         body: `let key = sessionStorage.getItem('fixture-key') || '';
           const values = new Map();

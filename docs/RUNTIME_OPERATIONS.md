@@ -163,11 +163,37 @@ ssh root@evbogue.com bash -s -- "$(git rev-parse HEAD)" < scripts/deploy-product
 
 The command builds once in a fresh directory from the public Git replica
 and reuses a release directory on repeat runs. It switches the shared
-pointer, restarts each service, and checks the public title, JavaScript,
+pointer, restarts services whose runtime changed, and checks the public title, JavaScript,
 feed, Git commit and Web Push key. The evbogue.com check also covers its
 signed-out homepage and the `/app` entry point. A failed rollout restores the previous
 pointer and restarts any services already switched. The command prints
 the backup path containing the previous release and unit settings.
+
+Run the local checks before publishing deployment changes:
+
+```sh
+bash scripts/test-release.sh
+node --test shared/tests/{release-frontend,server,public-share}.test.js
+npm --prefix anproto-app run build
+APDS_TEST_CHECKOUT=../apds node anproto-app/scripts/test-about-browser.mjs
+```
+
+The production build stays on the server. It runs syntax, artifact and live
+checks, without repeating the local test suites. The root-only cache at
+`/var/cache/anproto-app-dependencies` retains one checksummed npm install
+archive per package. Each build extracts a separate copy. Changing the
+manifest, lockfile, project npm configuration, install flags or platform
+invalidates that entry. Missing or corrupt archives trigger a clean install.
+To force fresh installs, move the cache aside between deployments.
+
+The first rollout restarts all services. Later releases with the same
+`.runtime-id` can switch HTML and frontend assets without restarting Node.
+That ID covers the platform and the Git tree except `anproto-app/`, `docs/`
+and `scripts/`. Changes under `shared/` always count as runtime changes.
+Keep the release selected by the pointer **and** every release referenced
+by a running service's `/proc/<pid>/cwd` when cleaning up. A service can
+run from an earlier compatible release across several frontend switches.
+Restart affected units separately after systemd configuration changes.
 
 The proxy redirects shadcn.anproto.com to anproto.com, retaining path and query.
 ANProto App uses its existing VAPID configuration and media storage.

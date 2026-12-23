@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { releaseFrontend } from './shared/server/release-frontend.js'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createAnprotoAppHandler, createWorkspaceGitGateway } from './shared/server/handler.js'
@@ -18,12 +18,8 @@ if (!DATA_DIR) throw new Error('Set DATA_DIR to a dedicated ANProto App state di
 const escapeHtml = value => value.replace(/[&<>"]/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;',
 })[character])
-let shell = await readFile(resolve(root, 'index.html'), 'utf8')
 const configuredTitle = SITE_TITLE?.trim()
 const siteTitle = /^wiredove$/i.test(configuredTitle) ? 'ANProto App' : configuredTitle || 'ANProto App'
-if (configuredTitle) {
-  shell = shell.replace(/<title>[^<]*<\/title>/, () => '<title>' + escapeHtml(siteTitle) + '</title>')
-}
 for (const [name, address] of Object.entries({ APDS_RELAY_URL, APDS_ALTERNATE_RELAY_URL })) {
   if (address && !['ws:', 'wss:'].includes(new URL(address).protocol)) {
     throw Error(name + ' must be a WebSocket URL')
@@ -59,7 +55,10 @@ const previewMetadata = [
   '<meta name="twitter:title" content="' + escapeHtml(siteTitle) + '">',
   '<meta name="twitter:description" content="' + escapeHtml(siteDescription) + '">',
 ].join('\n')
-shell = shell.replace('</head>', () => previewMetadata + (siteMetadata ? '\n' + siteMetadata : '') + '\n</head>')
+const frontend = await releaseFrontend(project, shell => {
+  if (configuredTitle) shell = shell.replace(/<title>[^<]*<\/title>/, () => '<title>' + escapeHtml(siteTitle) + '</title>')
+  return shell.replace('</head>', () => previewMetadata + (siteMetadata ? '\n' + siteMetadata : '') + '\n</head>')
+})
 const backend = await createAnprotoAppHandler({
   root,
   siteFeedAuthor: SITE_FEED_AUTHOR,
@@ -77,7 +76,7 @@ const shareAssetPaths = new Set([
 ])
 const apiPaths = new Set(['/api/application', '/records/sync', '/gossip/heads/v2', '/api/media', '/api/share'])
 const notificationWrites = new Set(['/api/notifications/subscribe', '/api/notifications/unsubscribe'])
-const previewFiles = new Set(['/post-notifications.js', '/vapid-public-key', '/manifest.webmanifest', '/dove512x512.png',
+const previewFiles = new Set(['/post-notifications.js', '/manifest.webmanifest', '/dove512x512.png',
   '/anproto-icon.svg', '/anproto-icon-16.png', '/anproto-apple-touch.png', '/anproto-app-192.png', '/anproto-app-512.png',
 ])
 const readPaths = /^(?:\/(?:blobs|blocks|media)\/.+|\/api\/(?:public-record|git\/.+)|\/sync\/status|\/[A-Za-z0-9_-]{8,43})$/
@@ -120,7 +119,7 @@ const server = createNodeServer(async request => {
     return response
   }
   if (read && (pathname === '/' || pathname === '/index.html' || (SITE_FEED_AUTHOR && pathname === '/app'))) {
-    return new Response(request.method === 'HEAD' ? null : shell, { headers: {
+    return new Response(request.method === 'HEAD' ? null : (await frontend()).shell, { headers: {
       'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', 'vary': 'Cookie',
     } })
   }
@@ -140,9 +139,13 @@ const server = createNodeServer(async request => {
     }
     return new Response(null, { status: 404 })
   }
+  if (read && (pathname.startsWith('/assets/') || previewFiles.has(pathname))) {
+    const selected = await frontend()
+    return selected.dir === resolve(project) ? backend(request) : selected.assets(request)
+  }
   if (shareAssetPaths.has(pathname)) return shareAssets(request)
   if ((request.method === 'POST' && notificationWrites.has(pathname)) || apiPaths.has(pathname) || (read && readPaths.test(pathname))
-      || (read && (previewFiles.has(pathname) || pathname.startsWith('/assets/') || /^\/andfs\/blocks\/[A-Za-z0-9_-]{43}$/.test(pathname)))) {
+      || (read && (pathname === '/vapid-public-key' || /^\/andfs\/blocks\/[A-Za-z0-9_-]{43}$/.test(pathname)))) {
     return backend(request)
   }
   return new Response(null, { status: 404 })

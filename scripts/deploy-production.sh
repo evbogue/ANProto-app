@@ -14,6 +14,7 @@ git_url="https://anproto.com/git/$repo.git"
 releases=/opt/anproto-app-releases
 current=/opt/anproto-app-current
 release="$releases/$commit"
+cache=/var/cache/anproto-app-dependencies
 units=(anproto-app-anproto.service anproto-app-wiredove.service anproto-app-evbogue.service)
 domains=(anproto.com wiredove.net evbogue.com)
 titles=(Anproto "ANProto App" Ev)
@@ -65,10 +66,16 @@ if [[ ! -d $release ]]; then
   git clone --single-branch --branch master "$git_url" "$stage/source"
   git -C "$stage/source" checkout --detach "$commit"
   git -C "$stage/source" fsck --full
+  install -d -m 0700 "$cache"
   (
     cd "$stage/source"
-    nice -n 10 npm --prefix shared ci --omit=dev --no-audit --no-fund
-    nice -n 10 npm --prefix anproto-app ci --no-audit --no-fund
+    source scripts/release-lib.sh
+    platform=$(node -p '[process.version, process.platform, process.arch, process.versions.modules].join(":")')
+    platform+=":$(npm -v)"
+    platform+=":$(getconf GNU_LIBC_VERSION):${NODE_ENV:-}"
+    install_dependencies shared "$cache" "$platform" --omit=dev
+    install_dependencies anproto-app "$cache" "$platform"
+    runtime_id "$platform" > .runtime-id
     ANPROTO_GIT_REPO="$repo" ANPROTO_PREVIEW_FEED_BACKEND= VITE_ANBOT_HOSTED=0 \
       nice -n 10 npm --prefix anproto-app run build
     node --check serve-app-node.js
@@ -79,6 +86,7 @@ fi
 
 test "$(git -C "$release" rev-parse HEAD)" = "$commit"
 test "$(git ls-remote --exit-code "$git_url" refs/heads/master | cut -f1)" = "$commit"
+source "$release/scripts/release-lib.sh"
 dist="$release/anproto-app/dist"
 entry=$(sed -n 's/.*src="\(\/assets\/index-[^"]*\.js\)".*/\1/p' "$dist/index.html")
 test -n "$entry"
@@ -91,7 +99,15 @@ for i in "${!units[@]}"; do
   unit=${units[$i]}
   domain=${domains[$i]}
   origin="https://$domain"
-  if (( switched )); then
+  pid=$(systemctl show "$unit" -p MainPID --value)
+  running=$(readlink -e "/proc/$pid/cwd")
+  if [[ $running == "$release" ]] ||
+     { [[ $running == "$releases/"* ]] && compatible_runtime "$running" "$release"; }; then
+    echo "Keeping $unit PID $pid (unchanged runtime)"
+    expected="$running"
+  else
+    echo "Restarting $unit (runtime changed)"
+    expected="$release"
     restarted+=("$unit")
     systemctl restart "$unit"
   fi
@@ -99,7 +115,8 @@ for i in "${!units[@]}"; do
     "$origin${entry_routes[$i]}" -o "$backup/$domain.html"
   systemctl is-active --quiet "$unit"
   pid=$(systemctl show "$unit" -p MainPID --value)
-  test "$(readlink -e "/proc/$pid/cwd")" = "$release"
+  actual=$(readlink -e "/proc/$pid/cwd")
+  [[ $actual == "$expected" || $actual == "$release" ]]
   grep -Fq "<title>${titles[$i]}</title>" "$backup/$domain.html"
   grep -Fq "src=\"$entry\"" "$backup/$domain.html"
   for asset in "$dist$entry" "$dist"/assets/App-*.js; do
