@@ -421,17 +421,26 @@ try {
       })
       await reactToQuote('👍', true)
       await reactToQuote('❤️', true)
+      const responseId = await publish(other, 'Can I try this on my phone?', {
+        name: 'Reader', reply: quote.id, replyto: quote.author,
+      })
       await page.goto(origin + '/app')
       const tabs = page.getByRole('group', {name:'Social feed',exact:true})
       await tabs.getByRole('button', {name:'Activity'}).click()
-      const activity = page.getByRole('list', {name:'Reactions to your posts'})
+      const activity = page.getByRole('list', {name:'Replies and reactions'})
       await activity.getByText('❤️ 1').waitFor({timeout:8000})
-      assert.equal(await activity.getByRole('listitem').count(), 1)
+      const responseLink = activity.getByText('Can I try this on my phone?')
+      await responseLink.waitFor({timeout:8000})
+      assert.equal(await activity.getByText(/reacted to your post/).count(), 1)
       assert.match(await activity.innerText(), /Reader reacted to your post/)
       if (process.env.PREVIEW) {
         await page.evaluate(() => document.fonts.ready)
         await page.locator('section[aria-label="Social feed"]').screenshot({path:join(process.env.PREVIEW,'activity.png')})
       }
+      await responseLink.click()
+      await page.getByRole('list', {name:'Thread'}).getByText('Can I try this on my phone?', {exact:true}).waitFor()
+      assert.equal(new URL(page.url()).hash, '#' + responseId)
+      await page.goBack()
       await activity.getByText('👍 1').click()
       await page.getByRole('list', {name:'Thread'}).waitFor()
       assert.equal(new URL(page.url()).hash, '#' + quote.id)
@@ -442,7 +451,8 @@ try {
       await activity.getByText('👍 1').waitFor({state:'detached',timeout:8000})
       await reactToQuote('❤️', false)
       await page.reload()
-      await page.getByText('When someone reacts to your posts, you’ll see it here.').waitFor({timeout:8000})
+      await responseLink.waitFor({timeout:8000})
+      await activity.getByText('❤️ 1').waitFor({state:'detached',timeout:8000})
       await tabs.getByRole('button', {name:'Everyone'}).click()
       await tabs.getByRole('button', {name:'Everyone', pressed:true}).waitFor()
     }

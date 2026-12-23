@@ -1,4 +1,4 @@
-import { ReactionActivity } from './ReactionActivity'
+import { PostActivity } from './PostActivity'
 import { isOperation } from '../../shared/client/interactions.js'
 import { offerFirstPostNotifications } from './PostNotifications'
 import { isFirstConfirmedPost } from './first-post-notifications.js'
@@ -889,7 +889,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
             )}
             messageDisabled={Boolean(busy) || pending !== false}
             onUnblock={() => toggleModeration('blocked', route.id)} />
-        : <h2 className={route && route.kind !== 'message' ? 'font-semibold' : 'sr-only'}>{showingActivity ? 'Reactions to your posts' : searching ? 'Search results' : route?.kind === 'message' ? 'Thread' : route ? 'Lookup' : 'Feed'}</h2>}
+        : <h2 className={route && route.kind !== 'message' ? 'font-semibold' : 'sr-only'}>{showingActivity ? 'Replies and reactions' : searching ? 'Search results' : route?.kind === 'message' ? 'Thread' : route ? 'Lookup' : 'Feed'}</h2>}
       {!readOnly && profileMessage && renderInlineComposer(composition)}
       {loading && <p role="status" className="text-muted-foreground">Loading feed…</p>}
       {showFeedError && (
@@ -900,8 +900,8 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           </AlertDescription>
         </Alert>
       )}
-      {showingActivity && <ReactionActivity key={identity} messages={messages} profiles={profiles}
-        identity={identity} hidden={moderation.hidden} loading={loading || showFeedError} />}
+      {showingActivity && <PostActivity key={identity} messages={messages} profiles={profiles}
+        identity={identity} moderation={moderation} loading={loading || showFeedError} />}
       {!route && moderation.blocked?.length > 0 && (
         <details className="text-sm">
           <summary>Blocked authors</summary>
