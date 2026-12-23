@@ -22,6 +22,7 @@ jobs:
           cache: npm
           cache-dependency-path: anproto-app/package-lock.json
       - run: npm --prefix anproto-app ci
+      - run: npm --prefix anproto-app test
       - run: npm --prefix anproto-app run build
 
   node-server:
@@ -48,6 +49,7 @@ jobs:
       - run: npm --prefix "$APDS_TEST_CHECKOUT" ci
       - run: npm ci --omit=dev
       - run: npm run check:node
+      - run: npm test
       - run: npm run test:server
       - run: npm run test:media
 

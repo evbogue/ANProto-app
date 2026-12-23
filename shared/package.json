@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --experimental-vm-modules --import ./tests/peer-media-loader.mjs --import ./tests/gossip-loader.mjs --test client/feed_test.js client/profile-links_test.js tests/image-gallery.test.js tests/network-image-status.test.js tests/post-notifications.test.js tests/hash-media.test.js tests/peer-media.test.js tests/gossip.test.js tests/http-fallback.test.js",
-    "test:media": "node --test tests/andfs-media.test.js client/client_test.js tests/monitor-posts.test.js tests/application-artifacts.test.js",
+    "test:media": "node --test tests/andfs-media.test.js client/client_test.js tests/monitor-posts.test.js tests/application-artifacts.test.js tests/image-thumbnail.test.js tests/interactions.test.js tests/workspace-git-pending.test.js tests/release-frontend.test.js",
     "test:browser": "node tests/recovery.browser.cjs",
     "check": "npm run check:node",
     "start": "node serve-node.js",
