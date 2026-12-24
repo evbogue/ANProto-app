@@ -43,7 +43,7 @@ function ReactionChip({ profiles, post, emoji, rows, active, identity, disabled,
     <span className="reaction-faces" aria-hidden="true">
       {people.map(person => <AuthorAvatar key={person.author} name={person.name} image={person.image} className="reaction-face" />)}
     </span>
-    <span className="reaction-total">{rows.length}</span>
+    {rows.length > 1 && <span className="reaction-total">{rows.length}</span>}
   </>
   const label = `View who reacted with ${emoji}, ${rows.length}. ${preview}`
   const hint = <span aria-hidden="true" className="reaction-preview">{emoji} {preview}</span>

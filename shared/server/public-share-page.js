@@ -170,7 +170,7 @@ function card(post, ctx, depth = null) {
       return `<span class="reaction-face">${src ? `<img src="${escape(src)}" alt="" loading="lazy">` : escape(initials)}</span>`
     }).join('')
     return `<details class="reaction-chip-details" name="reactions-${webID(post.id)}"><summary class="reaction-chip" data-activity-emoji="${escape(emoji)}" aria-label="View who reacted with ${escape(emoji)}, ${rows.length}. ${preview}">
-      <span>${escape(emoji)}</span><span class="reaction-faces" aria-hidden="true">${faces}</span><span class="reaction-total">${rows.length}</span>
+      <span>${escape(emoji)}</span><span class="reaction-faces" aria-hidden="true">${faces}</span>${rows.length > 1 ? `<span class="reaction-total">${rows.length}</span>` : ''}
       <span aria-hidden="true" class="reaction-preview">${escape(emoji)} ${preview}</span></summary>
       <div class="reaction-who"><strong>${escape(emoji)} · ${rows.length}</strong>${rows.map(row =>
         `<a class="card-menu-link" href="/${webID(row.author)}">${escape(nameOf(row, authorProfiles))}</a>`).join('')}</div></details>`

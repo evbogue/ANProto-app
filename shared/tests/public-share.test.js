@@ -36,7 +36,8 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   const barePhoto = await protocol.compose(key, 'Bare hash photo post', { name: 'Author <name>', image: 'D'.repeat(43) + '=' })
   const noPhoto = await protocol.compose(key, 'No photo post', { name: 'Author <name>', image: '/#' + 'C'.repeat(43) })
   const reaction = await protocol.compose(key, '', { type: 'reaction', target: parent.id, emoji: '👍', active: true })
-  for (const record of [reaction, parent, reply, audio, video, withPhoto, barePhoto, noPhoto]) {
+  const replyReactions = await Promise.all([key, await an.gen()].map(actor => protocol.compose(actor, '', { type: 'reaction', target: reply.id, emoji: '❤️', active: true })))
+  for (const record of [reaction, parent, reply, ...replyReactions, audio, video, withPhoto, barePhoto, noPhoto]) {
     const response = await archive.handleRequest(new Request(origin + '/api/application', { method: 'POST', body: JSON.stringify(record) }))
     assert.equal(response.status, 200)
   }
@@ -76,7 +77,8 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert(parentHTML.includes('class="activity-excerpt" href="/' + webID(reply.id) + '"'))
   assert(parentHTML.includes('aria-label="View who reacted with 👍, 1.'))
   assert(parentHTML.includes('class="reaction-face"'))
-  assert(parentHTML.includes('class="reaction-total">1</span>'))
+  assert(!parentHTML.includes('class="reaction-total">1</span>'))
+  assert(parentHTML.includes('class="reaction-total">2</span>'))
   assert(parentHTML.includes('class="reaction-preview">👍 Author &lt;name&gt;</span>'))
   assert(parentHTML.includes('<div class="reaction-who"><strong>👍 · 1</strong>'))
   assert(parentHTML.includes('<summary aria-label="View post activity"><svg'))

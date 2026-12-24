@@ -21,7 +21,7 @@ const server = await createServer({ server:{ host:'127.0.0.1',port:0 }, plugins:
   transformIndexHtml:{ order:'pre', handler:()=>'<html class="dark"><head></head><body style="padding:16px"><div id="root"></div><script type="module" src="/fixture.jsx"></script></body></html>' }
 }] })
 await server.listen()
-const browser = await chromium.launch()
+const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
 try {
   const page = await browser.newPage({ colorScheme:'dark', deviceScaleFactor:2 })
   page.setDefaultTimeout(5000)
@@ -139,10 +139,21 @@ try {
   await page.evaluate(()=>window.draw({reactions:['👍','❤️','🎉','🔥'].map(key=>[key,[{id:key,author:key==='🔥'?'1'.repeat(43)+'=':'test',parsed:{}}]])}))
   await page.locator('.reaction-toggle[aria-pressed=true]').filter({hasText:'🔥'}).waitFor()
   assert.equal(await page.getByLabel('Show all reactions').count(),0)
-  for (const n of [0,1,1000]) {
+  for (const n of [0,1,2,1000]) {
     await page.evaluate(n=>window.draw({ reactions:n ? [['👍',Array.from({length:n},(_,i)=>({author:String(i),id:String(i),parsed:{}}))]] : [] }),n)
-    if (n) await page.locator('.reaction-total').filter({hasText:String(n)}).waitFor()
-    else await chips.first().waitFor({state:'detached'})
+    if (n) {
+      const detail = page.getByRole('button', { name: new RegExp('^View who reacted with 👍, '+n+'\\.') })
+      await detail.waitFor()
+      assert.equal(await detail.locator('.reaction-face').count(), Math.min(3,n))
+      assert.deepEqual(await detail.locator('.reaction-total').allTextContents(), n > 1 ? [String(n)] : [])
+      if (n === 1) {
+        await detail.click()
+        await panel.getByRole('button',{name:'👍 1',pressed:true}).waitFor()
+        assert.equal(await panel.locator('.activity-row').count(),1)
+        await page.keyboard.press('Escape')
+        await panel.waitFor({state:'detached'})
+      }
+    } else await chips.first().waitFor({state:'detached'})
     assert.deepEqual(await positions(),before)
   }
   const touch = await browser.newPage({ hasTouch:true, viewport:{width:375,height:720} })
