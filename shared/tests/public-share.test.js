@@ -313,6 +313,14 @@ test('signed-out author homepage includes recent replies, but only by the site a
   // A direct reply with its parent already in the thread doesn't repeat it.
   const thread = await (await share(new Request(origin + '/' + webID(ownReply.id)))).text()
   assert.doesNotMatch(thread, /reply-context/)
+  const nested = await protocol.compose(otherKey, 'Nested reply', { replyHash: ownReply.id })
+  records.push(nested)
+  for (const target of [parent, ownReply]) {
+    const page = await (await share(new Request(origin + '/' + webID(target.id)))).text()
+    assert.match(page, /<h1 class="muted thread-post-count">3 posts in thread<\/h1>/)
+    assert.match(page, />2 replies<\/a>/)
+    assert.match(page, />1 reply<\/a>/)
+  }
 })
 
 test('signed-out feed uses the original and ignores old signed preview links', async t => {

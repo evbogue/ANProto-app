@@ -1,3 +1,4 @@
+import { countThreadReplies } from '../client/thread-count.js'
 import { indexInteraction, isOperation, summarize, validInteraction } from '../client/interactions.js'
 import { createHash, createPublicKey, verify } from 'node:crypto'
 import * as fs from 'node:fs/promises'
@@ -281,7 +282,7 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
     for (const children of byParent.values()) {
       children.sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))
     }
-    const replyCountOf = item => item ? (byParent.get(webID(item.id)) || []).length : 0
+    const repliesFor = item => byParent.get(webID(item.id)) || []
     // Ancestors root-first, then descendants depth-first like the app thread.
     const ancestors = []
     if (post) {
@@ -294,6 +295,8 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
         current = typeof target === 'string' ? posts.get(webID(target)) : null
       }
     }
+    const threadRoot = ancestors[0] || post
+    const threadPostCount = threadRoot ? countThreadReplies(threadRoot, repliesFor) + 1 : 0
     const replies = []
     let repliesTotal = 0
     if (post) {
@@ -358,7 +361,8 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
         activityBody: row => homepage && webID(row.author) !== homepageAuthor
           ? '' : (editOf(row) || row).parsed.body,
         quoted: item.parsed.type === 'quote' ? posts.get(webID(item.parsed.target)) : null,
-        replyCount: replyCountOf(item),
+        replyCount: item.id === threadRoot?.id ? threadPostCount - 1
+          : replyParentId(item) ? repliesFor(item).length : countThreadReplies(item, repliesFor),
         rawSignature: edit ? edit.signature : item.signature,
         rawContent: edit ? edit.content : item.content,
         replyContext: contextParent ? {
@@ -427,7 +431,7 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
     }
     const html = renderSharePage({ canonicalOrigin, canonical, shareLinks,
       id: signedID(id), post: displayed, profile, ancestors: displayedAncestors, replies: displayedReplies,
-      repliesTotal, missingParent, items: displayedItems, nextBefore, authorProfiles: authorProfilesPlain,
+      repliesTotal, threadPostCount, missingParent, items: displayedItems, nextBefore, authorProfiles: authorProfilesPlain,
       webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar,
       authorAvatar: displayed ? avatarPaths.get(displayed.id) : null })
     return new Response(request.method === 'HEAD' ? null : html, {

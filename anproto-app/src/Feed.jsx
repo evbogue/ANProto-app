@@ -1,6 +1,7 @@
 import { useActivity } from './hooks/use-activity'
 import { recordEmoji } from './emoji-history'
 import { PostActivity } from './PostActivity'
+import { countThreadReplies, threadPostLabel } from '../../shared/client/thread-count.js'
 import { isOperation } from '../../shared/client/interactions.js'
 import { offerFirstPostNotifications } from './PostNotifications'
 import { isFirstConfirmedPost } from './first-post-notifications.js'
@@ -229,9 +230,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   }, [route?.kind, route?.id, target?.author, identity, follows, blocked])
   const selectedPost = useThreadAnchor(active ? target?.id : undefined)
   const { rows: threadRows, path: threadPath, boundaryId } = target
-    ? collectThread(target, messages.byId, expandedBranches, visibleReplies,
-      post => blocked(post.author) || moderation.muted?.includes(post.author) || moderation.hidden?.includes(post.id))
+    ? collectThread(target, messages.byId, expandedBranches, visibleReplies, concealedPost)
     : emptyThread
+  const threadRoot = threadRows[0]?.post
+  const threadPostCount = threadRoot ? totalReplies(threadRoot) + 1 : 0
   const boundary = messages.byId.get(boundaryId)
   const threadIds = new Set(threadRows.map(row => row.post.id))
   const authorPosts = useMemo(() => {
@@ -365,6 +367,14 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     setPolicy(JSON.stringify({ ...moderation, [kind]: [...values] }))
   }
 
+  function concealedPost(post) {
+    return blocked(post.author) || moderation.muted?.includes(post.author) || moderation.hidden?.includes(post.id)
+  }
+
+  function totalReplies(post) {
+    return countThreadReplies(post, visibleReplies, concealedPost)
+  }
+
   function visibleReplies(post) {
     return (messages.replies.get(post.id) || []).filter(reply => reply.id !== post.id && !blocked(reply.author))
   }
@@ -418,7 +428,8 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
         <PostCard profiles={profiles} post={post} activity={messages.activity.get(post.id)} identity={identity} quoted={quoted} onInteract={interact} repoName={repoName} profile={profiles.get(post.author)} replyContext={replyContext} recipientContext={recipientContext} selected={selected} own={post.author === identity}
           collapseBody={routeKind !== 'message'}
           versions={messages.edits.get(post.id) || []}
-          replyCount={replies.length} edits={messages.edits}
+          replyCount={post.id === threadRoot?.id ? threadPostCount - 1
+            : replyParentId(post) ? replies.length : totalReplies(post)} edits={messages.edits}
           replies={activityReplies(replies)}
           branchExpanded={expandedBranches.has(post.id)}
           onToggleBranch={threadIds.has(post.id) && !threadPath.has(post.id) ? () => toggleBranch(post.id) : undefined}
@@ -944,6 +955,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
               tabIndex={selected ? -1 : undefined} aria-current={selected ? 'location' : undefined}
               aria-label={selected ? (replyParentId(post) ? 'Selected reply' : 'Selected post') : undefined}
               className="scroll-mt-14 focus:outline-none" style={{ '--thread-depth': Math.min(depth, 3) }}>
+              {selected && <h1 className="mb-3 text-sm text-muted-foreground">{threadPostLabel(threadPostCount)}</h1>}
               <div className={depth ? 'thread-child' : undefined}>
                 {renderPost(post, { showParent: depth > 1, selected })}
               </div>

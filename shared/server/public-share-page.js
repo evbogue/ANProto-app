@@ -1,3 +1,4 @@
+import { threadPostLabel } from '../client/thread-count.js'
 import { activityPanel, activityLabels } from '../client/ui/activity-panel.js'
 import { attachmentDisplayBody, isAndFSPlayableMedia } from '../client/andfs.js'
 import { isMessageHash } from '../client/protocol.js'
@@ -265,7 +266,7 @@ ${bar(ctx, '')}
 </body></html>`
 }
 
-export function renderSharePage({ canonicalOrigin, canonical, shareLinks = new Map(), id, post, profile, ancestors = [], replies = [], repliesTotal = replies.length, missingParent = false, items, nextBefore = null, authorProfiles = {}, webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar, authorAvatar }) {
+export function renderSharePage({ canonicalOrigin, canonical, shareLinks = new Map(), id, post, profile, ancestors = [], replies = [], repliesTotal = replies.length, threadPostCount, missingParent = false, items, nextBefore = null, authorProfiles = {}, webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar, authorAvatar }) {
   const siteName = siteNameOf(canonicalOrigin)
   const appRoot = homepage || sitePage ? '/app' : '/'
   const ctx = { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, avatarPaths, authorProfiles, sitePage, shareLinks }
@@ -320,7 +321,7 @@ ${olderHref ? '<script type="module" src="/client/ui/share-pagination.js"></scri
 </head><body>
 ${bar(ctx, id)}
 <main>
-${post ? `<h1 class="sr-only">Thread</h1><ol aria-label="Thread" class="thread-replies">${missingParent ? '<li class="muted"><a href="/' + webID(post.replyContext.id) + '">Parent message unavailable</a></li>' : ''}${ancestors.map((ancestor, index) => threadItem(ancestor, index, ctx)).join('')}${threadItem(post, ancestors.length, ctx)}${replies.map(reply => threadItem(reply, ancestors.length + (reply.depth || 1), ctx)).join('')}</ol>${repliesTotal > replies.length ? `<p class="muted">Showing the first ${replies.length} of ${repliesTotal} replies. <a href="${escape(appHref(id))}">Open in app</a> for the full thread.</p>` : ''}`
+${post ? `<h1 class="muted thread-post-count">${threadPostLabel(threadPostCount)}</h1><ol aria-label="Thread" class="thread-replies">${missingParent ? '<li class="muted"><a href="/' + webID(post.replyContext.id) + '">Parent message unavailable</a></li>' : ''}${ancestors.map((ancestor, index) => threadItem(ancestor, index, ctx)).join('')}${threadItem(post, ancestors.length, ctx)}${replies.map(reply => threadItem(reply, ancestors.length + (reply.depth || 1), ctx)).join('')}</ol>${repliesTotal > replies.length ? `<p class="muted">Showing the first ${replies.length} of ${repliesTotal} replies. <a href="${escape(appHref(id))}">Open in app</a> for the full thread.</p>` : ''}`
       : `<section class="card profile"><header class="profile-header profile-layout"><a class="avatar profile-avatar" href="/${webID(profile.author)}" tabindex="-1" aria-hidden="true">${profileAvatarImage}</a><div class="profile-heading profile-identity"><h1>${escape(name)}</h1><div class="profile-key-row"><code class="key" title="${escape(id)}">${escape(shortKey)}</code><button class="profile-copy-key" type="button" data-copy="${escape(id)}" data-copy-label="Copy public key" aria-label="Copy public key" title="Copy public key">${copyIcon}</button></div></div><div class="profile-controls"><a class="profile-follow" href="${escape(followHref)}">Follow</a><div class="profile-share-controls"><button class="card-action" type="button" data-share-url="${escape(profileShareURL)}" data-share-kind="profile" aria-haspopup="dialog" aria-label="Share profile" title="Share profile">${shareIcon} Share</button><button class="card-action profile-qr" type="button" data-share-url="${escape(profileShareURL)}" data-share-kind="profile" data-share-qr aria-haspopup="dialog" aria-label="Profile QR code" title="Profile QR code">${qrIcon}</button></div></div></header>
       ${typeof profile.parsed.bio === 'string' ? '<div class="body profile-bio">' + markdownHTML(parseMessageBody(profile.parsed.bio), ctx) + '</div>' : ''}
       ${(profile.parsed.links || []).length ? `<ul class="profile-links" aria-label="Profile links">${profile.parsed.links.map(({ url, label }) =>
