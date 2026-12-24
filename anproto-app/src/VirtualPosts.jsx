@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { feedOverscanPx } from './feed-layout.js'
 
 const estimatedHeight = 280
-const overscan = 1200
 
 function firstOffsetAtOrAfter(offsets, target, start = 0) {
   let end = offsets.length
@@ -90,8 +90,8 @@ export function VirtualPosts({ posts, renderPost, onVisible }) {
     return boundaries
   }, [posts, heights])
 
-  const startAt = Math.max(0, viewport.top - overscan)
-  const endAt = viewport.top + viewport.height + overscan
+  const startAt = Math.max(0, viewport.top - feedOverscanPx)
+  const endAt = viewport.top + viewport.height + feedOverscanPx
   // Search row ends for the first visible row and row starts for the exclusive end.
   const start = firstOffsetAtOrAfter(offsets, startAt, 1) - 1
   const end = Math.min(posts.length, firstOffsetAtOrAfter(offsets, endAt, start))

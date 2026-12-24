@@ -5,6 +5,7 @@ import { forgetPhotoPreview, photoPreviewKey, readPhotoPreview, rememberPhotoPre
 import { isMessageHash } from '../../shared/client/protocol.js'
 import { fetchConventionalImage, fetchPeerMedia } from './peer-media'
 import { resolvePeerImage } from './peer-sync'
+import { feedOverscanPx } from './feed-layout.js'
 import { previewMediaStore } from './social'
 
 const mediaOptions = { store: previewMediaStore, fetchImpl: fetchPeerMedia, fetchFile: fetchConventionalImage }
@@ -85,7 +86,7 @@ function AvatarPhoto({ image, initials, target }) {
     else {
       observer = new IntersectionObserver(entries => {
         if (entries.some(entry => entry.isIntersecting)) start()
-      })
+      }, { rootMargin: `${feedOverscanPx}px 0px` })
       observer.observe(target.current)
     }
     return () => {

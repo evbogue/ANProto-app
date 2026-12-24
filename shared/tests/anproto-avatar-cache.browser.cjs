@@ -120,6 +120,11 @@ async function fixtureDependency(address) {
     await first.locator(fallback).waitFor()
     await second.locator(fallback).waitFor()
     assert.equal(mediaReads, 0, 'Cold offscreen avatars should not request bytes')
+    await second.evaluate(row => {
+      const avatar = row.querySelector('[data-slot="avatar"]')
+      row.style.transform = `translateY(${innerHeight + 300 - avatar.getBoundingClientRect().top}px)`
+    })
+    assert.ok((await second.locator('[data-slot="avatar"]').boundingBox()).y > page.viewportSize().height)
     await page.evaluate(() => window.releaseAvatarObservers())
     await first.locator(selector).waitFor({ state: 'visible' })
     await second.locator(selector).waitFor({ state: 'visible' })
