@@ -63,6 +63,7 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert.equal(await request('/'), null)
   const parentHTML = await (await request('/' + webID(parent.id))).text()
   assert(parentHTML.includes('aria-label="Repost or quote"'))
+  assert(parentHTML.includes('class="card-menu more-menu"'))
   assert(parentHTML.includes('React — create a keypair'))
   assert(parentHTML.includes('interact=react#'))
   assert(parentHTML.includes('interact=repost#'))

@@ -221,3 +221,11 @@ a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visibl
 .static-share-dialog .share-dialog-close:hover, .static-share-dialog [data-share-show-qr]:hover { background: var(--muted); }
 .static-share-dialog [role=status]:not(.sr-only) { color: var(--muted-foreground); font-size: .75rem; }
 .static-share-dialog [hidden] { display: none !important; }
+
+/* Match the app: keep the ... menu out of the thumb-scroll lane at the card
+   edge — narrower hit area, inset, vertical pans scroll instead of opening. */
+.card-actions .card-action, .card-actions .card-menu > summary { touch-action: pan-y; }
+@media (max-width: 639px) {
+  .card-actions .more-menu { margin-inline-end: 12px; }
+  .card-actions .more-menu > summary { width: 36px; height: 44px; }
+}

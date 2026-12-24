@@ -1,5 +1,10 @@
 .social-actions { container-type: inline-size; color: var(--muted-foreground); }
-.social-actions button { min-width: 44px; height: 44px; padding: 0 8px; gap: 5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.social-actions button { min-width: 44px; height: 44px; padding: 0 8px; gap: 5px; font-weight: 500; font-variant-numeric: tabular-nums; touch-action: pan-y; }
+/* Keep the ... menu out of the thumb-scroll lane at the card edge: narrower
+   hit area, inset from the edge, and vertical pans scroll instead of opening. */
+@media (max-width: 639px) {
+  .social-actions .card-menu-trigger { min-width: 36px; width: 36px; margin-inline-end: 12px; }
+}
 .social-actions button svg { width: 18px; height: 18px; stroke-width: 1.8; }
 .social-actions [aria-pressed=true] { color: var(--foreground); background: var(--accent); }
 .social-actions .reply-slot { width: 54px; }

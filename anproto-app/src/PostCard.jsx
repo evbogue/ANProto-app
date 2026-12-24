@@ -91,7 +91,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
       <CardFooter className="social-actions flex justify-between bg-transparent px-2 py-0">
         {!concealed && <SocialActions onDetails={event => showActivity(event.currentTarget)} {...{ post, selected, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, branchExpanded, onToggleBranch, openReaction, onReactionOpened, onChooseReaction }} />}
         <DropdownMenu>
-          <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className={concealed ? actionClass + ' ml-auto' : actionClass} aria-label="More message actions"><Ellipsis /></Button></DropdownMenuTrigger>
+          <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className={actionClass + ' card-menu-trigger' + (concealed ? ' ml-auto' : '')} aria-label="More message actions"><Ellipsis /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {!concealed && hasActivity > 0 && <DropdownMenuItem onSelect={() => showActivity(null)}>Post activity</DropdownMenuItem>}
             {own && !git && !concealed && !readOnly && <DropdownMenuItem disabled={composeDisabled} onSelect={() => onCompose('edit', post, latest.parsed.body)}>Edit</DropdownMenuItem>}
