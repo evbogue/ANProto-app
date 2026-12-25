@@ -222,10 +222,6 @@ a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visibl
 .static-share-dialog [role=status]:not(.sr-only) { color: var(--muted-foreground); font-size: .75rem; }
 .static-share-dialog [hidden] { display: none !important; }
 
-/* Match the app: keep the ... menu out of the thumb-scroll lane at the card
-   edge — narrower hit area, inset, vertical pans scroll instead of opening. */
+/* Native details opens on click after release, allowing a pan to scroll instead. */
 .card-actions .card-action, .card-actions .card-menu > summary { touch-action: pan-y; }
-@media (max-width: 639px) {
-  .card-actions .more-menu { margin-inline-end: 12px; }
-  .card-actions .more-menu > summary { width: 36px; height: 44px; }
-}
+.card-actions .more-menu > summary { width: 44px; height: 44px; touch-action: pan-y pinch-zoom; }

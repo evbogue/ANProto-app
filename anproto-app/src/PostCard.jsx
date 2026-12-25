@@ -22,6 +22,29 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', tim
 
 export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, openReaction, onReactionOpened, onChooseReaction, collapseBody = false }) {
   const [dialog, setDialog] = useState(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuTouch = useRef(null)
+  // Radix opens on pointer-down. For touch/pen, wait for the native
+  // click after release instead, so a vertical pan can cancel the tap.
+  function menuPointerDown(event) {
+    menuTouch.current = null
+    if (event.pointerType === 'mouse') return
+    event.preventDefault()
+    if (event.isPrimary) menuTouch.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
+  }
+  function menuPointerMove(event) {
+    const touch = menuTouch.current
+    if (touch?.id === event.pointerId && Math.hypot(event.clientX - touch.x, event.clientY - touch.y) > 10) {
+      menuTouch.current = null
+    }
+  }
+  function menuClick(event) {
+    const touch = menuTouch.current
+    menuTouch.current = null
+    // A keyboard/assistive click has no pointer gesture. Radix handles
+    // Enter/Space/ArrowDown itself and suppresses the native key click.
+    if (touch || event.detail === 0) setMenuOpen(open => !open)
+  }
   const historyTrigger = useRef(null)
   const [selectedEmoji, setSelectedEmoji] = useState(null)
   const { reactions = [], reposts = [], quotes = [] } = activity || {}
@@ -90,8 +113,11 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
       </CardContent>
       <CardFooter className="social-actions flex justify-between bg-transparent px-2 py-0">
         {!concealed && <SocialActions onDetails={event => showActivity(event.currentTarget)} {...{ post, selected, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, branchExpanded, onToggleBranch, openReaction, onReactionOpened, onChooseReaction }} />}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className={actionClass + ' card-menu-trigger' + (concealed ? ' ml-auto' : '')} aria-label="More message actions"><Ellipsis /></Button></DropdownMenuTrigger>
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <DropdownMenuTrigger asChild onPointerDown={menuPointerDown} onPointerMove={menuPointerMove}
+            onPointerCancel={() => { menuTouch.current = null }} onKeyDown={() => { menuTouch.current = null }} onClick={menuClick}>
+            <Button variant="ghost" size="icon-sm" className={actionClass + ' card-menu-trigger' + (concealed ? ' ml-auto' : '')} aria-label="More message actions"><Ellipsis /></Button>
+          </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {!concealed && hasActivity > 0 && <DropdownMenuItem onSelect={() => showActivity(null)}>Post activity</DropdownMenuItem>}
             {own && !git && !concealed && !readOnly && <DropdownMenuItem disabled={composeDisabled} onSelect={() => onCompose('edit', post, latest.parsed.body)}>Edit</DropdownMenuItem>}

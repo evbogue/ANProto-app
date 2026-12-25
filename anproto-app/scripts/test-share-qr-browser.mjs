@@ -54,6 +54,11 @@ try {
   assert.ok(saved.ok, await saved.text())
   const savedSecond = await fetch(origin + '/api/application', { method: 'POST', body: JSON.stringify(secondPost) })
   assert.ok(savedSecond.ok, await savedSecond.text())
+  for (let i = 0; i < 6; i++) {
+    const fixture = await protocol.compose(author, 'Scroll test fixture ' + i + ': a post to make the feed scrollable.', { name: 'QR Author' })
+    const response = await fetch(origin + '/api/application', { method: 'POST', body: JSON.stringify(fixture) })
+    assert.ok(response.ok, await response.text())
+  }
 
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
   const context = await browser.newContext({
@@ -157,6 +162,83 @@ try {
     assert.equal(loggedInGap, 8)
     assert.equal(loggedOutGap, loggedInGap, 'static and signed-in post spacing must match at ' + width)
   }
+  // Start the physical touch gesture on the ellipsis itself, not beside it.
+  // A pointer-down must never open a menu or steal the browser's scroll.
+  for (const width of [320, 390]) {
+    for (const [target, isStatic] of [[signedInPage, false], [staticPage, true]]) {
+      await target.setViewportSize({ width, height: 480 })
+      const trigger = target.getByLabel('More message actions', { exact: true }).first()
+      const opened = () => trigger.evaluate(el => el.matches('summary')
+        ? el.parentElement.open : el.getAttribute('aria-expanded') === 'true')
+      const scrollPosition = () => trigger.evaluate(el => {
+        for (let node = el.parentElement; node; node = node.parentElement) {
+          if (/auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight) {
+            return { top: node.scrollTop, max: node.scrollHeight - node.clientHeight }
+          }
+        }
+        const node = document.scrollingElement
+        return { top: node.scrollTop, max: node.scrollHeight - node.clientHeight }
+      })
+      await trigger.evaluate(el => el.scrollIntoView({ block: 'center' }))
+      await target.waitForTimeout(200)
+      const before = await scrollPosition()
+      const box = await trigger.boundingBox()
+      assert.ok(box && box.y >= 0 && box.y + box.height <= 480, 'trigger visible')
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      const direction = before.top > 100 ? 1 : -1
+      assert.ok(direction === 1 || before.max - before.top > 100, 'fixture can scroll')
+      const session = await target.context().newCDPSession(target)
+      const dispatch = (type, ...touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints })
+      try {
+        await dispatch('touchStart', point)
+        await target.waitForTimeout(100)
+        assert.equal(await opened(), false, 'menu stays closed on initial touch: ' + width + ' / ' + isStatic)
+        for (let offset = 15; offset <= 120; offset += 15) {
+          await dispatch('touchMove', { ...point, y: point.y + offset * direction })
+          await target.waitForTimeout(20)
+        }
+        await dispatch('touchEnd')
+        await target.waitForTimeout(350)
+        assert.equal(await opened(), false, 'menu stays closed after swipe')
+        assert.ok(Math.abs((await scrollPosition()).top - before.top) > 30, 'swipe actually scrolled')
+        await trigger.evaluate(el => el.scrollIntoView({ block: 'center' }))
+        await target.waitForTimeout(200)
+        const after = await trigger.boundingBox()
+        const tap = { x: after.x + after.width / 2, y: after.y + after.height / 2 }
+        await dispatch('touchStart', tap)
+        await dispatch('touchCancel')
+        assert.equal(await opened(), false, 'cancelled touch stays closed')
+        await dispatch('touchStart', tap)
+        await target.waitForTimeout(100)
+        assert.equal(await opened(), false, 'deliberate touch also waits for release')
+        await dispatch('touchEnd')
+        await target.waitForFunction(({ isStatic }) => {
+          const el = document.querySelector('[aria-label="More message actions"]')
+          return isStatic ? el.parentElement.open : el.getAttribute('aria-expanded') === 'true'
+        }, { isStatic })
+        assert.ok(await opened(), 'deliberate tap opens menu')
+        if (isStatic) {
+          await trigger.focus()
+          await target.keyboard.press('Enter')
+        } else {
+          await target.keyboard.press('Escape')
+          await target.getByRole('menu').waitFor({ state: 'hidden' })
+          await target.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'More message actions')
+        }
+        assert.equal(await opened(), false, 'keyboard closes menu')
+        await trigger.focus()
+        await target.keyboard.press('Enter')
+        assert.ok(await opened(), 'keyboard can open menu')
+        await target.keyboard.press(isStatic ? 'Enter' : 'Escape')
+        if (!isStatic) await target.getByRole('menu').waitFor({ state: 'hidden' })
+        assert.equal(await opened(), false, 'keyboard can close again')
+      } finally {
+        await session.detach()
+      }
+      console.log('Mobile menu swipe and tap: ' + width + 'px ' + (isStatic ? 'static' : 'signed-in'))
+    }
+  }
+
   if (process.env.PROFILE_LAYOUT_SCREENSHOTS) {
     await staticPage.setViewportSize({ width: 390, height: 844 })
     await signedInPage.setViewportSize({ width: 390, height: 844 })
