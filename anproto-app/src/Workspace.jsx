@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { File, Folder, Plus, RefreshCw, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Input } from '@/components/ui/input'
@@ -6,7 +6,7 @@ import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { readWorkspaceSelection } from '../../shared/client/runtime/workspace-git.js'
 import { localWorkspaceSelection, readBrowserGit } from './local-git'
@@ -15,6 +15,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { hash as blockHash, parseManifest, validHash } from '../../shared/vendor/andfs/core.js'
 import { acceptGitProposal, fetchSiteRecord, publishGitRecord, hostedPreview } from './social'
 import { canAccept, prepareAcceptance } from './merge-acceptance.js'
+
+const RepositoryPreview = lazy(() => import('./RepositoryPreview').then(module => ({ default: module.RepositoryPreview })))
 
 // A repository created in this browser may not be served by the Git gateway
 // yet (fresh self-host, reader still syncing). Remember it locally so the
@@ -108,22 +110,27 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
   const editableRepository = data?.repository ?? created
   const cloneUrl = data && new URL('/git/' + request.repo + '.git', location.href).href
   const commitUrl = revision && new URL(pinned('commit'), location.href).href
+  const entries = [...(data?.entries || [])].sort((a, b) => Number(b.type === 'tree') - Number(a.type === 'tree'))
+  const showSizes = entries.some(entry => entry.size != null)
+  const repositoryControls = (
+    <div className="flex flex-wrap gap-2">
+      <OpenByHash />
+      {!readOnly && identity && <RepositoryAction kind="create" identity={identity} />}
+      {!current?.cached && !readOnly && identity && editableRepository?.owner === identity && editableRepository.recordId &&
+        <RepositoryAction key={editableRepository.recordId} kind="writer" identity={identity} repository={editableRepository} />}
+      <Button variant="outline" size="sm" onClick={() => { if (!loading) setAttempt(n => n + 1) }} aria-disabled={loading}>
+        <RefreshCw /> Refresh
+      </Button>
+    </div>
+  )
   return (
-    <Card>
+    <Card className="min-w-0">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="break-all text-lg">{data?.repository.name || created?.name || 'Repository'}</CardTitle>
-          <div className="flex flex-wrap gap-2">
-            <OpenByHash />
-            {!readOnly && identity && <RepositoryAction kind="create" identity={identity} />}
-            {!current?.cached && !readOnly && identity && editableRepository?.owner === identity && editableRepository.recordId &&
-              <RepositoryAction key={editableRepository.recordId} kind="writer" identity={identity} repository={editableRepository} />}
-            <Button variant="outline" size="sm" onClick={() => { if (!loading) setAttempt(n => n + 1) }} aria-disabled={loading}>
-              <RefreshCw /> Refresh
-            </Button>
-          </div>
+          <CardTitle className="min-w-0 break-words text-2xl font-semibold tracking-tight">{data?.repository.name || created?.name || 'Repository'}</CardTitle>
         </div>
-        {data && <CardDescription className="break-all">{data.path || 'Files'}</CardDescription>}
+        {data?.repository.description && <p className="text-sm text-muted-foreground">{data.repository.description}</p>}
+        {!data && repositoryControls}
       </CardHeader>
       <CardContent className="min-w-0 space-y-4">
         {loading && !pending && <p role="status" className="text-muted-foreground">{data ? 'Refreshing repository…' : 'Loading repository…'}</p>}
@@ -149,18 +156,24 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
                 <a className="font-mono underline underline-offset-4" href={pinnedView()} title={revision}
                   aria-label={'Permalink at commit ' + revision}>{revision.slice(0, 12)}</a>
               </>}
-              <CopyValue label="Copy clone URL" value={cloneUrl} />
               {(request.rev || !filesActive) && <RepoLink href={href('overview')}>Latest files</RepoLink>}
-              <CopyValue label="Copy repository hash" value={data.repository.recordId || request.repo} />
-              {data.repository.updateId && <DownloadBundle repository={data.repository} updateId={data.pinnedUpdate || data.repository.updateId} />}
-              {!current?.cached && !data.pinnedUpdate && !readOnly && identity && data.repository.updateId &&
-                <ForkRepository identity={identity} repository={data.repository} revision={revision} />}
-              {!current?.cached && !data.pinnedUpdate && !readOnly && identity && data.repository.updateId &&
-                <MergeProposal identity={identity} repository={data.repository} revision={revision} />}
-              {!current?.cached && !data.pinnedUpdate && !readOnly && identity && data.repository.updateId && canAccept(data.repository, identity) &&
-                <AcceptMerge identity={identity} repository={data.repository} revision={revision} />}
+              <details className="basis-full sm:basis-auto">
+                <summary className="w-fit cursor-pointer rounded-md border px-3 py-1 text-sm font-medium">Repository actions</summary>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  {repositoryControls}
+                  <CopyValue label="Copy clone URL" value={cloneUrl} />
+                  <CopyValue label="Copy repository hash" value={data.repository.recordId || request.repo} />
+                  {data.repository.updateId && <DownloadBundle repository={data.repository} updateId={data.pinnedUpdate || data.repository.updateId} />}
+                  {!current?.cached && !data.pinnedUpdate && !readOnly && identity && data.repository.updateId &&
+                    <ForkRepository identity={identity} repository={data.repository} revision={revision} />}
+                  {!current?.cached && !data.pinnedUpdate && !readOnly && identity && data.repository.updateId &&
+                    <MergeProposal identity={identity} repository={data.repository} revision={revision} />}
+                  {!current?.cached && !data.pinnedUpdate && !readOnly && identity && data.repository.updateId && canAccept(data.repository, identity) &&
+                    <AcceptMerge identity={identity} repository={data.repository} revision={revision} />}
+                  <WritersList identity={identity} repository={data.repository} />
+                </div>
+              </details>
             </div>
-            <WritersList identity={identity} repository={data.repository} />
             <nav aria-label="Repository views" className="flex flex-wrap gap-1 border-b pb-2">
               <RepoLink current={filesActive} href={pinned('overview')}>Files</RepoLink>
               <RepoLink current={['commits', 'commit', 'diff'].includes(request.kind)}
@@ -171,34 +184,35 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
             {filesActive && data.path && <Breadcrumbs path={data.path} pinned={pinned} />}
             {request.kind === 'blob' && <>
               <CopyValue label="Copy path" value={data.path} />
-              <FilePreview file={data.file} path={data.path} />
+              <FilePreview repo={request.repo} commit={revision} entries={entries} pinned={pinned} file={data.file} path={data.path} />
             </>}
             {!filesActive && <RevisionView key={hash} data={data} request={request} href={href} pinned={pinned}
               commitUrl={commitUrl} onDiscuss={onDiscuss} />}
-            {data.entries?.length > 0 && (
-              <Table>
-                <TableHeader><TableRow><TableHead>Path</TableHead><TableHead className="text-right">Bytes</TableHead></TableRow></TableHeader>
+            {request.kind === 'overview' && revision && <RepoLink href={pinned('commit')}>{data.commitSubject || 'View commit'}</RepoLink>}
+            {entries.length > 0 && (
+              <Table className="table-fixed">
+                <TableHeader><TableRow><TableHead>Path</TableHead>{showSizes && <TableHead className="w-20 text-right">Bytes</TableHead>}</TableRow></TableHeader>
                 <TableBody>
-                  {data.entries.map(entry => {
+                  {entries.map(entry => {
                     const path = data.path ? data.path + '/' + entry.name : entry.name
                     const Icon = entry.type === 'tree' ? Folder : File
                     return (
                       <TableRow key={path}>
                         <TableCell>
                           {['tree', 'blob'].includes(entry.type)
-                            ? <Button asChild variant="ghost" size="sm" className="h-auto max-w-full whitespace-normal text-left"><a href={pinned(entry.type, path)}><Icon /><span className="break-all">{entry.name}</span></a></Button>
+                            ? <Button asChild variant="ghost" size="sm" className="h-9 w-full min-w-0 justify-start text-left"><a href={pinned(entry.type, path)}><Icon /><span className="min-w-0 truncate" title={entry.name}>{entry.name}</span></a></Button>
                             : entry.name}
                         </TableCell>
-                        <TableCell className="text-right text-muted-foreground">{entry.size ?? '—'}</TableCell>
+                        {showSizes && <TableCell className="text-right text-muted-foreground">{entry.size ?? '—'}</TableCell>}
                       </TableRow>
                     )
                   })}
                 </TableBody>
               </Table>
             )}
-            {request.kind === 'overview' && revision && <RepoLink href={pinned('commit')}>View latest commit</RepoLink>}
+
             {filesActive && data.truncated && <p className="text-sm text-muted-foreground">Only the first entries are shown.</p>}
-            {data.readme && <section className="space-y-2"><h2 className="font-semibold">{data.readme.path}</h2><FilePreview file={data.readme} path={data.readme.path} /></section>}
+            {data.readme && <section className="space-y-2"><h2 className="font-semibold">{data.readme.path}</h2><FilePreview repo={request.repo} commit={revision} entries={entries} pinned={pinned} file={data.readme} path={data.readme.path} /></section>}
             {data.entries?.length === 0 && <p className="text-muted-foreground">{revision ? 'This folder is empty.' : 'This repository has no commits yet.'}</p>}
           </>
         )}
@@ -671,7 +685,7 @@ function Source({ label, children }) {
   </pre>
 }
 
-function FilePreview({ file, path }) {
+function FilePreview({ file, path, ...context }) {
   const stateMessage = {
     empty: 'This file is empty.',
     binary: 'Binary file. Download the raw file to view it.',
@@ -683,7 +697,7 @@ function FilePreview({ file, path }) {
       <Button asChild variant="outline" size="sm"><a href={file.rawUrl} download>Raw</a></Button>}
     {stateMessage && <p className="text-sm text-muted-foreground">{stateMessage}</p>}
     {['text', 'truncated'].includes(file.state) && typeof file.text === 'string' &&
-      <Source label={path}>{file.text}</Source>}
+      <Suspense fallback={<Source label={path}>{file.text}</Source>}><RepositoryPreview key={path} path={path} text={file.text} {...context} /></Suspense>}
   </div>
 }
 

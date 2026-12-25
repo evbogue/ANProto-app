@@ -237,16 +237,16 @@ function GitCardBody({ post, links, repoName }) {
       </span>}
       {post.gitPending && <span role="status" className="text-xs text-muted-foreground">Revision pending recovery</span>}
     </div>
-    {!commit && repoDescription && <p className="line-clamp-1 break-words text-sm">{repoDescription}</p>}
-    {commit && <GitCommitList repo={repo} commit={commit}
+    {repoDescription && <p className="line-clamp-1 break-words text-sm">{repoDescription}</p>}
+    {commit && <GitCommitList branch={ref?.replace(/^refs\/heads\//, '')} push={post.parsed.type === 'git-push' || Boolean(links.subject) || !post.parsed.type} repo={repo} commit={commit}
       subject={signedSubject || details?.subject || subject} summary={summary}
       files={details?.files} comparison={comparison} />}
   </div>
 }
 
-function GitCommitList({ repo, commit, subject, summary, files, comparison }) {
+function GitCommitList({ branch, push, repo, commit, subject, summary, files, comparison }) {
   const commits = [
-    { hash: commit, subject },
+    { hash: commit, subject: subject?.trim() || (push ? `Pushed ${commit.slice(0, 7)}${branch ? ' to ' + branch : ''}` : `Revision ${commit.slice(0, 7)}`) },
     ...(summary?.recent.filter(item => item.hash !== commit) || []),
   ]
   const count = Math.max(summary?.count || 0, commits.length)
@@ -274,10 +274,10 @@ function GitCommitRows({ repo, commits }) {
   return <ul className="divide-y">
     {commits.map(({ hash, subject }) => <li key={hash} className="flex items-center gap-2 py-1.5 text-sm">
       <GitCommitHorizontal aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1 line-clamp-2 break-words" title={subject || undefined}>{subject || 'Commit'}</span>
       <a href={gitHref({ repo, kind: 'commit', rev: hash })} title={hash}
-        aria-label={'Open commit ' + hash} className="shrink-0 font-mono text-xs underline underline-offset-4">
-        {hash.slice(0, 7)}
+        className="flex min-w-0 flex-1 items-baseline justify-between gap-3 rounded-sm hover:underline underline-offset-4">
+        <span className="min-w-0 line-clamp-2 break-words font-semibold">{subject || 'Commit ' + hash.slice(0, 7)}</span>
+        <code className="shrink-0 text-xs text-muted-foreground">{hash.slice(0, 7)}</code>
       </a>
     </li>)}
   </ul>

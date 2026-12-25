@@ -442,6 +442,7 @@ async function readRepository(request, { signal, localOnly = false } = {}) {
   const policy = selected.policy || records.get(update?.policy)
   const ref = update?.ref || defaultRef
   const data = { repository: { id: repo, recordId: repoId, name: gitRepositoryDisplayName(repo, repository.parsed.name),
+    description: typeof repository.parsed.description === 'string' ? repository.parsed.description : undefined,
     owner: repository.author, ref, updateId: entry?.id, policyId: policy?.id,
     policyEpoch: policy?.parsed.epoch ?? 0, writers: policy?.parsed.writers ?? [] },
     revision: { commit, ref }, path, pinnedUpdate }
@@ -454,7 +455,8 @@ async function readRepository(request, { signal, localOnly = false } = {}) {
       const { tree } = await git.readTree({ ...options, oid: commit, filepath: path || undefined })
       const entries = tree.slice(0, 1000).map(item => ({ name: item.path, type: item.type }))
       const readme = kind === 'overview' && tree.find(item => item.type === 'blob' && /^readme(?:\.|$)/i.test(item.path))
-      return { ...data, entries, truncated: tree.length > entries.length, ...(readme && {
+      const commitSubject = kind === 'overview' ? summarize(await git.readCommit({ ...options, oid: commit })).subject : undefined
+      return { ...data, entries, commitSubject, truncated: tree.length > entries.length, ...(readme && {
         readme: { path: readme.path, ...preview((await git.readBlob({ ...options, oid: readme.oid })).blob) },
       }) }
     }

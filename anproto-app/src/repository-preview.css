@@ -1,0 +1,20 @@
+.repo-preview pre { max-height: 65vh; overflow: auto; border-radius: .5rem; background: var(--muted); padding: 1rem; font-size: .875rem; line-height: 1.6; }
+.repo-markdown { max-width: 78ch; overflow-wrap: anywhere; line-height: 1.65; }
+.repo-markdown > * + * { margin-top: .85em; }
+.repo-markdown :is(h1,h2,h3,h4,h5,h6) { margin-top: 1.25em; font-weight: 650; line-height: 1.22; }
+.repo-markdown h1 { font-size: 1.8rem; }
+.repo-markdown h2 { font-size: 1.4rem; }
+.repo-markdown h3 { font-size: 1.15rem; }
+.repo-markdown a { text-decoration: underline; text-underline-offset: .18em; }
+.repo-markdown ul { list-style: disc; padding-left: 1.5em; }
+.repo-markdown ol { list-style: decimal; padding-left: 1.5em; }
+.repo-markdown blockquote { border-left: 3px solid var(--border); padding-left: 1em; }
+.repo-markdown :not(pre) > code { background: var(--muted); border-radius: .25em; padding: .1em .25em; font-size: .88em; }
+.repo-markdown table { display: block; overflow-x: auto; }
+.repo-markdown :is(td,th) { border: 1px solid var(--border); padding: .25em .65em; }
+.repo-preview { --syntax-key: #734293; --syntax-string: #32643e; --syntax-name: #275d86; }
+.dark .repo-preview { --syntax-key: #d4aff3; --syntax-string: #acd8a5; --syntax-name: #9fcdf1; }
+.repo-preview :is(.hljs-keyword,.hljs-literal,.hljs-selector-tag,.hljs-number) { color: var(--syntax-key); }
+.repo-preview :is(.hljs-string,.hljs-attr,.hljs-regexp) { color: var(--syntax-string); }
+.repo-preview :is(.hljs-title,.hljs-built_in,.hljs-name,.hljs-type) { color: var(--syntax-name); }
+.repo-preview .hljs-comment { color: var(--muted-foreground); font-style: italic; }
