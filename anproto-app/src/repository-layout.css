@@ -1,0 +1,26 @@
+.repo-page { --card-spacing: clamp(.75rem, 2vw, 1.5rem); gap: .65rem; }
+.repo-actions { margin-inline-start: auto; }
+.repo-actions[open] { flex-basis: 100%; }
+.repo-tabs a { min-height: 2.25rem; border-radius: 0; }
+.repo-tabs a[aria-current] { background: transparent; box-shadow: inset 0 -2px currentColor; }
+.repo-overview { display: grid; align-items: start; gap: 1.25rem; min-width: 0; }
+.repo-tree, .repo-readme { min-width: 0; }
+.repo-tree { overflow: hidden; border: 1px solid var(--border); border-radius: .55rem; }
+.repo-tree:empty { display: none; }
+.repo-tree-commit, .repo-tree-link { display: flex; align-items: center; gap: .55rem; padding-inline: .75rem; }
+.repo-tree-commit { min-height: 2.5rem; padding-block: .45rem; background: var(--muted); overflow-wrap: anywhere; font-weight: 600; }
+.repo-tree-link { min-height: 2.1rem; }
+.repo-tree-link:hover, .repo-tree-commit:hover { text-decoration: underline; text-underline-offset: .18em; }
+.repo-tree a:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.repo-tree svg { flex: none; width: 1rem; height: 1rem; color: var(--muted-foreground); }
+.repo-readme { padding: .85rem 0; border-top: 1px solid var(--border); }
+.repo-readme .repo-markdown > :first-child { margin-top: .35rem; }
+.repo-page [aria-label="Repository path"] { row-gap: .3rem; }
+@media (min-width: 64rem) {
+  .repo-overview.with-readme { grid-template-columns: minmax(19rem, 2fr) minmax(0, 3fr); gap: clamp(1.25rem, 3vw, 3rem); }
+  .repo-readme { border-top: 0; padding: .4rem 0; }
+}
+@media (max-width: 40rem), (pointer: coarse) {
+  .repo-tree-link { min-height: 2.75rem; }
+  .repo-tabs a { min-height: 2.75rem; }
+}

@@ -324,7 +324,7 @@ export default function App() {
               </section>
             )}
             {repository && (
-              <section aria-label="Repository" className="mx-auto w-full min-w-0 max-w-7xl space-y-4 p-4 sm:p-6">
+              <section aria-label="Repository" className="mx-auto w-full min-w-0 max-w-7xl space-y-2 px-2 py-3 sm:space-y-3 sm:px-5 lg:px-8">
                 <Button asChild variant="outline" size="sm"><a href="#"><MessagesSquare /> Feed</a></Button>
                 <Suspense fallback={<p role="status">Loading repository…</p>}>
                   <Repository hash={hash} onDiscuss={readOnly ? undefined : discussCommit}

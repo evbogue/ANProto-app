@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import './repository-diff.css'
-import { File, Folder, Plus, RefreshCw, UserPlus } from 'lucide-react'
+import './repository-layout.css'
+import { File, Folder, GitCommitHorizontal, Plus, RefreshCw, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -129,7 +130,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
     </div>
   )
   return (
-    <Card className="min-w-0">
+    <Card className="repo-page min-w-0">
       <CardHeader>
         {isCommit ? <>
           <a className="w-fit text-sm text-muted-foreground hover:underline" href={pinned('overview')}>{data.repository.name}</a>
@@ -141,7 +142,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
         </>}
         {!data && repositoryControls}
       </CardHeader>
-      <CardContent className="min-w-0 space-y-4">
+      <CardContent className="min-w-0 space-y-3">
         {loading && !pending && <p role="status" className="text-muted-foreground">{data ? 'Refreshing repository…' : 'Loading repository…'}</p>}
         {pending && <div role="status" className="space-y-1 rounded-lg border p-3 text-sm">
           <p className="font-medium">{request?.rev
@@ -166,7 +167,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
                   aria-label={'Permalink at commit ' + revision}>{revision.slice(0, 12)}</a>
               </>}
               {(request.rev || !filesActive) && <RepoLink href={href('overview')}>Latest files</RepoLink>}
-              <details className="basis-full sm:basis-auto">
+              <details className="repo-actions">
                 <summary className="w-fit cursor-pointer rounded-md border px-3 py-1 text-sm font-medium">Repository actions</summary>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {repositoryControls}
@@ -183,7 +184,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
                 </div>
               </details>
             </div>
-            <nav aria-label="Repository views" className="flex flex-wrap gap-1 border-b pb-2">
+            <nav aria-label="Repository views" className="repo-tabs flex flex-wrap gap-1 border-b">
               <RepoLink current={filesActive} href={pinned('overview')}>Files</RepoLink>
               <RepoLink current={['commits', 'commit', 'diff'].includes(request.kind)}
                 href={pinned('commits')}>History</RepoLink>
@@ -197,31 +198,35 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
             </>}
             {!filesActive && <RevisionView messageBody={isCommit && (firstLine.trim() === subject ? bodyLines.join('\n').trim() : message)} key={hash} data={data} request={request} href={href} pinned={pinned}
               commitUrl={commitUrl} onDiscuss={onDiscuss} />}
-            {request.kind === 'overview' && revision && <RepoLink href={pinned('commit')}>{data.commitSubject || 'View commit'}</RepoLink>}
-            {entries.length > 0 && (
-              <Table className="table-fixed">
-                <TableHeader><TableRow><TableHead>Path</TableHead>{showSizes && <TableHead className="w-20 text-right">Bytes</TableHead>}</TableRow></TableHeader>
-                <TableBody>
-                  {entries.map(entry => {
-                    const path = data.path ? data.path + '/' + entry.name : entry.name
-                    const Icon = entry.type === 'tree' ? Folder : File
-                    return (
-                      <TableRow key={path}>
-                        <TableCell>
-                          {['tree', 'blob'].includes(entry.type)
-                            ? <Button asChild variant="ghost" size="sm" className="h-9 w-full min-w-0 justify-start text-left"><a href={pinned(entry.type, path)}><Icon /><span className="min-w-0 truncate" title={entry.name}>{entry.name}</span></a></Button>
-                            : entry.name}
-                        </TableCell>
-                        {showSizes && <TableCell className="text-right text-muted-foreground">{entry.size ?? '—'}</TableCell>}
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            )}
+            {filesActive && request.kind !== 'blob' && <div className={data.readme ? 'repo-overview with-readme' : 'repo-overview'}>
+              <div className="repo-tree">
+                {request.kind === 'overview' && revision && <a className="repo-tree-commit" href={pinned('commit')}><GitCommitHorizontal aria-hidden="true" />{data.commitSubject || 'View commit'}</a>}
+                {entries.length > 0 && (
+                  <Table className="table-fixed">
+                    <TableHeader><TableRow><TableHead className="px-3">Path</TableHead>{showSizes && <TableHead className="w-20 text-right">Bytes</TableHead>}</TableRow></TableHeader>
+                    <TableBody>
+                      {entries.map(entry => {
+                        const path = data.path ? data.path + '/' + entry.name : entry.name
+                        const Icon = entry.type === 'tree' ? Folder : File
+                        return (
+                          <TableRow key={path}>
+                            <TableCell className="p-0">
+                              {['tree', 'blob'].includes(entry.type)
+                                ? <a className="repo-tree-link" href={pinned(entry.type, path)}><Icon aria-hidden="true" /><span className="min-w-0 truncate" title={entry.name}>{entry.name}</span></a>
+                                : entry.name}
+                            </TableCell>
+                            {showSizes && <TableCell className="text-right text-muted-foreground">{entry.size ?? '—'}</TableCell>}
+                          </TableRow>
+                        )
+                      })}
+                    </TableBody>
+                  </Table>
+                )}
 
-            {filesActive && data.truncated && <p className="text-sm text-muted-foreground">Only the first entries are shown.</p>}
-            {data.readme && <section className="space-y-2"><h2 className="font-semibold">{data.readme.path}</h2><FilePreview repo={request.repo} commit={revision} entries={entries} pinned={pinned} file={data.readme} path={data.readme.path} /></section>}
+                {filesActive && data.truncated && <p className="text-sm text-muted-foreground">Only the first entries are shown.</p>}
+              </div>
+              {data.readme && <section className="repo-readme space-y-2"><h2 className="font-semibold">{data.readme.path}</h2><FilePreview repo={request.repo} commit={revision} entries={entries} pinned={pinned} file={data.readme} path={data.readme.path} /></section>}
+            </div>}
             {data.entries?.length === 0 && <p className="text-muted-foreground">{revision ? 'This folder is empty.' : 'This repository has no commits yet.'}</p>}
           </>
         )}
