@@ -21,28 +21,28 @@
 }
 
 :root.monokai {
-  --background: #292a25;
-  --card: #32332d;
-  --foreground: #e3dfcf;
-  --muted: #3a3b33;
-  --muted-foreground: #b6b5a4;
-  --border: #4c4d41;
-  --input: #646557;
-  --sidebar: #252620;
-  --primary: #bfd596;
-  --primary-foreground: #272e20;
+  --background: #2a2a2a;
+  --card: #333333;
+  --foreground: #e0e0e0;
+  --muted: #3b3b3b;
+  --muted-foreground: #b5b5b5;
+  --border: #4d4d4d;
+  --input: #656565;
+  --sidebar: #262626;
+  --primary: #cecece;
+  --primary-foreground: #292929;
   --secondary: var(--muted);
-  --accent: #454a3b;
-  --popover: #36372f;
-  --ring: #95cece;
+  --accent: #494949;
+  --popover: #373737;
+  --ring: #c3b9d2;
   --destructive: #ed9fae;
   --bar: var(--sidebar);
   --button: var(--primary);
   --button-text: var(--primary-foreground);
 }
 
-:root.monokai ::selection { background: #555066; color: #f6efdf; }
-:root.monokai :is(.body, .preview-post-body) a { color: #a0d1ce; }
+:root.monokai ::selection { background: #555066; color: #f4f4f4; }
+:root.monokai :is(.body, .preview-post-body) a { color: #c9c0db; }
 
 .reaction-strip { position: relative; display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 .reaction-chip {
