@@ -151,7 +151,8 @@ export default function App() {
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
     const apply = () => {
-      const dark = theme === 'dark' || (theme === 'system' && media.matches)
+      const dark = theme === 'dark' || (theme === 'system' && media.matches) || theme === 'monokai'
+      document.documentElement.classList.toggle('monokai', theme === 'monokai')
       document.documentElement.classList.toggle('dark', dark)
       document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
     }
@@ -344,7 +345,7 @@ export default function App() {
           </Tooltip>
         )}
       </SidebarProvider>
-      <Toaster theme={theme} position="bottom-center" visibleToasts={1} duration={4000} />
+      <Toaster theme={theme === 'monokai' ? 'dark' : theme} position="bottom-center" visibleToasts={1} duration={4000} />
     </TooltipProvider>
   )
 }

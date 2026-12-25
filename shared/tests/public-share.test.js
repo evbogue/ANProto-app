@@ -289,6 +289,7 @@ test('signed-out author homepage includes recent replies, but only by the site a
   const html = await (await share(new Request(origin + '/'))).text()
   const links = [...html.matchAll(/class="date" href="\/([\w-]{43})"/g)].map(match => match[1])
   assert.deepEqual(new Set(links), new Set([webID(ownReply.id), webID(ownPost.id)]))
+  assert.match(html, /data-theme-toggle[^>]*Soft Monokai/)
   assert.match(html, /My latest public reply/)
   assert.doesNotMatch(html, /Another author’s reply/)
   const context = html.match(/<a class="reply-context reply-context-header"[\s\S]*?<\/a>/)?.[0]

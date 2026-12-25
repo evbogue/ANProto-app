@@ -227,7 +227,7 @@ function bar(ctx, id) {
 <label class="sr-only" for="share-search">Search</label>
 ${searchIcon}<input id="share-search" type="search" name="q" placeholder="Search" autocomplete="off">
 </form>
-<button class="bar-icon" type="button" data-theme-toggle aria-label="Toggle theme" title="Toggle theme">${themeIcon}</button>
+<button class="bar-icon" type="button" data-theme-toggle aria-label="Toggle theme" title="Cycle Light, Dark, and Soft Monokai">${themeIcon}</button>
 <a class="bar-signin" href="${escape(homepage || appRoot === '/app' ? '/app?interact=signin' + (id ? '#' + id : '') : appHref(id).replace('#', (appHref(id).includes('?') ? '&' : '?') + 'interact=signin#'))}">${signInIcon}<span>Sign in</span></a>
 </nav></div></header>`
 }

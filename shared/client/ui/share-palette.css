@@ -20,6 +20,30 @@
   --anproto-app-dark-primary-foreground: #20201f;
 }
 
+:root.monokai {
+  --background: #292a25;
+  --card: #32332d;
+  --foreground: #e3dfcf;
+  --muted: #3a3b33;
+  --muted-foreground: #b6b5a4;
+  --border: #4c4d41;
+  --input: #646557;
+  --sidebar: #252620;
+  --primary: #bfd596;
+  --primary-foreground: #272e20;
+  --secondary: var(--muted);
+  --accent: #454a3b;
+  --popover: #36372f;
+  --ring: #95cece;
+  --destructive: #ed9fae;
+  --bar: var(--sidebar);
+  --button: var(--primary);
+  --button-text: var(--primary-foreground);
+}
+
+:root.monokai ::selection { background: #555066; color: #f6efdf; }
+:root.monokai :is(.body, .preview-post-body) a { color: #a0d1ce; }
+
 .reaction-strip { position: relative; display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
 .reaction-chip {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;

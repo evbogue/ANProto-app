@@ -1,8 +1,13 @@
 // Progressive enhancement for static share pages: copy buttons, theme
 // toggle, and search into the app. Pages stay usable without JavaScript.
+function applyTheme(theme) {
+  document.documentElement.classList.toggle('monokai', theme === 'monokai')
+  document.documentElement.style.colorScheme = theme === 'monokai' ? 'dark' : theme
+}
+
 try {
   const theme = localStorage.getItem('wiredove-shadcn:theme')
-  if (theme === 'light' || theme === 'dark') document.documentElement.style.colorScheme = theme
+  if (['light', 'dark', 'monokai'].includes(theme)) applyTheme(theme)
 } catch { /* Keep the system preference when storage is unavailable. */ }
 
 export function enhanceShareCopyButtons(root) {
@@ -28,8 +33,9 @@ for (const button of document.querySelectorAll('[data-theme-toggle]')) {
   button.addEventListener('click', () => {
     const current = document.documentElement.style.colorScheme
       || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    const next = current === 'dark' ? 'light' : 'dark'
-    document.documentElement.style.colorScheme = next
+    const next = document.documentElement.classList.contains('monokai') ? 'light'
+      : current === 'dark' ? 'monokai' : 'dark'
+    applyTheme(next)
     try { localStorage.setItem('wiredove-shadcn:theme', next) } catch { /* Session-only theme. */ }
   })
 }
