@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
+import './repository-diff.css'
 import { File, Folder, Plus, RefreshCw, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Input } from '@/components/ui/input'
@@ -112,6 +113,10 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
   const commitUrl = revision && new URL(pinned('commit'), location.href).href
   const entries = [...(data?.entries || [])].sort((a, b) => Number(b.type === 'tree') - Number(a.type === 'tree'))
   const showSizes = entries.some(entry => entry.size != null)
+  const isCommit = request?.kind === 'commit' && data?.details
+  const message = data?.details?.message?.replace(/\r\n/g, '\n').trimStart() || ''
+  const [firstLine, ...bodyLines] = message.split('\n')
+  const subject = data?.details?.subject?.trim() || firstLine || '(No subject)'
   const repositoryControls = (
     <div className="flex flex-wrap gap-2">
       <OpenByHash />
@@ -126,10 +131,14 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
   return (
     <Card className="min-w-0">
       <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        {isCommit ? <>
+          <a className="w-fit text-sm text-muted-foreground hover:underline" href={pinned('overview')}>{data.repository.name}</a>
+          <h1 className="break-words text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">{subject}</h1>
+          <p className="break-words text-sm text-muted-foreground">{[data.details.author, data.details.date].filter(Boolean).join(' · ')}</p>
+        </> : <>
           <CardTitle className="min-w-0 break-words text-2xl font-semibold tracking-tight">{data?.repository.name || created?.name || 'Repository'}</CardTitle>
-        </div>
-        {data?.repository.description && <p className="text-sm text-muted-foreground">{data.repository.description}</p>}
+          {data?.repository.description && <p className="text-sm text-muted-foreground">{data.repository.description}</p>}
+        </>}
         {!data && repositoryControls}
       </CardHeader>
       <CardContent className="min-w-0 space-y-4">
@@ -186,7 +195,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
               <CopyValue label="Copy path" value={data.path} />
               <FilePreview repo={request.repo} commit={revision} entries={entries} pinned={pinned} file={data.file} path={data.path} />
             </>}
-            {!filesActive && <RevisionView key={hash} data={data} request={request} href={href} pinned={pinned}
+            {!filesActive && <RevisionView messageBody={isCommit && (firstLine.trim() === subject ? bodyLines.join('\n').trim() : message)} key={hash} data={data} request={request} href={href} pinned={pinned}
               commitUrl={commitUrl} onDiscuss={onDiscuss} />}
             {request.kind === 'overview' && revision && <RepoLink href={pinned('commit')}>{data.commitSubject || 'View commit'}</RepoLink>}
             {entries.length > 0 && (
@@ -723,7 +732,7 @@ function ChangedFiles({ files, fileHref }) {
       <a className="break-all underline underline-offset-4" href={fileHref(file.path)}>
         {file.oldPath ? file.oldPath + ' → ' : ''}{file.path}
       </a>
-      <span className="text-muted-foreground">{file.status} · {file.binary ? 'Binary' : '+' + file.added + ' −' + file.removed}</span>
+      <span className="text-muted-foreground">{file.status} · <ChangeCounts file={file} /></span>
     </li>)}
   </ul>
 }
@@ -747,11 +756,51 @@ function CompareForm({ base = '', head = '', href }) {
   </form>
 }
 
+function diffRows(text) {
+  let oldLine
+  let newLine
+  const lines = text.split('\n')
+  if (lines.at(-1) === '') lines.pop()
+  return lines.map(line => {
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line)
+    if (hunk) {
+      oldLine = Number(hunk[1])
+      newLine = Number(hunk[2])
+      return { line, style: 'git-diff-hunk' }
+    }
+    const marker = line[0]
+    if (oldLine === undefined || !['+', '-', ' '].includes(marker)) return { line, style: 'git-diff-meta' }
+    const before = marker === '+' ? '' : oldLine++
+    const after = marker === '-' ? '' : newLine++
+    return { line: line.slice(1), marker, before, after }
+  })
+}
+
+function UnifiedDiff({ path, text }) {
+  return <div className="git-diff" role="region" tabIndex={0} aria-label={'Diff for ' + path}>
+    {diffRows(text).map(({ line, style, before, after, marker }, index) => style
+      ? <div key={index} className={style}>{line}</div>
+      : <div key={index} className="git-diff-line" data-change={marker}>
+        <span className="git-line-number" aria-hidden="true">{before}</span>
+        <span className="git-line-number" aria-hidden="true">{after}</span>
+        <span className="git-diff-marker">{marker}</span><code>{line}</code>
+      </div>)}
+  </div>
+}
+
+function ChangeCounts({ file }) {
+  if (file.binary) return <span>Binary</span>
+  return <span className="inline-flex gap-2 font-mono tabular-nums">
+    <span className="git-count-add" aria-label={file.added + ' added lines'}>+{file.added}</span>
+    <span className="git-count-remove" aria-label={file.removed + ' removed lines'}>−{file.removed}</span>
+  </span>
+}
+
 function Patch({ data, showHeading = true }) {
   return <section className="space-y-2">
     {showHeading && <h2 className="break-all font-semibold">{data.path}</h2>}
     {data.patch?.truncated && <p className="text-sm text-muted-foreground">Showing the beginning of this diff.</p>}
-    {data.patch?.text ? <Source label={'Diff for ' + data.path}>{data.patch.text}</Source>
+    {data.patch?.text ? <UnifiedDiff path={data.path} text={data.patch.text} />
       : <p>{data.file.binary ? 'Binary file changed.' : 'No text changes.'}</p>}
   </section>
 }
@@ -788,14 +837,14 @@ function CommitFile({ file, repo, commit, href, initiallyOpen }) {
     <summary className="cursor-pointer break-all px-3 py-2 text-sm font-medium">
       {file.oldPath ? file.oldPath + ' → ' : ''}{file.path}
       <span className="ml-2 whitespace-nowrap font-normal text-muted-foreground">
-        {file.status} · {file.binary ? 'Binary' : '+' + file.added + ' −' + file.removed}
+        {file.status} · <ChangeCounts file={file} />
       </span>
     </summary>
     {open && <InlineCommitDiff repo={repo} commit={commit} file={file} href={href} />}
   </details>
 }
 
-function RevisionView({ data, request, href, pinned, commitUrl, onDiscuss }) {
+function RevisionView({ messageBody, data, request, href, pinned, commitUrl, onDiscuss }) {
   const { revision, details, files } = data
   const commit = revision.commit
   switch (request.kind) {
@@ -823,9 +872,7 @@ function RevisionView({ data, request, href, pinned, commitUrl, onDiscuss }) {
     case 'commit':
       return <>
         <section className="space-y-2">
-          <h2 className="font-semibold">Commit message</h2>
-          <p className="break-words text-sm text-muted-foreground">{[details.author, details.date].filter(Boolean).join(' · ')}</p>
-          <p className="whitespace-pre-wrap break-words rounded-md bg-muted p-4">{details.message || '(No commit message)'}</p>
+          {messageBody && <p className="max-w-prose whitespace-pre-wrap break-words">{messageBody}</p>}
           <div className="flex flex-wrap gap-2">
             {onDiscuss && <Button onClick={event => onDiscuss(commitUrl, event.currentTarget)}>Discuss this commit</Button>}
             <CopyValue label="Copy commit link" value={commitUrl} />
@@ -834,7 +881,7 @@ function RevisionView({ data, request, href, pinned, commitUrl, onDiscuss }) {
           </div>
         </section>
         <section className="space-y-2">
-          <h2 className="font-semibold">Changed files</h2>
+          <h2 className="font-semibold">Changed files ({files.length})</h2>
           {files.length ? files.map((file, index) => <CommitFile key={commit + ':' + file.path}
             file={file} repo={request.repo} commit={commit} href={pinned('diff', file.path)} initiallyOpen={index === 0} />)
             : <p className="text-sm text-muted-foreground">No changed files.</p>}

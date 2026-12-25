@@ -1,0 +1,26 @@
+.git-diff {
+  --add-bg: #e7f3e6;
+  --remove-bg: #fbe9e6;
+  max-height: 65vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  font: .82rem/1.65 var(--font-mono, monospace);
+  tab-size: 4;
+}
+.dark .git-diff { --add-bg: #20382c; --remove-bg: #412b30; }
+.git-diff-line { display: grid; grid-template-columns: 4.5ch 4.5ch 2ch minmax(0,1fr); align-items: baseline; }
+.git-diff-line[data-change="+"] { background: var(--add-bg); }
+.git-diff-line[data-change="-"] { background: var(--remove-bg); }
+.git-diff-line code, .git-diff-hunk, .git-diff-meta { white-space: pre-wrap; overflow-wrap: anywhere; }
+.git-diff-marker { text-align: center; font-weight: bold; }
+.git-line-number { text-align: right; color: var(--muted-foreground); user-select: none; font-size: .85em; }
+.git-diff-meta, .git-diff-hunk { padding: .15em .7em; color: var(--muted-foreground); }
+.git-diff-hunk { background: var(--muted); border-block: 1px solid var(--border); }
+.git-count-add, .git-diff-line[data-change="+"] .git-diff-marker { color: #245f39; }
+.git-count-remove, .git-diff-line[data-change="-"] .git-diff-marker { color: #953830; }
+.dark :is(.git-count-add,.git-diff-line[data-change="+"] .git-diff-marker) { color: #a4deb4; }
+.dark :is(.git-count-remove,.git-diff-line[data-change="-"] .git-diff-marker) { color: #ffb4ab; }
+@media (max-width: 600px) {
+  .git-diff-line { grid-template-columns: 3.8ch 3.8ch 1.5ch minmax(0,1fr); }
+}
