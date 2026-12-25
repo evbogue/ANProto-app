@@ -715,6 +715,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
 
   function renderComposer(context = null) {
     const popup = !context && composerOpen
+    const PopupBody = popup ? 'div' : Fragment
     const body = context ? context.body : draft
     const editing = context?.kind === 'edit'
     const attachments = context ? context.attachments : draftAttachments
@@ -734,10 +735,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     const placeholder = context?.kind === 'quote' ? 'Add your thoughts…' : editing ? 'Edit your message…' : recipient ? 'Write a public message…'
       : replyContext ? (replyContext.author ? 'Reply to ' + replyContext.author + '…' : 'Write a reply…') : 'Write a post…'
     return (
-      <div className="space-y-3">
+      <div className={popup ? "popup-composer" : "space-y-3"}>
         <MessageAuthorHeader name={composerProfile?.metadata.name || ownName || name.trim() || identity?.slice(0, 12) || 'You'}
           image={composerProfile?.photo?.data || ownPhoto}
-          href={identity && !popup ? socialHref(identity) : undefined} className="px-0">
+          href={identity && !popup ? socialHref(identity) : undefined} className={popup ? "popup-composer-header px-0" : "px-0"}>
           <span>Now</span>
         </MessageAuthorHeader>
         <ReplyContext context={replyContext} />
@@ -758,20 +759,22 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           </p>
         )}
         {promptForProfile ? (
-          <section aria-labelledby="first-post-profile-heading" className="space-y-2 rounded-lg border pt-3">
+          <section aria-labelledby="first-post-profile-heading" className={popup ? "popup-composer-profile space-y-2 rounded-lg border pt-3" : "space-y-2 rounded-lg border pt-3"}>
             <h2 id="first-post-profile-heading" className="px-4 font-semibold">Add a name and profile photo</h2>
             <EditAuthorProfile firstPost initial={review.profileInitial}
               onSave={(metadata, photo) => setComposerProfile({ metadata, photo })}
               onCancel={() => setComposerProfile(null)} />
           </section>
         ) : reviewing ? (
-          <section className="space-y-3" aria-label={`Preview · ${label}`}>
+          <section className={popup ? "popup-composer-stage" : "space-y-3"} aria-label={`Preview · ${label}`}>
             <h2 ref={reviewHeading} tabIndex={-1} className="sr-only">
               {context ? `Preview · ${label}` : 'Preview'}
             </h2>
-            <PostBody body={body.trim()} attachment={editing ? context.post.parsed : undefined} />
-            {attachments.length > 0 && <DraftAttachmentsPreview attachments={attachments} />}
-            <div className="flex flex-wrap items-center gap-2">
+            <PopupBody {...(popup ? { className: "popup-composer-preview-body" } : {})}>
+              <PostBody body={body.trim()} attachment={editing ? context.post.parsed : undefined} />
+              {attachments.length > 0 && <DraftAttachmentsPreview attachments={attachments} />}
+            </PopupBody>
+            <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
               <ComposerAction label="Back to editing" icon={ArrowLeft} disabled={Boolean(busy)} onClick={() => {
                 flushSync(() => setReview(null))
                 const field = context ? actionField : composer
@@ -785,7 +788,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
               </Button>
             </div>
           </section>
-        ) : <form className="space-y-3" onSubmit={event => {
+        ) : <form className={popup ? "popup-composer-stage" : "space-y-3"} onSubmit={event => {
           event.preventDefault()
           if (publicationDisabled) return
           const hasPublished = messages.byAuthor.get(identity)?.some(post => !isProfileUpdate(post.parsed))
@@ -795,12 +798,16 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           flushSync(() => setReview({ hash, identity, token: context?.token, body, attachments, profileInitial }))
           if (!profileInitial) reviewHeading.current?.focus({ preventScroll: true })
         }}>
-          <Textarea aria-label={label} className="bg-muted dark:bg-muted" ref={context ? actionField : composer} value={body}
-            onChange={event => context ? updateComposition(context, { body: event.target.value }) : setDraft(event.target.value)}
-            readOnly={context?.loading} placeholder={placeholder} rows={3} maxLength={16000} disabled={sending} />
-          {context?.draftError && <p role="alert" className="text-sm text-destructive">{context.draftError}</p>}
-          {!editing && <MediaAttachments key={context?.key || 'draft'} attachments={attachments} onChange={setAttachments} input={mediaInput} disabled={attachmentsDisabled} />}
-          <div className="flex flex-wrap items-center gap-2">
+          <PopupBody {...(popup ? { className: "popup-composer-editor" } : {})}>
+            <Textarea aria-label={label} className={popup ? "popup-composer-text" : "bg-muted dark:bg-muted"} ref={context ? actionField : composer} value={body}
+              onChange={event => context ? updateComposition(context, { body: event.target.value }) : setDraft(event.target.value)}
+              readOnly={context?.loading} placeholder={placeholder} rows={3} maxLength={16000} disabled={sending} />
+            {context?.draftError && <p role="alert" className="text-sm text-destructive">{context.draftError}</p>}
+            {!editing && <PopupBody {...(popup ? { className: "popup-composer-attachments" } : {})}>
+              <MediaAttachments key={context?.key || 'draft'} attachments={attachments} onChange={setAttachments} input={mediaInput} disabled={attachmentsDisabled} />
+            </PopupBody>}
+          </PopupBody>
+          <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
             {!editing && <MediaPicker input={mediaInput} disabled={attachmentsDisabled} />}
             {!identity && onChooseKey
               ? <ComposerAction label="Choose a public key" icon={KeyRound} variant="default" onClick={() => {
@@ -810,7 +817,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
                   }
                   onChooseKey()
                 }} />
-              : <Button type="submit" disabled={publicationDisabled}>Preview</Button>}
+              : <Button type="submit" className={popup ? "ml-auto" : undefined} disabled={publicationDisabled}>Preview</Button>}
             {context && <ComposerAction label="Close" icon={X} disabled={Boolean(busy)} onClick={cancelComposition} />}
             {context?.revision && <ComposerAction label="Discard draft" icon={Trash2}
               disabled={Boolean(busy)} onClick={() => discardComposition(context)} />}
@@ -881,7 +888,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
       {!readOnly && (
         <Dialog open={composerOpen} onOpenChange={open => { if (!busy) setComposerOpen(open) }}>
           <DialogContent aria-describedby={undefined} showCloseButton={!busy} data-composer-dialog
-            className="flex min-h-0 flex-col overflow-hidden pt-10 sm:max-w-xl"
+            className="flex min-h-0 flex-col overflow-hidden"
             onOpenAutoFocus={event => {
               const field = composer.current || reviewHeading.current
               if (field) {
@@ -894,7 +901,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
               composeTrigger.current?.focus({ preventScroll: true })
             }}>
             <DialogTitle className="sr-only">New post</DialogTitle>
-            <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-1 pb-1">
+            <div className="popup-composer-content">
               {composerOpen && renderComposer()}
               {renderDeliveryStatus()}
             </div>

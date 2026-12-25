@@ -204,16 +204,85 @@
   translate: 0 -100%;
 }
 
+/* The new-post modal has a compact, shared author header; its scrollable
+   editor/preview is isolated from the action row on both viewport sizes. */
+[data-slot="dialog-content"][data-composer-dialog] {
+  max-width: min(40rem, calc(var(--preview-viewport-width, 100vw) - 2rem));
+  gap: 0;
+  transition: none;
+  animation: none;
+}
+.popup-composer-content,
+.popup-composer,
+.popup-composer-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 0.5rem;
+}
+.popup-composer-header {
+  flex-shrink: 0;
+  padding-right: 2.5rem;
+}
+.popup-composer-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.popup-composer-text[data-slot="textarea"] {
+  min-height: 8rem;
+  flex: 1 1 auto;
+  resize: none;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0.5rem 0;
+  /* The dialog autofocuses the writing surface; a subtle inset cue
+     still indicates keyboard focus without boxing in the editor. */
+}
+.popup-composer-text[data-slot="textarea"]:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--ring) 45%, transparent);
+  outline-offset: -1px;
+}
+.popup-composer-attachments {
+  overflow-y: auto;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+.popup-composer-preview-body,
+.popup-composer-profile {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.popup-composer-preview-body > * + * { margin-top: 0.75rem; }
+.popup-composer-actions {
+  flex-shrink: 0;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+}
 @media (max-width: 639px) {
-  /* Composer: anchor to the top of the visual viewport instead of
-     centering. Centering depends on the visual viewport shrinking when
-     the keyboard opens; when it doesn't (or lags), the dialog centers
-     behind the keyboard and the textarea/actions are hidden. Top
-     anchoring keeps the whole composer above the keyboard either way. */
+  /* Cover the visual viewport, not the layout viewport, when the OS
+     keyboard opens. Keep the actions above the keyboard. */
   [data-slot="dialog-content"][data-composer-dialog] {
-    top: calc(var(--preview-viewport-top, 0px) + 0.75rem);
+    top: var(--preview-viewport-top, 0px);
+    width: var(--preview-viewport-width, 100vw);
+    max-width: var(--preview-viewport-width, 100vw);
+    height: var(--preview-viewport-height, 100dvh);
+    max-height: var(--preview-viewport-height, 100dvh);
     translate: -50% 0;
-    max-height: max(0px, calc(var(--preview-viewport-height, 100dvh) - 1.5rem));
+    border-radius: 0;
+    padding: 0.75rem;
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+  .popup-composer-text[data-slot="textarea"] {
+    field-sizing: fixed;
+    min-height: min(5rem, 25vh);
   }
 
   [data-radix-popper-content-wrapper]:has(> [data-profile-editor-popover]) {

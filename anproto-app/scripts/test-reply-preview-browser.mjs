@@ -175,6 +175,70 @@ try {
     }
     await page.goto(origin + '/app#author/' + encodeURIComponent(replier.slice(0, 44)))
     if (!hidden) {
+      // Test the actual new-post dialog, including the viewport shrinking
+      // when the keyboard is open. No signed test post leaves this fixture.
+      const trigger = page.getByRole('button', { name: 'New post', exact: true })
+      await trigger.click()
+      const modal = page.getByRole('dialog', { name: 'New post' })
+      const editor = modal.getByRole('textbox', { name: 'Message' })
+      await editor.waitFor()
+      await modal.getByText('Now', { exact: true }).waitFor()
+      async function checkComposer(width, height, mobile) {
+        await page.setViewportSize({ width, height })
+        await page.waitForFunction(h => Math.abs(window.visualViewport.height - h) < 2 && Math.abs(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--preview-viewport-height")) - h) < 2, height)
+        const layout = await modal.evaluate(el => {
+          const rect = target => {
+            const { x, y, width, height, bottom, right } = target.getBoundingClientRect()
+            return { x, y, width, height, bottom, right }
+          }
+          return { dialog: rect(el), header: rect(el.querySelector('.popup-composer-header')),
+            editor: rect(el.querySelector('textarea')),
+            footer: rect(el.querySelector('.popup-composer-actions')),
+            close: rect(el.querySelector('[data-slot="dialog-close"]')),
+            preview: rect(el.querySelector('button[type="submit"]')),
+            attach: rect(el.querySelector('[aria-label="Attach media"]')),
+            viewport: { width: visualViewport.width, height: visualViewport.height, top: visualViewport.offsetTop } }
+        })
+        const v = layout.viewport
+        assert.ok(layout.dialog.bottom <= v.top + v.height + 2, JSON.stringify(layout))
+        assert.ok(layout.header.y < layout.close.bottom && layout.close.y < layout.header.bottom, 'Close shares the author header')
+        assert.ok(layout.footer.bottom <= v.top + v.height + 2, 'Actions above keyboard')
+        assert.ok(layout.preview.x > layout.attach.right, 'Preview right, media left')
+        assert.ok(layout.preview.right >= layout.footer.right - 3, 'Preview right-aligned')
+        if (mobile) {
+          assert.ok(Math.abs(layout.dialog.width - v.width) <= 2, 'Mobile full width')
+          assert.ok(Math.abs(layout.dialog.height - v.height) <= 2, 'Mobile fills visible viewport')
+          assert.ok(layout.editor.height > Math.min(100, height * .25), 'Mobile editor has useful writing room')
+        } else {
+          assert.ok(layout.dialog.width <= 642 && layout.dialog.width >= 620, 'Desktop centered at 640px')
+          assert.ok(layout.dialog.height < v.height, 'Desktop remains a dialog')
+        }
+      }
+      await checkComposer(390, 410, true)
+      await checkComposer(320, 285, true)
+      await modal.locator('input[type=file]').setInputFiles({name: 'test.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXGQAAAAASUVORK5CYII=', 'base64')})
+      await modal.getByRole('textbox', { name: 'Alt text for photo 1' }).fill('Fixture photo')
+      await checkComposer(390, 410, true)
+      await modal.getByRole('button', { name: 'Remove test.png' }).click()
+      await editor.fill('A longer draft. '.repeat(300))
+      await checkComposer(390, 410, true)
+      await modal.getByRole('button', { name: 'Preview', exact: true }).click()
+      const review = modal.getByRole('region', { name: 'Preview · Message' })
+      await review.waitFor()
+      assert.ok(await review.getByRole('button', { name: 'Publish', exact: true }).evaluate(el => el.getBoundingClientRect().bottom <= visualViewport.offsetTop + visualViewport.height + 2), 'Publish remains visible')
+      await review.getByRole('button', { name: 'Back to editing' }).click()
+      assert.equal(await editor.inputValue(), 'A longer draft. '.repeat(300))
+      await editor.fill('A short desktop draft.')
+      await checkComposer(1100, 810, false)
+      const shortHeight = (await editor.boundingBox()).height
+      await editor.fill('More room for desktop writing.\n'.repeat(15))
+      assert.ok((await editor.boundingBox()).height > shortHeight, 'Desktop editor grows with the draft')
+      await checkComposer(1100, 810, false)
+      await editor.fill('')
+      await modal.getByRole('button', { name: 'Close', exact: true }).click()
+      await page.setViewportSize({ width: 390, height: 844 })
+      await trigger.waitFor()
+      console.log('Composer layout passed 320px and 390px keyboard-sized viewports, long preview, and desktop.')
       const longCard = page.locator('[data-slot="card"]').filter({ has: page.locator('a' + href(longPost) + ' > time') })
       const toggle = longCard.getByRole('button', { name: 'Show more', exact: true })
       await toggle.waitFor()
