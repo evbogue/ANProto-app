@@ -1,28 +1,15 @@
 // Run against a throwaway standalone ANProto App with SITE_FEED_AUTHOR and a
 // disposable local APDS store (see docs/RUNTIME_OPERATIONS.md). The browser
 // cannot send requests to public relays and all signing keys are disposable.
-// Optional: supply WIREDOVE_TEST_CHROMIUM, WIREDOVE_TEST_APDS_CHECKOUT and
-// WIREDOVE_TEST_IDB_PATH to run with locally installed test dependencies.
 const assert = require('node:assert/strict')
 const path = require('node:path')
-const cp = require('node:child_process')
-const { readFile } = require('node:fs/promises')
 const root = path.resolve(__dirname, '../..')
+const { seedBrowserIdentity } = require('./fixtures/browser-identity.cjs')
 const { chromium } = require('playwright')
 const origin = new URL(process.env.WIREDOVE_TEST_APP_ORIGIN || 'http://127.0.0.1:8796')
 assert.equal(origin.protocol, 'http:')
 assert.equal(origin.hostname, '127.0.0.1', 'Use a disposable loopback app and APDS instance only')
 const url = origin.origin
-const apds = 'https://esm.sh/gh/evbogue/apds@895ffe1f07868fe9737cde316b684717ed7dedeb/'
-const pinnedAn = 'https://esm.sh/gh/evbogue/anproto@ddc040c/an.js'
-const idb = 'https://cdn.jsdelivr.net/npm/idb@8.0.3/+esm'
-const apdsRepo = process.env.WIREDOVE_TEST_APDS_CHECKOUT
-const idbPath = process.env.WIREDOVE_TEST_IDB_PATH
-async function fetchText(address) {
-  const response = await fetch(address, { signal: AbortSignal.timeout(12000) })
-  if (!response.ok) throw Error('Fixture dependency unavailable: ' + response.status)
-  return response.text()
-}
 ;(async () => {
   const { an } = await import(path.join(root, 'shared/vendor/anproto/an.js'))
   const { default: nacl } = await import(path.join(root, 'shared/vendor/anproto/lib/nacl-fast-es.js'))
@@ -40,15 +27,9 @@ async function fetchText(address) {
     let hold, fail
     const receipts = []
     const errors = []
-    const dependencies = new Map()
-    const dependency = (key, load) => {
-      if (!dependencies.has(key)) dependencies.set(key, load())
-      return dependencies.get(key)
-    }
     await context.routeWebSocket(/.*/, ws => ws.close())
     await context.route('**/*', async route => {
       const request = route.request(), address = request.url()
-      if (address === url+'/seed') return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Local identity fixture</title>'})
       if (address.startsWith(url+'/')) {
         if (new URL(address).pathname === '/api/application' && request.method() === 'POST') {
           const signed = request.postDataJSON()
@@ -60,28 +41,11 @@ async function fetchText(address) {
         }
         return route.continue()
       }
-      let body
-      if (address === idb || address === 'https://cdn.jsdelivr.net/npm/idb@8/+esm') {
-        body = await dependency(idb, () => idbPath ? readFile(idbPath) : fetchText(idb))
-      } else if (address.startsWith(apds)) {
-        const file = address.slice(apds.length)
-        body = await dependency(address, () => apdsRepo
-          ? cp.execFileSync('git', ['-C', apdsRepo, 'show', '895ffe1f07868fe9737cde316b684717ed7dedeb:' + file], { encoding: 'utf8' })
-          : fetchText('https://raw.githubusercontent.com/evbogue/apds/895ffe1f07868fe9737cde316b684717ed7dedeb/' + file))
-      } else if (address === pinnedAn || address.startsWith('https://esm.sh/gh/evbogue/anproto@ddc040c/')) {
-        const file = address.slice(address.lastIndexOf('/anproto@ddc040c/') + '/anproto@ddc040c/'.length)
-        body = await readFile(path.join(root, 'shared/vendor/anproto', file))
-      } else return route.abort()
-      return route.fulfill({ contentType:'application/javascript', headers:{'access-control-allow-origin':'*'}, body })
+      return route.abort()
     })
     const page = await context.newPage()
     page.on('pageerror', e => { errors.push(e.message); console.error(e) })
-    await page.goto(url+'/seed')
-    await page.evaluate(async ([apdsURL, key]) => {
-      const {apds} = await import(apdsURL)
-      await apds.start('wiredove-shadcn-preview-archive')
-      await apds.put('keypair',key)
-    }, [apds+'apds.js', ownKey])
+    await seedBrowserIdentity(context, url, ownKey)
     await context.addCookies([{name:'anproto-app',value:'1',url}])
     await page.goto(url)
     await page.getByText('Stranger not followed',{exact:true}).waitFor()

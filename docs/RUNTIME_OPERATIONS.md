@@ -177,6 +177,11 @@ npm --prefix anproto-app run build
 APDS_TEST_CHECKOUT=../apds node anproto-app/scripts/test-about-browser.mjs
 ```
 
+The About browser check blocks external requests, generates and reloads a new
+identity, and restores existing identities from both IndexedDB layouts and the
+legacy Cache API, including a configured database name. Browser APDS is bundled
+from the pinned upstream revision; see [source provenance](../anproto-app/src/vendor/apds/README.md).
+
 The production build stays on the server. It runs syntax, artifact and live
 checks, without repeating the local test suites. The root-only cache at
 `/var/cache/anproto-app-dependencies` retains one checksummed npm install

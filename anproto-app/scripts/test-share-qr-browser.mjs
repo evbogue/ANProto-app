@@ -1,6 +1,7 @@
 // Build the app first. From repo root:
 // APDS_TEST_CHECKOUT=/path/to/apds node anproto-app/scripts/test-share-qr-browser.mjs
 import assert from 'node:assert/strict'
+import { seedBrowserIdentity } from '../../shared/tests/fixtures/browser-identity.cjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -66,10 +67,6 @@ try {
     colorScheme: 'dark', serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'],
   })
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
-  await context.route(/^https:\/\/esm\.sh\/gh\/evbogue\/apds@[0-9a-f]+\/apds\.js$/, route => route.fulfill({
-    contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' },
-    body: 'export const apds = { start: async () => {}, pubkey: async () => null, getOpenedLog: async () => [], getHashLog: async () => [], get: async () => null, getLatest: async () => null }',
-  }))
   await context.routeWebSocket('**/*', route => route.close())
   const page = await context.newPage()
   // Share must not preserve browsing or interaction parameters.
@@ -131,15 +128,7 @@ try {
     colorScheme: 'dark', serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'],
   })
   await signedInContext.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
-  const identityModule = /^https:\/\/esm\.sh\/gh\/evbogue\/apds@[0-9a-f]+\/apds\.js$/
-  const identityRoute = keypair => route => route.fulfill({
-    contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' },
-    body: `export const apds = { start: async () => {}, pubkey: async () => ${JSON.stringify(keypair.slice(0, 44))},
-      keypair: async () => ${JSON.stringify(keypair)}, getOpenedLog: async () => [], getHashLog: async () => [],
-      get: async () => null, getLatest: async () => null, query: async () => [] }`,
-  })
-  const visitorRoute = identityRoute(visitor)
-  await signedInContext.route(identityModule, visitorRoute)
+  await seedBrowserIdentity(signedInContext, origin, visitor)
   await signedInContext.routeWebSocket('**/*', route => route.close())
   const signedInPage = await signedInContext.newPage()
   await signedInPage.goto(origin + '/app#author/' + encodeURIComponent(key))
@@ -348,14 +337,17 @@ try {
     assert.ok(Math.abs(bounds[0] - bounds[1]) <= 2, 'same QR size in both views: ' + bounds)
   }
   await signedInPage.close()
-  await signedInContext.unroute(identityModule, visitorRoute)
-  await signedInContext.route(identityModule, identityRoute(author))
-  const ownPage = await signedInContext.newPage()
+  await signedInContext.close()
+  const ownContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' })
+  await ownContext.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
+  await ownContext.routeWebSocket('**/*', route => route.close())
+  await seedBrowserIdentity(ownContext, origin, author)
+  const ownPage = await ownContext.newPage()
   await ownPage.goto(origin + '/app#author/' + encodeURIComponent(key))
   await ownPage.getByRole('heading', { name: 'QR Author' }).waitFor()
   await ownPage.locator('.profile-controls').getByRole('button', { name: 'Edit profile' }).waitFor()
   for (const width of [320, 390, 430]) await assertMobileLayout(ownPage, false, width)
-  await signedInContext.close()
+  await ownContext.close()
   await staticPage.close()
   await page.setViewportSize({ width: 390, height: 844 })
   console.log('Mobile profile parity passed at 320, 390 and 430px (static, app guest, signed-in visitor and own profile).')

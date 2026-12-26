@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { seedBrowserIdentity } from '../../shared/tests/fixtures/browser-identity.cjs'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { spawn } from 'node:child_process'
@@ -123,13 +124,7 @@ try {
       browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
       const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' })
       await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
-      await context.route(/^https:\/\/esm\.sh\/gh\/evbogue\/apds@[0-9a-f]+\/apds\.js$/, route => route.fulfill({
-        contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' },
-        body: `const key = ${JSON.stringify(keypair)}; const store = new Map();
-          export const apds = { start: async () => {}, pubkey: async () => key.slice(0,44), keypair: async () => key,
-            query: async () => [], get: async key => store.get(key), put: async (k,v) => store.set(k,v),
-            getOpenedLog: async () => [], getHashLog: async () => [], getLatest: async () => null };`
-      }))
+      await seedBrowserIdentity(context, origin, keypair)
       await context.routeWebSocket('**/*', route => route.close())
       const page = await context.newPage()
       page.on('pageerror', error => console.log('PAGE ERROR', error.message))

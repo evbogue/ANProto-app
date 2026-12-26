@@ -1,5 +1,6 @@
 // Build the app first, then run this script from the repository root.
 import assert from 'node:assert/strict'
+import { seedBrowserRecords } from '../../shared/tests/fixtures/browser-identity.cjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -36,7 +37,6 @@ try {
   const byId = new Map(records.map(record => [record.id, record]))
   const key = author.slice(0, 44)
   const recent = records.slice(18)
-  const opened = recent.map(({ id, signature, content }) => ({ hash: id, sig: signature, text: content }))
   const socket = createServer().listen(0, '127.0.0.1')
   await once(socket, 'listening')
   const port = socket.address().port
@@ -61,13 +61,7 @@ try {
   const requested = []
   let bulkRequests = 0
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
-  await context.route(/^https:\/\/esm\.sh\/gh\/evbogue\/apds@[0-9a-f]+\/apds\.js$/, route => route.fulfill({
-    contentType: 'application/javascript',
-    body: `const rows = ${JSON.stringify(opened)};
-      export const apds = { start: async () => {}, pubkey: async () => null,
-        getOpenedLog: async () => rows, getHashLog: async () => rows.map(r => r.hash),
-        get: async () => null, getLatest: async () => null, make: async () => {}, add: async () => {} };`,
-  }))
+  await seedBrowserRecords(context, origin, recent)
   await context.route('**/records/sync?*', route => {
     const id = new URL(route.request().url()).searchParams.get('id')
     if (!byId.has(id)) return route.fulfill({ json: { records: [] } })

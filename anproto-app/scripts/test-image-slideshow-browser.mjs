@@ -100,18 +100,6 @@ try {
       viewport: mobile ? { width: 390, height: 360 } : { width: 1200, height: 800 },
     })
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
-    await context.route(/^https:\/\/esm\.sh\/gh\/evbogue\/apds@[0-9a-f]+\/apds\.js$/, route => route.fulfill({
-      contentType: 'application/javascript',
-      headers: { 'access-control-allow-origin': '*' },
-      body: `
-        const blocks = new Map()
-        export const apds = {
-          start: async () => {},
-          get: async id => blocks.get(id),
-          put: async (id, value) => { blocks.set(id, value) },
-        }
-      `,
-    }))
     const page = await context.newPage()
     const errors = []
     page.on('pageerror', error => errors.push(error.message))

@@ -2,32 +2,14 @@
 // bundle from fixtures and does not connect to live relays.
 const assert = require('node:assert/strict')
 const path = require('node:path')
-const { execFileSync } = require('node:child_process')
-const { readFileSync } = require('node:fs')
 const { readFile } = require('node:fs/promises')
+const { seedBrowserIdentity } = require('./fixtures/browser-identity.cjs')
 const { chromium } = require('playwright')
 const root = path.resolve(__dirname, '../..')
-// Seed with the same APDS version the app loads.
-const [apds, apdsRevision] = readFileSync(path.join(root, 'anproto-app/src/social.js'), 'utf8')
-  .match(/https:\/\/esm\.sh\/gh\/evbogue\/apds@([0-9a-f]+)\//)
 const url = 'http://127.0.0.1:8796'
-const anproto = 'https://esm.sh/gh/evbogue/anproto@ddc040c/'
-const idb = 'https://cdn.jsdelivr.net/npm/idb@8.0.3/+esm'
 const dir = path.join(root, 'anproto-app/dist')
 const selector = '[data-slot="avatar-image"]'
 const fallback = '[data-slot="avatar-fallback"]'
-
-async function fixtureDependency(address) {
-  if (process.env.WIREDOVE_TEST_APDS_CHECKOUT && address.startsWith(apds)) {
-    return execFileSync('git', ['-C', process.env.WIREDOVE_TEST_APDS_CHECKOUT, 'show', apdsRevision + ':' + address.slice(apds.length)])
-  }
-  if (process.env.WIREDOVE_TEST_IDB_PATH && address === idb) return readFile(process.env.WIREDOVE_TEST_IDB_PATH)
-  const response = await fetch(address.replace(apds, 'https://raw.githubusercontent.com/evbogue/apds/' + apdsRevision + '/'), {
-    signal: AbortSignal.timeout(12000),
-  })
-  if (!response.ok) throw Error('Fixture dependency unavailable: ' + response.status)
-  return response.text()
-}
 
 ;(async () => {
   const { an } = await import(path.join(root, 'shared/vendor/anproto/an.js'))
@@ -72,13 +54,11 @@ async function fixtureDependency(address) {
       }
     })
     let mediaReads = 0, mediaOffline = false
-    const dependencies = new Map()
     await context.route('**/*', async route => {
       const address = route.request().url()
       if (address.startsWith(url + '/')) {
         const request = new URL(address)
         const resource = request.pathname
-        if (resource === '/seed') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Local fixture</title>' })
         if (resource === '/') return route.fulfill({ contentType: 'text/html', body: html })
         if (resource === '/records/sync') {
           const ids = request.searchParams.getAll('id')
@@ -94,26 +74,12 @@ async function fixtureDependency(address) {
         }
         return route.fulfill({ status: 404 })
       }
-      let dependency
-      if (address === idb || address === 'https://cdn.jsdelivr.net/npm/idb@8/+esm') dependency = idb
-      else if (address.startsWith(apds)) dependency = address
-      else if (address.startsWith(anproto)) {
-        return route.fulfill({ contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' },
-          path: path.join(root, 'shared/vendor/anproto', address.slice(anproto.length)) })
-      } else return route.abort()
-      if (!dependencies.has(dependency)) dependencies.set(dependency, fixtureDependency(dependency))
-      const body = await dependencies.get(dependency)
-      return route.fulfill({ contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' }, body })
+      return route.abort()
     })
     const page = await context.newPage()
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
-    await page.goto(url + '/seed')
-    await page.evaluate(async ([source, key]) => {
-      const { apds } = await import(source)
-      await apds.start('wiredove-shadcn-preview-archive')
-      await apds.put('keypair', key)
-    }, [apds + 'apds.js', await an.gen()])
+    await seedBrowserIdentity(context, url, await an.gen())
     await page.goto(url)
     const first = page.locator('[data-post-id="' + postA.id + '"]')
     const second = page.locator('[data-post-id="' + postB.id + '"]')

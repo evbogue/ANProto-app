@@ -8,6 +8,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { chromium } from '../../shared/node_modules/playwright/index.mjs'
+import { seedBrowserIdentity } from '../../shared/tests/fixtures/browser-identity.cjs'
 import { launchAPDS } from '../../shared/tests/fixtures/apds.mjs'
 import { an } from '../../shared/vendor/anproto/an.js'
 import nacl from '../../shared/vendor/anproto/lib/nacl-fast-es.js'
@@ -39,6 +40,7 @@ try {
       ...process.env, HOST: '127.0.0.1', PORT: String(port), DATA_DIR: join(dir, 'app-' + authorHome),
       NOTIFICATIONS_RELAY_POLL_MS: '0', APDS_ORIGIN: relay.origin, FEED_ROWS_UPSTREAM: relay.origin, ANPROTO_RECORD_SYNC: '0',
       APDS_RELAY_URL: relay.origin.replace('http:', 'ws:'), APDS_ALTERNATE_RELAY_URL: '',
+      APDS_BROWSER_DATABASE: authorHome ? 'fixture-custom-identity' : '',
       PUBLIC_SHARE_ORIGIN: origin, SITE_FEED_AUTHOR: authorHome ? author : '',
     } })
     await new Promise((ready, fail) => {
@@ -59,21 +61,12 @@ try {
     }
     for (const [width, colorScheme] of [[320, 'dark'], [390, 'dark'], [1024, 'light']]) {
       const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width < 640, hasTouch: width < 640, colorScheme, serviceWorkers: 'block' })
-      // Keep all network activity in the disposable test. Stub only the
-      // external browser key storage; the App and APDS server are real.
+      const cdnRequests = []
+      context.on('request', request => {
+        if (new URL(request.url()).hostname === 'esm.sh') cdnRequests.push(request.url())
+      })
       await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
       await context.routeWebSocket('**/*', route => route.close())
-      await context.route('https://esm.sh/gh/evbogue/apds@*/apds.js', route => route.fulfill({
-        contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' },
-        body: `let key = sessionStorage.getItem('fixture-key') || '';
-          const values = new Map();
-          export const apds = { start: async () => {}, pubkey: async () => key.slice(0, 44),
-            keypair: async () => key, getOpenedLog: async () => [], getHashLog: async () => [],
-            getLatest: async () => null, query: async () => [], get: async id => values.get(id) ?? null,
-            put: async (id, value) => { values.set(id, value); if (id === 'keypair') {
-              key = value; sessionStorage.setItem('fixture-key', value);
-            } } }`,
-      }))
       const page = await context.newPage()
       await page.goto(origin + appPath)
       const aboutLink = page.getByRole('link', { name: 'About', exact: true })
@@ -111,7 +104,6 @@ try {
       await demo.locator('output').getByText('Hello, ANProto!', { exact: true }).waitFor()
       await page.keyboard.press('Escape')
       await demo.waitFor({ state: 'hidden' })
-      assert.equal(await page.evaluate(() => sessionStorage.getItem('fixture-key')), null)
       await page.getByRole('button', { name: 'Choose a key' }).click()
       const dialog = page.getByRole('dialog', { name: 'Choose your public key' })
       await dialog.waitFor()
@@ -136,8 +128,50 @@ try {
       assert.ok(await page.getByRole('button', { name: 'Try ANProto' }).isVisible())
       assert.ok(await page.getByRole('link', { name: 'Explore the feed' }).isVisible())
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      const profile = page.getByRole('link', { name: 'View my profile', exact: true }).last()
+      const profileURL = await profile.getAttribute('href')
+      assert.ok(profileURL)
+      await page.reload()
+      await profile.waitFor()
+      assert.equal(await profile.getAttribute('href'), profileURL)
+      assert.deepEqual(cdnRequests, [])
       await context.close()
       console.log(`About verified: ${authorHome ? 'author homepage' : 'normal app'}, ${width}px, ${colorScheme}`)
+    }
+    for (const layout of ['legacy IndexedDB', 'partitioned IndexedDB', 'legacy Cache API']) {
+      const existing = await browser.newContext({ serviceWorkers: 'block' })
+      const external = []
+      await existing.route('**/*', route => {
+        if (new URL(route.request().url()).origin === origin) return route.continue()
+        external.push(new URL(route.request().url()).hostname)
+        return route.abort()
+      })
+      await existing.routeWebSocket('**/*', route => route.close())
+      const existingKey = await an.gen()
+      const database = authorHome ? 'fixture-custom-identity' : 'wiredove-shadcn-preview-archive'
+      if (layout === 'legacy Cache API') {
+        const fixture = await existing.newPage()
+        await fixture.route(origin + '/identity-fixture', route => route.fulfill({
+          contentType: 'text/html', body: '<!doctype html><title>Disposable identity</title>',
+        }))
+        await fixture.goto(origin + '/identity-fixture')
+        await fixture.evaluate(async ({ database, existingKey }) => {
+          await (await caches.open(database)).put('http://localhost:8000/keypair', new Response(existingKey))
+        }, { database, existingKey })
+        await fixture.close()
+      } else await seedBrowserIdentity(existing, origin, existingKey,
+        database + (layout === 'partitioned IndexedDB' ? '-private-v1' : ''))
+      const restored = await existing.newPage()
+      await restored.goto(origin + appPath)
+      const profile = restored.getByRole('link', { name: 'View my profile', exact: true }).last()
+      await profile.waitFor()
+      assert.equal(await profile.getAttribute('href'), '#' + existingKey.slice(0, 44))
+      await restored.reload()
+      await profile.waitFor()
+      assert.equal(await profile.getAttribute('href'), '#' + existingKey.slice(0, 44))
+      assert.ok(!external.includes('esm.sh'))
+      await existing.close()
+      console.log('Existing identity restored without CDN:', layout, database)
     }
     await stopApp()
     app = undefined

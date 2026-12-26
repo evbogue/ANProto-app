@@ -61,36 +61,8 @@ try {
       viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
       colorScheme: 'dark', serviceWorkers: 'block',
     })
-    // Only the disposable app and its mock identity storage are reachable.
+    // Only the disposable app is reachable; use the real bundled identity store.
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
-    await context.route(origin + '/vendor/apds/yaml.js', route => route.fulfill({
-      contentType: 'application/javascript', path: 'shared/vendor/apds/yaml.js',
-    }))
-    await context.route(/^https:\/\/esm\.sh\/gh\/evbogue\/apds@[0-9a-f]+\/apds\.js$/, route => route.fulfill({
-      contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' },
-      body: `
-        const values = new Map()
-        const records = []
-        let text
-        const keypair = () => sessionStorage.getItem('fixture-keypair')
-        export const apds = {
-          start: async () => {}, pubkey: async () => keypair()?.slice(0,44) || null,
-          keypair: async () => keypair(),
-          getOpenedLog: async () => [], getHashLog: async () => [], getLatest: async () => null,
-          get: async id => id === 'keypair' ? keypair() : values.get(id) ?? null,
-          put: async (id, value) => id === 'keypair' ? sessionStorage.setItem('fixture-keypair', value) : values.set(id, value),
-          query: async () => records,
-          parseYaml: async content => (await import(${JSON.stringify(origin + '/vendor/apds/yaml.js')})).yaml.parse(content),
-          createYaml: async (metadata, body) => (await import(${JSON.stringify(origin + '/vendor/apds/yaml.js')})).yaml.create(metadata, body),
-          make: async content => { text = content }, add: async signature => {
-            const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(signature))
-            const hash = btoa(String.fromCharCode(...new Uint8Array(bytes)))
-            values.set(hash, signature)
-            records.push({ hash, author: signature.slice(0, 44), ts: Date.now(), text })
-          },
-        }
-      `,
-    }))
     await context.routeWebSocket('**/*', route => route.close())
     const page = await context.newPage()
     page.setDefaultTimeout(12000)
@@ -140,7 +112,16 @@ try {
     assert.equal(writes.length, 1)
     const verified = await protocol.verify(writes[0].signature, writes[0].content)
     const reaction = await yaml.parse(writes[0].content)
-    assert.equal(verified.author, await page.evaluate(() => sessionStorage.getItem('fixture-keypair').slice(0,44)))
+    assert.equal(verified.author, await page.evaluate(() => new Promise((resolve, reject) => {
+      const request = indexedDB.open('wiredove-shadcn-preview-archive-private-v1')
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const db = request.result
+        const key = db.transaction('kv').objectStore('kv').get('keypair')
+        key.onsuccess = () => { db.close(); resolve(key.result.slice(0,44)) }
+        key.onerror = () => { db.close(); reject(key.error) }
+      }
+    })))
     assert.equal(reaction.type, 'reaction')
     assert.equal(reaction.target, post.id)
     assert.equal(reaction.emoji, '👍')

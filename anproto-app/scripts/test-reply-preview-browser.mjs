@@ -8,6 +8,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { chromium } from '../../shared/node_modules/playwright/index.mjs'
+import { seedBrowserIdentity } from '../../shared/tests/fixtures/browser-identity.cjs'
 import { launchAPDS } from '../../shared/tests/fixtures/apds.mjs'
 import { createProtocol } from '../../shared/client/protocol.js'
 import { an } from '../../shared/vendor/anproto/an.js'
@@ -277,36 +278,7 @@ try {
   async function signedInContext() {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' })
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
-    await context.route(origin + '/vendor/apds/yaml.js', route => route.fulfill({
-      contentType: 'application/javascript', path: 'shared/vendor/apds/yaml.js',
-    }))
-    await context.route('https://esm.sh/gh/evbogue/apds@*/apds.js', route => route.fulfill({
-      contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' },
-      body: `
-        const values = new Map()
-        const records = []
-        const key = ${JSON.stringify(replier)}
-        let text
-        export const apds = {
-          start: async () => {}, pubkey: async () => key.slice(0, 44), keypair: async () => key,
-          getOpenedLog: async () => [], getHashLog: async () => [], getLatest: async () => null,
-          get: async id => values.get(id) ?? null, put: async (id, value) => values.set(id, value),
-          query: async () => records,
-          parseYaml: async content => {
-            const { yaml } = await import(${JSON.stringify(origin + '/vendor/apds/yaml.js')})
-            return yaml.parse(content)
-          },
-          make: async content => { text = content }, add: async signature => {
-            const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(signature))
-            const hash = btoa(String.fromCharCode(...new Uint8Array(bytes)))
-            values.set(hash, signature)
-            records.push({ hash, author: signature.slice(0, 44), ts: Date.now(), text })
-          },
-          createYaml: async (metadata, body) => '---\\n' + Object.entries(metadata)
-            .map(([k, v]) => k + ': ' + JSON.stringify(v)).join('\\n') + '\\n---\\n' + body,
-        }
-      `,
-    }))
+    await seedBrowserIdentity(context, origin, replier)
     await context.routeWebSocket('**/*', route => route.close())
     return context
   }

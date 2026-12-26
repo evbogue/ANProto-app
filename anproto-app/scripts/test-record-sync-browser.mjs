@@ -160,15 +160,6 @@ try {
   await context.route('**/*', route => new URL(route.request().url()).origin === firstApp.origin
     ? route.continue() : route.abort())
   await context.routeWebSocket('**/*', route => route.close())
-  // Keep the site archive test independent of the third-party module CDN.
-  await context.route('https://esm.sh/gh/evbogue/apds@895ffe1f07868fe9737cde316b684717ed7dedeb/apds.js', route => route.fulfill({
-    contentType: 'application/javascript',
-    headers: { 'access-control-allow-origin': '*' },
-    body: `export const apds = {
-      start: async () => {}, pubkey: async () => null, getOpenedLog: async () => [],
-      getHashLog: async () => [], get: async () => null, getLatest: async () => null,
-    }`,
-  }))
   const page = await context.newPage()
   page.setDefaultTimeout(30000)
   let releaseArchive
@@ -243,10 +234,13 @@ try {
   await retryFeed.waitFor({ state: 'hidden' })
 
   await stop(firstApp.child)
+  const switched = page.waitForResponse(response => {
+    const url = new URL(response.url())
+    return url.pathname === '/records/sync' && url.searchParams.get('cursor') === original.cursor && response.ok()
+  }, { timeout: 25000 })
   const secondApp = await startApp(b)
-  const switched = await page.waitForResponse(response => response.url().includes('/records/sync?cursor=') &&
-    response.ok(), { timeout: 25000 })
-  const discovery = await switched.json()
+  await returnToTab()
+  const discovery = await (await switched).json()
   assert.equal(discovery.reset, true)
   assert.ok(discovery.ids.includes(secondOnly.id))
   await page.getByText('Fixture from relay two', { exact: true }).waitFor()
@@ -380,23 +374,15 @@ try {
     ? route.continue() : route.abort())
   // Deliberately never finish replay. Both the newer head and live delivery
   // must reach the author-first timeline while this startup work is pending.
-  await cold.route('https://esm.sh/gh/evbogue/apds@895ffe1f07868fe9737cde316b684717ed7dedeb/apds.js', route => route.fulfill({
-    contentType: 'application/javascript',
-    headers: { 'access-control-allow-origin': '*' },
-    body: `const records = new Map()
-    export const apds = {
-      start: async () => {}, pubkey: async () => null,
-      getOpenedLog: () => new Promise(() => {}),
-      getLatest: async () => null, getPubkeys: async () => [],
-      get: async id => records.get(id),
-      make: async value => {
-        const bytes = new TextEncoder().encode(value)
-        const digest = await crypto.subtle.digest('SHA-256', bytes)
-        records.set(btoa(String.fromCharCode(...new Uint8Array(digest))), value)
-      },
-      add: async value => apds.make(value),
-    }`,
-  }))
+  await cold.addInitScript(() => {
+    const get = IDBObjectStore.prototype.get
+    IDBObjectStore.prototype.get = function (key) {
+      if (key === 'first-page-peer-v1') {
+        this.transaction.addEventListener('complete', event => event.stopImmediatePropagation())
+      }
+      return get.call(this, key)
+    }
+  })
   const startupPage = await cold.newPage()
   let releaseHeads
   const primaryVisible = new Promise(resolve => { releaseHeads = resolve })

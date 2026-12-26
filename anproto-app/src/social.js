@@ -17,7 +17,6 @@ import { configuredIdentityDatabase } from './identity-database.js'
 const databaseName = hosted => 'wiredove-shadcn-preview-' + (hosted ? 'hosted' : 'archive')
 export const protocol = createProtocol({ an, yaml })
 const endpoint = new URL('/api/application', location.origin)
-const apdsURL = 'https://esm.sh/gh/evbogue/apds@895ffe1f07868fe9737cde316b684717ed7dedeb/apds.js'
 
 async function readJSON(url, signal) {
   const response = await fetch(url, { signal, cache: 'no-store' })
@@ -219,7 +218,7 @@ const newestFirst = (a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.
 let storage
 export function openIdentity(hosted) {
   storage ||= (async () => {
-    const { apds } = await import(/* @vite-ignore */ apdsURL)
+    const { apds } = await import('./vendor/apds/apds.js')
     await apds.start(configuredIdentityDatabase() || databaseName(hosted))
     return apds
   })().catch(error => { storage = null; throw error })

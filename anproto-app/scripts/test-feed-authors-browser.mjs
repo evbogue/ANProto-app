@@ -47,12 +47,6 @@ try {
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
   const context = await browser.newContext({ serviceWorkers: 'block' })
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
-  await context.route('https://esm.sh/gh/evbogue/apds@895ffe1f07868fe9737cde316b684717ed7dedeb/apds.js', route => route.fulfill({
-    contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' },
-    body: `export const apds = { start: async () => {}, pubkey: async () => null,
-      getOpenedLog: async () => [], getHashLog: async () => [], get: async () => null,
-      getLatest: async () => null, make: async () => {}, add: async () => {} }`,
-  }))
   await context.routeWebSocket('**/*', route => route.close())
   const page = await context.newPage()
   await page.goto(origin + '/')
