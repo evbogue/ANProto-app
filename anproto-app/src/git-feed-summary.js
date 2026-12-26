@@ -29,7 +29,8 @@ async function project(records, wanted) {
 }
 
 function save(post) {
-  const result = { id: post.id, gitSummary: post.gitSummary, gitBase: post.gitBase }
+  const repository = post.gitEvidence.find(record => record.id === post.parsed.repoId && gitCardType(record.parsed) === 'Repository')
+  const result = { id: post.id, gitSummary: post.gitSummary, gitBase: post.gitBase, gitRepoName: repository?.parsed.name }
   memory.delete(post.id)
   memory.set(post.id, result)
   if (memory.size > 256) memory.delete(memory.keys().next().value)
@@ -103,5 +104,5 @@ export function useGitFeedSummary(post, enabled) {
     void recover()
     return () => { canceled = true; clearTimeout(retry) }
   }, [enabled, post.id, post.gitSummary, post.parsed.type])
-  return post.gitSummary || recovered?.id !== post.id ? post : { ...post, gitSummary: recovered.gitSummary, gitBase: recovered.gitBase ?? post.gitBase }
+  return post.gitSummary || recovered?.id !== post.id ? post : { ...post, gitSummary: recovered.gitSummary, gitBase: recovered.gitBase ?? post.gitBase, gitRepoName: recovered.gitRepoName }
 }

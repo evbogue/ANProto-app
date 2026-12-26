@@ -1,10 +1,11 @@
-import './git-feed.css'
+import '../../shared/client/ui/git-feed.css'
 import { ActivityPanel } from './ActivityPanel'
 import { ReactionStrip } from './ReactionStrip'
 import { human } from '../../shared/client/ui/format.js'
 import { useId, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { gitHref } from './git-route.js'
-import { ArrowRight, ChevronDown, ChevronUp, Ellipsis, ShieldCheck } from 'lucide-react'
+import { ArrowRight, ChevronDown, ChevronUp, CodeXml, Copy, Ellipsis, GitBranch, GitCommitHorizontal, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -66,7 +67,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
   const visibleGit = !concealed && gitLinks
   const displayGitPost = useGitFeedSummary(post, Boolean(visibleGit))
   const push = visibleGit && (git === 'Git push' || !git)
-  const destination = visibleGit && <GitDestination post={post} links={gitLinks} repoName={repoName} />
+  const destination = visibleGit && <GitDestination post={post} links={gitLinks} repoName={repoName || displayGitPost.gitRepoName} />
   return (
     <Card size="sm" className={selected ? "min-w-0 gap-2 ring-muted-foreground/40" : "min-w-0 gap-2"}>
       {!concealed && activity?.reposts?.length > 0 && <div className="px-3 text-xs text-muted-foreground">
@@ -210,9 +211,9 @@ function GitDestination({ post, links, repoName }) {
         href={repository} title={name + ' · ' + id}>
         <span className="truncate">{name}</span>
       </a>
-      {ref && <span title={ref} className="inline-flex min-w-0 max-w-full items-center gap-1 text-xs text-muted-foreground">
-        <span aria-hidden="true">·</span>
-        <span className="truncate">{ref.slice('refs/heads/'.length)}</span>
+      {ref && <span title={ref} className="git-branch">
+        <GitBranch aria-hidden="true" />
+        <span>{ref.slice('refs/heads/'.length)}</span>
       </span>}
   </span>
 }
@@ -227,7 +228,7 @@ function GitCardBody({ post, links, destination }) {
     {destination}
     {post.gitPending && <span role="status" className="text-xs text-muted-foreground">Revision pending recovery</span>}
     {repoDescription && <p className="line-clamp-1 break-words text-sm">{repoDescription}</p>}
-    {commit && <div className={count > 1 ? 'git-feed-batch' : 'git-feed-single'}>
+    {commit && <div className="git-commit-panel">
       {count > 1 && <div className="git-batch-heading">
         <strong>{count} commits</strong>
         {comparison && <a className="underline underline-offset-4" href={comparison}>Compare push</a>}
@@ -247,13 +248,32 @@ function GitCardBody({ post, links, destination }) {
 }
 
 function GitCommitRows({ repo, commits }) {
-  return <ul className="divide-y">
-    {commits.map(({ hash, subject }) => <li key={hash} className="git-feed-row">
-      <a href={gitHref({ repo, kind: 'commit', rev: hash })} title={hash}
-        className="git-feed-commit hover:underline underline-offset-4">
-        <span className="min-w-0 line-clamp-2 break-words font-semibold">{subject || 'View commit'}</span>
-        <code className="shrink-0 text-xs text-muted-foreground">{hash.slice(0, 7)}</code>
-      </a>
-    </li>)}
+  async function copyHash(hash) {
+    try {
+      await navigator.clipboard.writeText(hash)
+      toast.success('Commit hash copied')
+    } catch {
+      window.prompt('Copy commit hash', hash)
+    }
+  }
+  return <ul className="git-commit-rows">
+    {commits.map(({ hash, subject }) => {
+      const href = gitHref({ repo, kind: 'commit', rev: hash })
+      return <li key={hash} className="git-feed-row">
+        <GitCommitHorizontal aria-hidden="true" className="git-commit-icon" />
+        <a href={href} className="git-feed-commit" title="Open exact commit">
+          <span>{subject || 'View commit'}</span>
+        </a>
+        <span className="git-commit-actions">
+          <button type="button" className="git-commit-action git-commit-hash"
+            onClick={() => void copyHash(hash)} title="Copy full commit hash" aria-label={'Copy full commit hash ' + hash}>
+            <code>{hash.slice(0, 7)}</code><Copy aria-hidden="true" />
+          </button>
+          <a href={href} className="git-commit-action" title="View commit diff" aria-label={'View diff for commit ' + hash}>
+            <CodeXml aria-hidden="true" /><span>Diff</span>
+          </a>
+        </span>
+      </li>
+    })}
   </ul>
 }

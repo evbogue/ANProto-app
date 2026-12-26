@@ -194,6 +194,11 @@ try {
     assert.ok((await row.getAttribute('href')).endsWith('/commit?rev='+commit))
     assert.equal(await card.getByText('master',{exact:true}).count(),1)
     assert.equal(await card.getByText(commit.slice(0,7),{exact:true}).count(),1)
+    const copy = card.getByRole('button',{name:'Copy full commit hash '+commit,exact:true})
+    const diff = card.getByRole('link',{name:'View diff for commit '+commit,exact:true})
+    assert.equal(await copy.count(),1)
+    assert.ok((await diff.getAttribute('href')).endsWith('/commit?rev='+commit))
+    assert.equal(await card.locator('.git-commit-panel').count(),1)
     assert.equal(await card.getByText('2 commits',{exact:true}).count(),1)
     assert.equal(await card.getByText('Keep the commit details on demand',{exact:true}).count(),1)
     assert.equal(await card.getByText('Fixture Repo',{exact:true}).count(),1)
@@ -203,7 +208,12 @@ try {
       assert.ok(box.width > 0 && box.x + box.width <= width+1, JSON.stringify({width,box}))
     }
     await page.setViewportSize({width:390,height:844})
+    if (process.env.GIT_CARD_SCREENSHOT && !staticView) await card.screenshot({path:process.env.GIT_CARD_SCREENSHOT})
     if (!staticView) {
+      await page.context().grantPermissions(['clipboard-read','clipboard-write'])
+      await copy.click()
+      assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),commit)
+
       // Verified cache replay must not need a functioning relay to recover
       // the commit subjects. No remote Git data exists in the fixture.
       const unavailable = origin + '/records/sync**'
@@ -239,6 +249,15 @@ try {
   await staticPage.getByText('Original parent text', { exact: true }).first().waitFor()
   await checkGitCard(staticPage, '/' + staticID(push.id), true)
   await staticContext.close()
+  const staticGitContext = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,colorScheme:'dark',serviceWorkers:'block'})
+  await staticGitContext.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort())
+  await staticGitContext.grantPermissions(['clipboard-read','clipboard-write'])
+  const staticGitPage = await staticGitContext.newPage()
+  await staticGitPage.goto(origin+'/'+staticID(push.id))
+  const copyStatic = staticGitPage.getByRole('button',{name:'Copy full commit hash '+commit,exact:true})
+  await copyStatic.click()
+  assert.equal(await staticGitPage.evaluate(()=>navigator.clipboard.readText()),commit)
+  await staticGitContext.close()
   const videoContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' })
   await videoContext.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
   await verifyYouTube(videoContext, await videoContext.newPage(), '/' + staticID(videoPost))
@@ -305,6 +324,7 @@ try {
     await partialPage.goto(origin+'/app#author/'+encodeURIComponent(gitWriter.slice(0,44)))
     await partialPage.getByText('Make Git feed cards lightweight',{exact:true}).first().waitFor({timeout:15000})
     await partialPage.getByText('Recover a second subject from signed metadata',{exact:true}).first().waitFor({timeout:15000})
+    assert.equal(await partialPage.getByText('Fixture Repo',{exact:true}).count(),2,'Repository name also comes from verified receipt dependencies')
     assert.ok(publicBatches.some(ids=>ids.includes(staticID(push.id))&&ids.includes(staticID(push2.id))),
       'Missing historical push cards should batch a single lightweight signed-record request')
     const requestsBefore=publicBatches.length
@@ -313,6 +333,7 @@ try {
     await partialPage.getByText('Make Git feed cards lightweight',{exact:true}).first().waitFor({timeout:10000})
     await partialPage.getByText('Recover a second subject from signed metadata',{exact:true}).first().waitFor({timeout:10000})
     assert.equal(publicBatches.length,requestsBefore,'Warm verified dependencies render from cache')
+    if (process.env.GIT_FEED_SCREENSHOT) await partialPage.screenshot({path:process.env.GIT_FEED_SCREENSHOT})
   } finally {
     releasePartial()
     await partialContext.close()
@@ -347,6 +368,10 @@ try {
     await gitContext.unroute(syncRoute,coldSync)
   }
   await checkGitCard(gitPage, '/app#' + push.id, false)
+  await gitPage.goto(origin+'/app#'+push.id)
+  await gitPage.getByRole('link',{name:'View diff for commit '+commit,exact:true}).click()
+  await gitPage.waitForURL(url=>url.hash==='#git/'+staticID(repo.id)+'/commit?rev='+commit)
+  console.log('Copy full SHA works in app and static; the Diff button opens the exact pinned commit.')
   console.log('Git feed card receipts render on mobile and desktop, signed-out and signed-in, without Git or block requests.')
   await gitContext.close()
   for (const hidden of [false, true]) {

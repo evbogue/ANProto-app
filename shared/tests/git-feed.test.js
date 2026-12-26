@@ -75,5 +75,7 @@ test('static shows the same signed compact cards, pinned links and neutral fallb
   const body=await post.text()
   assert.match(body,/Make the feed readable &lt;safe&gt;/)
   assert.match(body,/<strong>2 commits<\/strong>/)
-  assert.equal((body.match(/class="git-branch">master<\/span>/g)||[]).length,1)
+  assert.equal((body.match(/class="git-branch"/g)||[]).length,1)
+  assert.match(body,/data-copy="a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"/)
+  assert.match(body,/title="View commit diff"/)
 })

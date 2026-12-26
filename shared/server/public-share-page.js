@@ -28,6 +28,9 @@ const signInIcon = icon(['m10 17 5-5-5-5', 'M15 12H3', 'M15 3h4a2 2 0 0 1 2 2v14
 const qrIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>`
 const ellipsisIcon = icon(['M5 12h.01','M12 12h.01','M19 12h.01'])
 const arrowUpRightIcon = icon(['M7 7h10v10','M7 17 17 7'])
+const gitBranchIcon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12m12-6a9 9 0 0 1-9 9"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/></svg>'
+const gitCommitIcon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h6m6 0h6"/><circle cx="12" cy="12" r="3"/></svg>'
+const gitDiffIcon = icon(['m8 6-6 6 6 6','m16 6 6 6-6 6','m14 4-4 16'])
 const copyIcon = icon(['M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z','M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'])
 const helpIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>`
 
@@ -149,18 +152,23 @@ function gitCard(post, ctx) {
     || (post.parsed.type === 'git-repo' && post.parsed.name.trim()) || 'Repository ' + links.id.slice(0, 12))
   const push = gitCardType(post.parsed) === 'Git push' || !gitCardType(post.parsed)
   const destination = '<span class="git-destination"><a href="' + appLink(links.repository) + '">' + escape(name) + '</a>'
-    + (links.ref ? '<span class="git-branch">' + escape(links.ref.replace(/^refs\/heads\//, '')) + '</span>' : '') + '</span>'
+    + (links.ref ? '<span class="git-branch" title="' + escape(links.ref) + '">' + gitBranchIcon + '<span>' + escape(links.ref.replace(/^refs\/heads\//, '')) + '</span></span>' : '') + '</span>'
   const { commits, count } = gitFeedRows(post, links)
-  const rows = items => '<ul class="git-commit-rows">' + items.map(({ hash, subject }) =>
-    '<li><a class="git-feed-commit" href="' + appLink('#git/' + links.repo + '/commit?rev=' + hash) + '" title="' + escape(hash) + '">'
-    + '<span>' + escape(subject || 'View commit') + '</span><code>' + escape(hash.slice(0, 7)) + '</code></a></li>').join('') + '</ul>'
+  const rows = items => '<ul class="git-commit-rows">' + items.map(({ hash, subject }) => {
+    const href = appLink('#git/' + links.repo + '/commit?rev=' + hash)
+    return '<li class="git-feed-row"><span class="git-commit-icon">' + gitCommitIcon + '</span><a class="git-feed-commit" href="' + href + '" title="Open exact commit">'
+      + '<span>' + escape(subject || 'View commit') + '</span></a><span class="git-commit-actions">'
+      + '<button type="button" class="git-commit-action git-commit-hash" data-copy="' + escape(hash) + '" data-copy-label="Copy commit hash" title="Copy full commit hash" aria-label="Copy full commit hash ' + escape(hash) + '"><code>' + escape(hash.slice(0, 7)) + '</code>' + copyIcon + '</button>'
+      + '<a class="git-commit-action" href="' + href + '" title="View commit diff" aria-label="View diff for commit ' + escape(hash) + '">' + gitDiffIcon + '<span>Diff</span></a></span></li>'
+  }).join('') + '</ul>'
   return {
     byline: push ? '<span class="git-byline-arrow" aria-label="pushed to">→</span>' + destination : '',
     body: '<div class="git-feed-body">' + (push ? '' : destination)
+      + (commits.length ? '<div class="git-commit-panel">' : '')
       + (count > 1 ? '<div class="git-batch-heading"><strong>' + count + ' commits</strong>'
         + (links.comparison ? '<a href="' + appLink(links.comparison) + '">Compare push</a>' : '') + '</div>' : '')
       + (commits.length ? rows(commits.slice(0, 3)) : '')
-      + (commits.length > 3 ? '<details><summary>Show ' + (commits.length - 3) + ' more</summary>' + rows(commits.slice(3)) + '</details>' : '') + '</div>',
+      + (commits.length > 3 ? '<details><summary>Show ' + (commits.length - 3) + ' more</summary>' + rows(commits.slice(3)) + '</details>' : '') + (commits.length ? '</div>' : '') + '</div>',
     description: commits[0]?.subject || (commits.length ? 'View commit ' + commits[0].hash.slice(0, 7) : name),
   }
 }
