@@ -119,6 +119,35 @@ test('a staged artifact can render before delivery and remains retryable', async
     && !(await session.pending()).length)
 })
 
+test('publication sends while local full-log persistence is delayed and keeps durable outbox until both finish', async () => {
+  const keypair = await an.gen(), state = new Map(), blobs = new Map()
+  const store = { get: key => state.get(key), set: (key, value) => state.set(key, value) }
+  let releaseFlush, markNetwork
+  const flushBarrier = new Promise(resolve => { releaseFlush = resolve })
+  const networkStarted = new Promise(resolve => { markNetwork = resolve })
+  const protocol = {
+    keypair: () => keypair, pubkey: () => keypair.slice(0, 44), get: key => blobs.get(key),
+    async put(key, value) { if (key === 'hashlog') await flushBarrier; blobs.set(key, value) },
+    async commitRecord(record) { blobs.set(record.id, record.signature); blobs.set(await an.hash(record.content), record.content) },
+    getHashLog: () => [], getOpenedLog: () => [], parseYaml: JSON.parse, createYaml: (meta, body) => JSON.stringify({ ...meta, body }),
+  }
+  const session = createArtifactSession({ protocol, store, endpoint: 'http://local/api/application',
+    fetchImpl: async (_url, options) => {
+      const record = JSON.parse(options.body)
+      assert(blobs.has(record.id) && state.get('outbox')[0].id === record.id)
+      markNetwork(record)
+      return Response.json({ saved: true, id: record.id })
+    },
+  })
+  const publishing = session.publish('Signed before delayed persistence')
+  try {
+    const record = await Promise.race([networkStarted, new Promise((_, reject) => setTimeout(() => reject(Error('Network blocked by local flush')), 1000))])
+    assert((await session.pending())[0].id === record.id, 'Outbox must remain until persistence completes')
+    releaseFlush()
+    assert((await publishing).relayed && !(await session.pending()).length)
+  } finally { releaseFlush(); await publishing.catch(() => {}) }
+})
+
 test('backend local save without relay confirmation retains exact outbox bytes', async () => {
   const keypair = await an.gen(), state = new Map(), blobs = new Map()
   const store = { get: key => state.get(key), set: (key, value) => state.set(key, value) }

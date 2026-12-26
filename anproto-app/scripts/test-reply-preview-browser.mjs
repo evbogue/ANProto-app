@@ -641,6 +641,46 @@ try {
       await activity.locator('[data-unread=true]').getByText('🎉 1').waitFor({timeout:8000})
       await tabs.getByRole('button', {name:'Everyone'}).click()
       await tabs.getByRole('button', {name:'Everyone', pressed:true}).waitFor()
+      // A slow confirmation must not leave the already staged post in Preview.
+      const text = 'Watching: https://youtu.be/abcdefghijk?t=2m'
+      const inlineEditor = page.getByRole('textbox', { name: 'Message', exact: true })
+      await inlineEditor.fill(text)
+      await page.getByRole('button', { name: 'Preview', exact: true }).click()
+      const pendingPreview = page.getByRole('region', { name: 'Preview · Message' })
+      let releasePublish
+      const barrier = new Promise(resolve => { releasePublish = resolve })
+      const postRequest = page.waitForRequest(r => new URL(r.url()).pathname === '/api/application' && r.method() === 'POST')
+      let responseFinished
+      const finished = new Promise(resolve => { responseFinished = resolve })
+      await page.route('**/api/application', async route => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        try {
+          const response = await route.fetch()
+          await barrier
+          await route.fulfill({ response })
+        } finally { responseFinished() }
+      })
+      try {
+        await pendingPreview.getByRole('button', { name: 'Publish', exact: true }).click()
+        const request = await postRequest
+        const record = request.postDataJSON()
+        await pendingPreview.waitFor({ state: 'hidden', timeout: 3000 })
+        const posted = page.locator('[data-post-id="' + record.id + '"]')
+        await posted.waitFor({ timeout: 3000 })
+        await page.getByText('Sending…', { exact: true }).first().waitFor({ timeout: 3000 })
+        assert.equal(await posted.count(), 1, 'Exactly one staged post')
+        assert.equal(await inlineEditor.inputValue(), '', 'Draft clears on durable staging')
+        await inlineEditor.fill('Next draft while delivery is pending')
+        releasePublish()
+        await page.getByText('Sending…', { exact: true }).first().waitFor({ state: 'hidden' })
+        assert.equal(await inlineEditor.inputValue(), 'Next draft while delivery is pending', 'Confirmation must not clear a newer draft')
+        assert.equal(await posted.count(), 1)
+      } finally {
+        releasePublish()
+        await finished
+        await page.unroute('**/api/application')
+      }
+      console.log('Delayed confirmation leaves one staged post and an editable composer; newer draft survives confirmation.')
     }
     await context.close()
   }

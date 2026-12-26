@@ -645,6 +645,27 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
         || (review.profileInitial && review.profile === undefined)))) return
     setBusy(retry ? 'retry' : context ? 'inline' : 'post')
     setNotice(null)
+    // The outbox is durable before onStaged fires. Clear the old composer at
+    // that point, not after delivery, so it cannot sit beside the staged post.
+    // Never clear a newer draft when the original request finally completes.
+    let draftCleared = false
+    function clearStagedDraft() {
+      if (draftCleared || retry) return
+      draftCleared = true
+      setReview(null)
+      if (context) {
+        setComposition(null)
+        if (context.revision) {
+          void clearComposerDraft(context.key, context.revision)
+            .catch(() => toast.error('Published draft could not be cleared from this device.'))
+        }
+      } else {
+        setDraft('')
+        setDraftAttachments([])
+        setComposerOpen(false)
+        if (!route) window.scrollTo({ top: 0 })
+      }
+    }
     try {
       const post = context?.post
       const editing = context?.kind === 'edit'
@@ -662,25 +683,11 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
             const local = await readLocalPost(record)
             rememberPublication(local)
             setPending({ postId: editing ? post.id : local.id, sending: true })
-            if (context) setComposition(null)
-            else {
-              setComposerOpen(false)
-              if (!route) window.scrollTo({ top: 0 })
-            }
+            clearStagedDraft()
           },
         })
       if (!retry) {
-        setReview(null)
-        if (context) {
-          setComposition(null)
-          if (context.revision) {
-            await clearComposerDraft(context.key, context.revision)
-              .catch(() => toast.error('Published draft could not be cleared from this device.'))
-          }
-        } else {
-          setDraft('')
-          setDraftAttachments([])
-        }
+        clearStagedDraft()
         onIdentityChange(result.signature.slice(0, 44))
       }
       const waiting = result?.relayed === false
@@ -801,7 +808,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           <PopupBody {...(popup ? { className: "popup-composer-editor" } : {})}>
             <Textarea aria-label={label} className={popup ? "popup-composer-text" : "bg-muted dark:bg-muted"} ref={context ? actionField : composer} value={body}
               onChange={event => context ? updateComposition(context, { body: event.target.value }) : setDraft(event.target.value)}
-              readOnly={context?.loading} placeholder={placeholder} rows={3} maxLength={16000} disabled={sending} />
+              readOnly={context?.loading} placeholder={placeholder} rows={3} maxLength={16000} />
             {context?.draftError && <p role="alert" className="text-sm text-destructive">{context.draftError}</p>}
             {!editing && <PopupBody {...(popup ? { className: "popup-composer-attachments" } : {})}>
               <MediaAttachments key={context?.key || 'draft'} attachments={attachments} onChange={setAttachments} input={mediaInput} disabled={attachmentsDisabled} />

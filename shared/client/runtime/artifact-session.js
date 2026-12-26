@@ -27,7 +27,7 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
     await protocol.put('hashlog', JSON.stringify(await protocol.getHashLog()))
     await protocol.put('openedlog', JSON.stringify(await protocol.getOpenedLog()))
   }
-  const ingest = async record => {
+  const ingest = async (record, { flushLogs = true } = {}) => {
     await verify(record)
     if (stopped) throw Error('Application session stopped')
     const existing = await protocol.get(record.id)
@@ -41,7 +41,7 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
       const hashes = new Set([parsed?.image, ...[...(parsed?.body || '').matchAll(/!\[[^\]]*\]\(([A-Za-z0-9+/]{43}=)\)/g)].map(match => match[1])].filter(value => /^[A-Za-z0-9+/]{43}=$/.test(value || '')))
       for (const hash of hashes) if (!await protocol.get(hash)) missingImages.set(hash, record.id)
     }
-    await flush()
+    if (flushLogs) await flush()
     if (!existing) {
       await receive(record.signature)
       changed()
@@ -72,15 +72,24 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
   }
   const pending = async () => await store.get('outbox') || []
   const deliver = async record => {
-    await ingest(record)
-    await beforeDeliver(record)
-    const parsed = anbotSocial && await protocol.parseYaml(record.content)
-    const gitGateway = anbotSocial && parsed.type?.startsWith?.('git-')
-    const destination = gitGateway ? new URL('/git/records', endpoint) : endpoint
-    const saved = await request(destination, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(record) })
-    const confirmed = gitGateway ? saved.status === 'published' : saved.saved === true
-    if (!confirmed || saved.id !== record.id) throw Error('Backend did not confirm the exact artifact')
-    if (saved.relayed === false) throw Error(saved.relayError || 'Saved on this backend; relay confirmation pending. Retry pending publication.')
+    // The exact record is already in the durable outbox. Commit it locally,
+    // then overlap the expensive full-history log write with network delivery.
+    // Retain the outbox until BOTH the logs and the exact backend receipt succeed.
+    await ingest(record, { flushLogs: false })
+    const send = async () => {
+      await beforeDeliver(record)
+      const parsed = anbotSocial && await protocol.parseYaml(record.content)
+      const gitGateway = anbotSocial && parsed.type?.startsWith?.('git-')
+      const destination = gitGateway ? new URL('/git/records', endpoint) : endpoint
+      const saved = await request(destination, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(record) })
+      const confirmed = gitGateway ? saved.status === 'published' : saved.saved === true
+      if (!confirmed || saved.id !== record.id) throw Error('Backend did not confirm the exact artifact')
+      if (saved.relayed === false) throw Error(saved.relayError || 'Saved on this backend; relay confirmation pending. Retry pending publication.')
+    }
+    // Settle both branches before returning; a retry must not race an earlier
+    // still-running delivery or write.
+    const results = await Promise.allSettled([send(), flush()])
+    for (const result of results) if (result.status === 'rejected') throw result.reason
     await store.set('outbox', (await pending()).filter(item => item.id !== record.id))
     return { ...record, saved: true, relayed: true }
   }
