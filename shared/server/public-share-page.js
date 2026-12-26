@@ -81,7 +81,9 @@ function markdownHTML(blocks, ctx) {
   return blocks.map(block => {
     if (block.youtube) return '<button type="button" class="youtube-embed' + (block.youtube.shorts ? ' youtube-embed-shorts' : '')
       + '" data-youtube-embed="' + escape(block.youtube.embed) + '" aria-label="Play YouTube video (loads from YouTube)">'
-      + '<span class="youtube-embed-play" aria-hidden="true"></span><span class="youtube-embed-label">Play YouTube video</span></button>'
+      + '<span class="youtube-embed-label">Play YouTube video</span>'
+      + '<img class="youtube-embed-thumbnail" src="' + escape(block.youtube.thumbnail) + '" alt="" aria-hidden="true" loading="lazy" decoding="async" referrerpolicy="no-referrer">'
+      + '<span class="youtube-embed-play" aria-hidden="true"></span></button>'
     if (block.images) return '<div data-share-gallery>' + block.images.map(image => {
       const path = imagePaths.get(image.src)
       const alt = altText(image.alt)

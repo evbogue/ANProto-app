@@ -1,6 +1,6 @@
 // Strict allowlist parser for YouTube URLs in post bodies.
-// Returns null for anything else. The embed URL is only loaded after the
-// reader taps the facade, so viewing a post makes no request to Google.
+// Returns null for anything else. Preview images use a stable, cacheable URL.
+// The full player loads only when the reader taps the facade.
 const HOSTS = new Set([
   'youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com',
   'youtube-nocookie.com', 'www.youtube-nocookie.com',
@@ -36,6 +36,7 @@ export function parseYouTubeURL(value) {
     id,
     start,
     shorts,
+    thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
     embed: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1${start ? `&start=${start}` : ''}`,
   };
 }
@@ -69,7 +70,16 @@ export function createYouTubeFacade(doc, video) {
   const label = doc.createElement('span');
   label.className = 'youtube-embed-label';
   label.textContent = 'Play YouTube video';
-  button.append(play, label);
+  const thumbnail = doc.createElement('img');
+  thumbnail.className = 'youtube-embed-thumbnail';
+  thumbnail.alt = '';
+  thumbnail.setAttribute('aria-hidden', 'true');
+  thumbnail.loading = 'lazy';
+  thumbnail.decoding = 'async';
+  thumbnail.referrerPolicy = 'no-referrer';
+  thumbnail.src = video.thumbnail;
+  thumbnail.addEventListener('error', () => thumbnail.hidden = true, { once: true });
+  button.append(label, thumbnail, play);
   button.addEventListener('click', () => activateYouTubeFacade(button));
   return button;
 }

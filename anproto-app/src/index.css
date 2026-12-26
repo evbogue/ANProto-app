@@ -170,6 +170,8 @@
     .youtube-embed, .youtube-embed-frame { @apply block aspect-video min-h-[200px] min-w-[200px] w-full rounded-lg border-0 bg-black; }
     .youtube-embed { @apply relative cursor-pointer p-0 text-white; font: inherit; }
     .youtube-embed-shorts { @apply aspect-[9/16] max-w-80; }
+    .youtube-embed-thumbnail { @apply absolute inset-0 h-full w-full rounded-lg object-cover; }
+    .youtube-embed-thumbnail[hidden] { display: none; }
     .youtube-embed-play { @apply absolute inset-0 m-auto h-12 w-[4.25rem] rounded-xl bg-[#f03]; }
     .youtube-embed-play::after { content: ''; @apply absolute inset-0 m-auto h-0 w-0; border-block: 0.55rem solid transparent; border-inline-start: 0.95rem solid #fff; }
     .youtube-embed-label { @apply absolute inset-x-0 bottom-3 text-center text-sm; }

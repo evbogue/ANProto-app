@@ -75,8 +75,11 @@ function openActivity(trigger) {
   menu.querySelector('strong').focus()
 }
 
-// Tap-to-play YouTube facade: nothing loads from Google until tapped.
+// Tap-to-play YouTube facade: only the cacheable preview loads until tapped.
 // Delegated so cards appended by profile pagination work too.
+document.addEventListener('error', event => {
+  if (event.target.matches?.('.youtube-embed-thumbnail')) event.target.hidden = true
+}, true)
 document.addEventListener('click', event => {
   const facade = event.target.closest('[data-youtube-embed]')
   if (facade) activateYouTubeFacade(facade)

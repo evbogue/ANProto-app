@@ -15,6 +15,8 @@ test('parses watch, short, shorts, live, and embed URLs with start times', () =>
   assert.equal(parseYouTubeURL(`https://www.youtube.com/shorts/${id}`).shorts, true)
   assert.equal(parseYouTubeURL(`https://m.youtube.com/live/${id}`).id, id)
   assert.equal(parseYouTubeURL(`https://www.youtube-nocookie.com/embed/${id}?start=45`).start, 45)
+  assert.equal(parseYouTubeURL(`https://youtu.be/${id}?si=tracking`).thumbnail, `https://i.ytimg.com/vi/${id}/hqdefault.jpg`)
+  assert.equal(parseYouTubeURL(`https://m.youtube.com/watch?v=${id}&t=90`).thumbnail, `https://i.ytimg.com/vi/${id}/hqdefault.jpg`)
   assert.match(parseYouTubeURL(`https://youtu.be/${id}`).embed,
     /^https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ\?autoplay=1&rel=0&playsinline=1$/)
 })

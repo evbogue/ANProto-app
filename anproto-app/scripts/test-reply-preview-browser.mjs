@@ -114,6 +114,11 @@ try {
   // fetched by the browser regression test.
   async function verifyYouTube(context, page, path) {
     const requests = []
+    const thumbnails = []
+    await context.route('https://i.ytimg.com/vi/**', async route => {
+      thumbnails.push({ url: route.request().url(), referrer: (await route.request().allHeaders()).referer })
+      await route.fulfill({ contentType: 'image/png', headers: { 'cache-control': 'public, max-age=3600' }, body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXGQAAAAASUVORK5CYII=', 'base64') })
+    })
     await context.route(/https:\/\/www\.youtube-nocookie\.com\/embed\//, async route => {
       requests.push({ url: route.request().url(), referrer: (await route.request().allHeaders()).referer })
       await route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Fixture player</title>' })
@@ -123,6 +128,13 @@ try {
     await buttons.first().waitFor()
     assert.equal(await buttons.count(), 2)
     assert.equal(await page.locator('iframe.youtube-embed-frame').count(), 0)
+    const thumbnail = buttons.first().locator('img.youtube-embed-thumbnail')
+    await thumbnail.waitFor()
+    await thumbnail.scrollIntoViewIfNeeded()
+    await page.waitForFunction(() => document.querySelector('img.youtube-embed-thumbnail')?.naturalWidth > 0)
+    assert.equal(await thumbnail.getAttribute('src'), 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg')
+    assert.equal(await thumbnail.getAttribute('referrerpolicy'), 'no-referrer')
+    assert.ok(thumbnails.length > 0 && thumbnails.every(request => !request.referrer), 'Thumbnail sends no post or site referrer')
     assert.equal(requests.length, 0, 'No player request before user activation')
     assert.equal(await buttons.first().getAttribute('data-youtube-embed'), expectedEmbed)
     assert.ok(await page.locator('a[href="' + youtubeURL + '"]').first().isVisible(), 'Original link remains usable')
@@ -217,7 +229,7 @@ try {
     const href = id => ':is([href="#' + id + '"], [href$="/' + staticID(id) + '"])'
     if (!hidden) {
       await verifyYouTube(context, page, '/app#' + videoPost)
-      console.log('YouTube embed regression passed signed-out and signed-in; mobile sizing, keyboard activation, origin-only referrer and no requests before activation.')
+      console.log('YouTube embed regression passed signed-out and signed-in; mobile sizing, keyboard activation, thumbnail loaded without referrer, origin-only player referrer and no player requests before activation.')
       await page.goto(origin + '/app#' + publicMessage)
       const shortRecipient = undiscoveredRecipient.slice(0, 12)
       await page.getByRole('link', { name: 'To ' + shortRecipient, exact: true }).click()
@@ -240,11 +252,15 @@ try {
       const videoReview = modal.getByRole('region', { name: 'Preview · Message' })
       await videoReview.getByRole('button', { name: 'Play YouTube video (loads from YouTube)' }).waitFor()
       assert.equal(await videoReview.locator('iframe').count(), 0)
+      const draftThumbnail = videoReview.locator('img.youtube-embed-thumbnail')
+      await draftThumbnail.waitFor()
+      assert.equal(await draftThumbnail.getAttribute('src'), 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg')
+      await page.waitForFunction(() => document.querySelector('[role="dialog"] img.youtube-embed-thumbnail')?.naturalWidth > 0)
       assert.equal(await videoReview.locator('[data-youtube-embed]').getAttribute('data-youtube-embed'), 'https://www.youtube-nocookie.com/embed/abcdefghijk?autoplay=1&rel=0&playsinline=1')
       await videoReview.getByRole('button', { name: 'Back to editing' }).click()
       assert.equal(await editor.inputValue(), captionedVideo)
       await editor.fill('')
-      console.log('Composer preview displays a captioned mobile YouTube URL without publishing or loading the video.')
+      console.log('Composer preview displays a captioned mobile YouTube URL with thumbnail, without publishing or loading the video player.')
 
       async function checkComposer(width, height, mobile) {
         await page.setViewportSize({ width, height })
