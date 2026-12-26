@@ -27,6 +27,7 @@ export function createBrowserStore(name = 'wiredove-embed') {
       const keys = await run('readonly', store => store.getAllKeys());
       return await Promise.all(keys.map(async key => [key, await run('readonly', store => store.get(key))]));
     },
+    keys: range => run('readonly', store => store.getAllKeys(range)),
     values: () => run('readonly', store => store.getAll()),
     get: key => run('readonly', store => store.get(key)),
     set: (key, value) => run('readwrite', store => store.put(value, key)),

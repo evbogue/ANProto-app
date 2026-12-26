@@ -1,3 +1,4 @@
+import { gitCardLinks, gitCardType, gitRepositoryDisplayName, gitFeedRows } from '../client/git-feed.js'
 import { threadPostLabel } from '../client/thread-count.js'
 import { activityPanel, activityLabels } from '../client/ui/activity-panel.js'
 import { attachmentDisplayBody, isAndFSPlayableMedia } from '../client/andfs.js'
@@ -38,7 +39,7 @@ const altText = value => String(value ?? '').replace(/&(?:amp|quot|lt|gt|#(?:39|
   '&#91;': '[', '&#92;': '\\', '&#93;': ']',
 })[entity])
 const nameOf = (post, authorProfiles = {}) => authorProfiles[post.author]?.name
-  || (typeof post.parsed?.name === 'string' && post.parsed.name.trim())
+  || (post.parsed?.type !== 'git-repo' && typeof post.parsed?.name === 'string' && post.parsed.name.trim())
   || post.author.slice(0, 12)
 const clip = (value, max) => Array.from(String(value || '').trim().replace(/\s+/g, ' ')).slice(0, max).join('')
 const siteNameOf = canonicalOrigin => {
@@ -140,9 +141,34 @@ function replyContextCard(context, { webID, avatarPaths }, className = '') {
   return `<a class="reply-context${className ? ' ' + className : ''}" href="/${webID(context.id)}">${avatar}<span class="reply-context-copy"><span class="reply-context-head"><span class="reply-context-name">${context.author ? 'Replying to ' + escape(context.author) : 'Replying to a message'}</span>${context.parentEdited ? '<span>Parent edited</span>' : ''}${context.parentChanged ? '<span>Changed since this reply</span>' : ''}</span>${context.excerpt ? `<span class="reply-context-excerpt">${escape(context.excerpt)}</span>` : ''}</span></a>`
 }
 
+function gitCard(post, ctx) {
+  const links = gitCardLinks(post)
+  if (!links) return null
+  const appLink = href => escape(ctx.appHref(href.slice(1)))
+  const name = gitRepositoryDisplayName(links.repo, typeof post.gitRepoName === 'string' && post.gitRepoName.trim()
+    || (post.parsed.type === 'git-repo' && post.parsed.name.trim()) || 'Repository ' + links.id.slice(0, 12))
+  const push = gitCardType(post.parsed) === 'Git push' || !gitCardType(post.parsed)
+  const destination = '<span class="git-destination"><a href="' + appLink(links.repository) + '">' + escape(name) + '</a>'
+    + (links.ref ? '<span class="git-branch">' + escape(links.ref.replace(/^refs\/heads\//, '')) + '</span>' : '') + '</span>'
+  const { commits, count } = gitFeedRows(post, links)
+  const rows = items => '<ul class="git-commit-rows">' + items.map(({ hash, subject }) =>
+    '<li><a class="git-feed-commit" href="' + appLink('#git/' + links.repo + '/commit?rev=' + hash) + '" title="' + escape(hash) + '">'
+    + '<span>' + escape(subject || 'View commit') + '</span><code>' + escape(hash.slice(0, 7)) + '</code></a></li>').join('') + '</ul>'
+  return {
+    byline: push ? '<span class="git-byline-arrow" aria-label="pushed to">→</span>' + destination : '',
+    body: '<div class="git-feed-body">' + (push ? '' : destination)
+      + (count > 1 ? '<div class="git-batch-heading"><strong>' + count + ' commits</strong>'
+        + (links.comparison ? '<a href="' + appLink(links.comparison) + '">Compare push</a>' : '') + '</div>' : '')
+      + (commits.length ? rows(commits.slice(0, 3)) : '')
+      + (commits.length > 3 ? '<details><summary>Show ' + (commits.length - 3) + ' more</summary>' + rows(commits.slice(3)) + '</details>' : '') + '</div>',
+    description: commits[0]?.subject || (commits.length ? 'View commit ' + commits[0].hash.slice(0, 7) : name),
+  }
+}
+
 function card(post, ctx, depth = null) {
   const { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, avatarPaths, authorProfiles, sitePage, shareLinks } = ctx
   const author = nameOf(post, authorProfiles)
+  const git = gitCard(post, ctx)
   const initials = Array.from(author).slice(0, 2).join('').toUpperCase()
   const date = new Date(post.timestamp)
   const playable = isAndFSPlayableMedia(post.parsed)
@@ -201,10 +227,10 @@ function card(post, ctx, depth = null) {
   const history = versions.length ? `<details class="card-menu-item"><summary>Edit history</summary><ol class="edit-history">${[...versions, post].map(version => `<li><p class="muted"><time datetime="${new Date(version.timestamp).toISOString()}">${human(version.timestamp)}</time>${version === post ? ' · Original' : ''}</p><div class="body">${markdownHTML(parseMessageBody(version.parsed.body || ''), ctx)}</div></li>`).join('')}</ol></details>` : ''
   return `<article class="card"><header class="card-header">
     <a class="avatar" href="/${webID(post.author)}" tabindex="-1" aria-hidden="true">${avatar}</a>
-    <div class="card-byline"><a class="author" href="/${webID(post.author)}">${escape(author)}</a>
+    <div class="card-byline"><div class="${git?.byline ? 'git-push-byline' : ''}"><a class="author" href="/${webID(post.author)}">${escape(author)}</a>${git?.byline || ''}</div>
     <span class="card-meta"><a class="date" href="${escape(staticHref)}" aria-label="Posted ${escape(date.toUTCString())}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a>${post.edited ? ' · <span class="edited" title="Edited">Edited</span>' : ''}${post.recipient ? ` · <a class="recipient" href="/${webID(post.recipient.id)}">To ${escape(post.recipient.name)}</a>` : ''}</span></div>
     ${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-header') : ''}
-  </header>${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-below') : ''}<div class="body">${markdownHTML(parseMessageBody(body), ctx)}${player}${quote}</div>
+  </header>${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-below') : ''}<div class="body">${git ? git.body : markdownHTML(parseMessageBody(body), ctx)}${player}${quote}</div>
   ${chips ? `<div class="reaction-strip" role="group" aria-label="Post reactions">${chips}</div>` : ''}<footer class="card-actions">
     <a class="card-action" aria-label="Reply" href="${escape(replyHref)}">${replyIcon}${compact(replyCount)}</a>
     <details class="card-menu reactions"><summary aria-label="View post activity">${reactIcon}</summary>
@@ -283,7 +309,7 @@ export function renderSharePage({ canonicalOrigin, canonical, shareLinks = new M
   // author in the card title and the post/bio in its description only once.
   // Photo captions remain accessible in the image alt field, and provide a
   // useful description for image-only posts rather than repeating prose.
-  const description = clip(textFrom(blocks), 200) ||
+  const description = (post && clip(gitCard(post, ctx)?.description, 200)) || clip(textFrom(blocks), 200) ||
     clip(altText(previewImage?.alt) || textFrom(blocks, true), 200)
   const socialTitle = clip(name, 100)
   const socialDescription = description || (post

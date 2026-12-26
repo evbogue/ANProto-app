@@ -9,17 +9,15 @@
   line-height: 1.35;
 }
 .git-push-byline > a { font-weight: 650; overflow-wrap: anywhere; }
-.git-push-verb, .git-file-count { color: var(--muted-foreground); font-weight: 400; }
+.git-push-verb { color: var(--muted-foreground); font-weight: 400; }
 .git-destination { gap: .2rem .55rem; align-items: center; }
 .git-feed-body { display: grid; min-width: 0; gap: .35rem; }
 .git-feed-row { display: flex; align-items: baseline; gap: .5rem; }
-.git-feed-row > svg { align-self: flex-start; margin-top: .5rem; }
 .git-feed-commit { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; min-width: 0; flex: 1; padding-block: .35rem; line-height: 1.35; }
 .git-feed-single .git-feed-commit { font-size: 1rem; }
 .git-feed-batch { border-inline-start: 2px solid var(--border); padding-inline-start: .7rem; }
 .git-batch-heading { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; padding-bottom: .2rem; font-size: .8rem; }
-.git-file-count { font-size: .8rem; }
 .git-feed-body a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 @media (max-width: 40rem), (pointer: coarse) {
-  .git-feed-commit { min-height: 2.25rem; align-items: center; }
+  .git-feed-commit { min-height: 2rem; align-items: center; }
 }

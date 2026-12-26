@@ -51,7 +51,7 @@ export function createPeerRecords({ verify, chainLink, persist, onRecord = () =>
       inChain: link !== undefined,
       parent: isMessageHash(link) && link !== id ? link : null,
     })
-    onRecord(proof)
+    await onRecord(proof)
   }
 
   function checkLink(author, edit, constraints) {

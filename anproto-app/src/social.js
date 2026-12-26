@@ -9,7 +9,7 @@ import { createBrowserStore } from '../../shared/client/runtime/browser-store.js
 import { createProtocol, isMessageHash } from '../../shared/client/protocol.js'
 import { an } from '../../shared/vendor/anproto/an.js'
 import { yaml } from '../../shared/vendor/apds/yaml.js'
-import { gitCardType, gitStore, withGitActivity } from './git-records'
+import { gitCardType, gitStore, withGitActivity, acceptGitFeedRecord } from './git-records'
 import { createArchiveSync } from './sync/archive-sync.js'
 import { mergeAuthorProfile } from '../../shared/client/author-profiles.js'
 import { configuredIdentityDatabase } from './identity-database.js'
@@ -55,21 +55,28 @@ export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
   const posts = new Map()
   // Git cards are derived from the same verified records as social cards.
   const gitRecords = new Map()
-  const gitJobs = []
   const authors = new Set()
   const profiles = new Map()
   let changed = false
+  let gitChanged = false
+  let materialized = new Set()
+  const referencedRepositories = new Set()
   const archive = createArchiveSync({
     endpoint: new URL('/records/sync', endpoint),
     verify: protocol.verify,
     loadRecord: headsOnly ? undefined : loadRecord,
     followReplies: headsOnly,
     store,
-    onRecord(post) {
+    async onRecord(post) {
       authors.add(post.author)
       mergeAuthorProfile(profiles, post)
       if (post.parsed.anbot === 1 && String(post.parsed.type || '').startsWith('git-')) {
-        gitJobs.push(post)
+        if (post.parsed.type === 'git-update') post.gitAvailable = materialized.has('materialized:' + post.id)
+        if ((post.parsed.type === 'git-update' || post.parsed.type === 'git-push-receipt') &&
+            post.parsed.repo?.format === 'anproto' && isMessageHash(post.parsed.repo.id)) {
+          referencedRepositories.add(post.parsed.repo.id)
+        }
+        if (await acceptGitFeedRecord(gitRecords, post, protocol.verify)) gitChanged = true
       }
       if (isFeedRecord(post.parsed)) posts.set(post.id, post)
       changed = true
@@ -78,9 +85,23 @@ export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
   let hydrated = false
   let sourceOffset = 0
   return async (signal, onSnapshot, tipAuthors, sources) => {
+    // Only read the small marker-key index, never Git bytes or one IDB
+    // transaction per card.
+    const keys = await gitStore.keys(IDBKeyRange.bound('materialized:', 'materialized:\uffff')).catch(() => null)
+    if (keys) {
+      materialized = new Set(keys)
+      for (const update of gitRecords.values()) if (update.parsed.type === 'git-update') {
+        const available = materialized.has('materialized:' + update.id)
+        if (update.gitAvailable !== available) changed = true
+        update.gitAvailable = available
+      }
+    }
+    let lastRender = 0
     function publish() {
       if (!changed || signal.aborted) return
       changed = false
+      gitChanged = false
+      lastRender = performance.now()
       const combined = new Map(posts)
       for (const post of withGitActivity(gitRecords)) combined.set(post.id, post)
       onSnapshot({ posts: [...combined.values()].sort(newestFirst), authors: new Set(authors), profiles: new Map(profiles) })
@@ -92,6 +113,22 @@ export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
       publish()
     }
     let rendered = false
+    // A recent receipt may refer to a repository created years earlier.
+    // Recover that single signed metadata record through the same archive
+    // inventory instead of blocking on full history or Git objects. Bound
+    // the requests per refresh; ordinary social rendering is not delayed.
+    let requestedRepositories = 0
+    const attempted = new Set()
+    function resolveRecentRepositories() {
+      if (signal.aborted || requestedRepositories >= 4) return
+      const ids = [...referencedRepositories].filter(id => !gitRecords.has(id) && !attempted.has(id))
+        .slice(0, 4 - requestedRepositories)
+      if (!ids.length) return
+      requestedRepositories += ids.length
+      for (const id of ids) attempted.add(id)
+      void archive.ensureRecords(ids, signal).then(publish).catch(() => {})
+    }
+    resolveRecentRepositories()
     try {
       let tipError
       let tipSucceeded = false
@@ -112,20 +149,13 @@ export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
         return
       }
       await archive.refresh(signal, () => {
-        if (!rendered && changed && posts.size) {
+        resolveRecentRepositories()
+        if (changed && ((!rendered && posts.size) || (gitChanged && performance.now() - lastRender >= 150))) {
           rendered = true
           publish()
         }
       })
     } finally {
-      if (gitJobs.length) {
-        for (const post of gitJobs.splice(0)) await acceptGitActivity(gitRecords, post)
-        changed = true
-      }
-      for (const update of [...gitRecords.values()].filter(post => post.parsed.type === 'git-update' && !post.gitAvailable).slice(-32)) {
-        await refreshGitAvailability(update)
-        if (update.gitAvailable) changed = true
-      }
       publish()
     }
   }
@@ -171,25 +201,6 @@ async function readPublishingHead(author) {
     if (!ids.length) throw Error('Invalid author-head continuation.')
     url.searchParams.set('after', ids.at(-1))
   }
-}
-
-async function acceptGitActivity(records, post) {
-  if (post?.parsed.anbot !== 1) return
-  if (post.parsed.type === 'git-update') await refreshGitAvailability(post)
-  if (gitCardType(post.parsed) || post.parsed.type === 'git-update') records.set(post.id, post)
-  if (post.parsed.type !== 'git-push-receipt') return
-  const push = await readLocalPost(post.parsed.announcement).catch(() => null)
-  if (gitCardType(push?.parsed) === 'Git push' && post.parsed.repo?.format === 'anproto'
-    && push.parsed.repoId === post.parsed.repo.id) {
-    const { commits, count } = post.parsed
-    const recent = Array.isArray(commits) ? commits.slice(0, 20).filter(commit =>
-      /^[a-f0-9]{40}$/.test(commit?.hash) && typeof commit?.subject === 'string') : []
-    records.set(post.id, { ...post, push: { ...push, gitSummary: { recent, count: Number.isSafeInteger(count) ? Math.max(count, recent.length) : recent.length } } })
-  }
-}
-
-async function refreshGitAvailability(post) {
-  post.gitAvailable = await gitStore.get('materialized:' + post.id).catch(() => false) === true
 }
 
 export async function readLocalPost(record) {

@@ -2,15 +2,15 @@ import './git-feed.css'
 import { ActivityPanel } from './ActivityPanel'
 import { ReactionStrip } from './ReactionStrip'
 import { human } from '../../shared/client/ui/format.js'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { gitHref } from './git-route.js'
-import { ChevronDown, ChevronUp, Ellipsis, FolderGit2, GitBranch, GitCommitHorizontal, ShieldCheck } from 'lucide-react'
+import { ArrowRight, ChevronDown, ChevronUp, Ellipsis, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { authorHref, authorName, permalinkHref } from './messages'
-import { gitRepositoryDisplayName, gitCardLinks, gitCardType } from './git-records'
+import { gitRepositoryDisplayName, gitCardLinks, gitCardType, gitFeedRows } from './git-records'
 import { MessageAuthorHeader } from './MessageAuthorHeader'
 import { PostBody } from './PostBody'
 import { ReplyContext } from './ReplyContext'
@@ -63,15 +63,14 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
   const gitLinks = gitCardLinks(git ? post : latest)
   const concealed = blocked || muted || hidden
   const visibleGit = !concealed && gitLinks
-  const details = useGitDetails(visibleGit?.repo, visibleGit?.commit)
   const push = visibleGit && (git === 'Git push' || !git)
-  const destination = visibleGit && <GitDestination post={post} links={gitLinks} repoName={repoName || details?.name} />
+  const destination = visibleGit && <GitDestination post={post} links={gitLinks} repoName={repoName} />
   return (
     <Card size="sm" className={selected ? "min-w-0 gap-2 ring-muted-foreground/40" : "min-w-0 gap-2"}>
       {!concealed && activity?.reposts?.length > 0 && <div className="px-3 text-xs text-muted-foreground">
         {authorName(activity.reposts[0])}{activity.reposts.length > 1 && ' and ' + (activity.reposts.length - 1) + ' more'} reposted
       </div>}
-      <MessageAuthorHeader afterName={push ? <><span className="git-push-verb">pushed to</span>{destination}</> : undefined} name={author} href={permalinkHref(post.author)}
+      <MessageAuthorHeader afterName={push ? <><ArrowRight aria-label="pushed to" className="git-push-verb size-3.5 shrink-0" />{destination}</> : undefined} name={author} href={permalinkHref(post.author)}
         image={concealed ? undefined : profile?.image?.value ?? post.parsed.image}
         aside={!concealed && replyContext
           ? <ReplyContext context={replyContext} className="reply-context-header" /> : undefined}>
@@ -108,7 +107,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
         )}
         {concealed
           ? (blocked ? 'Author blocked.' : muted ? 'Author muted.' : 'Message hidden.')
-          : gitLinks ? <GitCardBody key={post.id + ':' + (gitLinks.commit || '')} post={post} links={gitLinks} details={details} push={push} destination={!push && destination} />
+          : gitLinks ? <GitCardBody key={post.id + ':' + (gitLinks.commit || '')} post={post} links={gitLinks} destination={!push && destination} />
             : collapseBody ? <FeedPostBody body={latest.parsed.body} attachment={post.parsed} />
               : <PostBody body={latest.parsed.body} attachment={post.parsed} />}
         {!concealed && post.parsed.type === 'quote' && <a className="mt-2 block rounded-lg border p-3 text-sm hover:bg-muted" href={permalinkHref(post.parsed.target)}>
@@ -200,33 +199,6 @@ function FeedPostBody({ body, attachment }) {
   )
 }
 
-function useGitDetails(repo, commit) {
-  const [result, setResult] = useState(null)
-  useEffect(() => {
-    if (!commit) return
-    const controller = new AbortController()
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
-    import('./local-git')
-      .then(({ readBrowserGit }) => {
-        signal.throwIfAborted()
-        return readBrowserGit({ repo, kind: 'commit', rev: commit }, { signal, localOnly: true })
-      })
-      .then(data => {
-        if (signal.aborted || data.repository.id !== repo || data.revision.commit !== commit) return
-        setResult({
-          repo, commit,
-          name: data.repository.name.trim(),
-          subject: typeof data.details.message === 'string' ? data.details.message.trim().split(/\r?\n/, 1)[0] : '',
-          files: data.files.length,
-        })
-      })
-      .catch(() => {})
-    return () => controller.abort()
-  }, [repo, commit])
-
-  return result?.repo === repo && result?.commit === commit ? result : null
-}
-
 function GitDestination({ post, links, repoName }) {
   const { id, repo, repository, ref } = links
   const name = gitRepositoryDisplayName(repo,
@@ -234,65 +206,50 @@ function GitDestination({ post, links, repoName }) {
   return <span className="git-destination">
       <a className="inline-flex min-w-0 max-w-full items-center gap-1.5 font-semibold underline-offset-4 hover:underline focus-visible:underline"
         href={repository} title={name + ' · ' + id}>
-        <FolderGit2 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <span className="truncate">{name}</span>
       </a>
       {ref && <span title={ref} className="inline-flex min-w-0 max-w-full items-center gap-1 text-xs text-muted-foreground">
-        <GitBranch aria-hidden="true" className="size-3 shrink-0" />
+        <span aria-hidden="true">·</span>
         <span className="truncate">{ref.slice('refs/heads/'.length)}</span>
       </span>}
   </span>
 }
 
-function GitCardBody({ post, links, details, push, destination }) {
-  const { repo, commit, ref, subject, comparison } = links
-  const summary = post.gitSummary
-  const signedSubject = summary?.recent.find(item => item.hash === commit)?.subject
+function GitCardBody({ post, links, destination }) {
+  const { repo, commit, comparison } = links
   const description = post.parsed.description
   const repoDescription = typeof description === 'string' ? description.trim().split(/\r?\n/, 1)[0] : ''
+  const { commits, count } = gitFeedRows(post, links)
+  const remaining = commits.slice(3)
   return <div className="git-feed-body">
     {destination}
     {post.gitPending && <span role="status" className="text-xs text-muted-foreground">Revision pending recovery</span>}
     {repoDescription && <p className="line-clamp-1 break-words text-sm">{repoDescription}</p>}
-    {commit && <GitCommitList branch={ref?.replace(/^refs\/heads\//, '')} push={push} repo={repo} commit={commit}
-      subject={signedSubject || details?.subject || subject} summary={summary}
-      files={details?.files} comparison={comparison} />}
-  </div>
-}
-
-function GitCommitList({ branch, push, repo, commit, subject, summary, files, comparison }) {
-  const commits = [
-    { hash: commit, subject: subject?.trim() || (push ? `Pushed ${commit.slice(0, 7)}${branch ? ' to ' + branch : ''}` : `Revision ${commit.slice(0, 7)}`) },
-    ...(summary?.recent.filter(item => item.hash !== commit) || []),
-  ]
-  const count = Math.max(summary?.count || 0, commits.length)
-  const remaining = commits.slice(3)
-  return <div className={count > 1 ? 'git-feed-batch' : 'git-feed-single'}>
-    {count > 1 && <div className="git-batch-heading">
-      <strong>{count} commits</strong>
-      {comparison && <a className="underline underline-offset-4" href={comparison}>Compare push</a>}
+    {commit && <div className={count > 1 ? 'git-feed-batch' : 'git-feed-single'}>
+      {count > 1 && <div className="git-batch-heading">
+        <strong>{count} commits</strong>
+        {comparison && <a className="underline underline-offset-4" href={comparison}>Compare push</a>}
+      </div>}
+      <GitCommitRows repo={repo} commits={commits.slice(0, 3)} />
+      {remaining.length > 0 && <details className="group text-sm">
+        <summary className="cursor-pointer py-1 text-muted-foreground hover:text-foreground">
+          <span className="group-open:hidden">Show {remaining.length} more</span>
+          <span className="group-open:inline">Show fewer commits</span>
+        </summary>
+        <div className="max-h-64 overflow-y-auto">
+          <GitCommitRows repo={repo} commits={remaining} />
+        </div>
+      </details>}
     </div>}
-    <GitCommitRows repo={repo} commits={commits.slice(0, 3)} />
-    {remaining.length > 0 && <details className="group text-sm">
-      <summary className="cursor-pointer py-1 text-muted-foreground hover:text-foreground">
-        <span className="group-open:hidden">Show {remaining.length} more {remaining.length === 1 ? 'commit' : 'commits'}</span>
-        <span className="hidden group-open:inline">Show fewer commits</span>
-      </summary>
-      <div className="max-h-64 overflow-y-auto">
-        <GitCommitRows repo={repo} commits={remaining} />
-      </div>
-    </details>}
-    {files !== undefined && <p className="git-file-count">{files} {files === 1 ? 'file' : 'files'} changed{count > 1 && ' in latest commit'}</p>}
   </div>
 }
 
 function GitCommitRows({ repo, commits }) {
   return <ul className="divide-y">
     {commits.map(({ hash, subject }) => <li key={hash} className="git-feed-row">
-      <GitCommitHorizontal aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       <a href={gitHref({ repo, kind: 'commit', rev: hash })} title={hash}
         className="git-feed-commit hover:underline underline-offset-4">
-        <span className="min-w-0 line-clamp-2 break-words font-semibold">{subject || 'Commit ' + hash.slice(0, 7)}</span>
+        <span className="min-w-0 line-clamp-2 break-words font-semibold">{subject || 'View commit'}</span>
         <code className="shrink-0 text-xs text-muted-foreground">{hash.slice(0, 7)}</code>
       </a>
     </li>)}

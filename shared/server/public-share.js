@@ -10,6 +10,7 @@ import { an } from '../vendor/anproto/an.js'
 import { yaml } from '../vendor/apds/yaml.js'
 import { replyExcerpt, parentChangedSinceReply } from '../client/ui/reply-preview.js'
 import { mergeAuthorProfile } from '../client/author-profiles.js'
+import { acceptGitFeedRecord, withGitActivity, gitRepositoryId, gitCardType } from '../client/git-feed.js'
 import { renderShareNotFound, renderSharePage } from './public-share-page.js'
 
 const webID = value => value.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -70,6 +71,8 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
   const protocols = createProtocol({ an: serverAN, yaml })
   const interactions = new Map()
   const posts = new Map()
+  const gitRecords = new Map()
+  let gitChanged = false
   const profiles = new Map()
   const edits = new Map()
   const authors = new Map()
@@ -85,7 +88,11 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
         if (!Array.isArray(page.records) || (page.more && page.cursor === cursor)) throw Error('Invalid public feed cursor')
         for (const record of page.records) {
           const post = await protocols.verify(record.signature, record.content, { maxBytes: 2 * 1024 * 1024 }).catch(() => null)
-          if (!post || (record.id && post.id !== record.id) || String(post.parsed?.type || '').startsWith('git-')) continue
+          if (!post || (record.id && post.id !== record.id)) continue
+          if (String(post.parsed?.type || '').startsWith('git-')) {
+            if (await acceptGitFeedRecord(gitRecords, post, protocols.verify)) gitChanged = true
+            continue
+          }
           if (isOperation(post.parsed) || post.parsed.type === 'quote') {
             if (!validInteraction(post.parsed)) continue
             indexInteraction(interactions, post)
@@ -111,7 +118,23 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
         cursor = page.cursor
         if (!page.more) break
       }
-    })().finally(() => { refreshing = null })
+    })().finally(() => {
+      // Project only validated cards, never raw receipts or hidden updates.
+      // Rebuild the small Git projection after a record batch, not per card.
+      if (gitChanged) {
+        gitChanged = false
+        for (const item of withGitActivity(gitRecords)) {
+          const author = webID(item.author), id = webID(item.id)
+          posts.set(id, item)
+          if (!authors.has(author)) authors.set(author, new Map())
+          authors.get(author).set(id, item)
+          // Profiles derived from social posts take precedence. A new agent
+          // with only Git pushes still has a public profile.
+          if (gitCardType(item.parsed) === 'Git push' && !profiles.has(author)) profiles.set(author, item)
+        }
+      }
+      refreshing = null
+    })
     return refreshing
   }
 
@@ -256,8 +279,10 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
     const post = homepage ? null : posts.get(id)
     const profile = !post && profiles.has(id) ? {
       author: signedID(id),
-      parsed: Object.fromEntries(Object.entries(authorProfiles.get(signedID(id)) || {})
-        .filter(([field]) => field !== 'photoState').map(([field, entry]) => [field, entry.value])),
+      parsed: { ...(gitCardType(profiles.get(id).parsed) === 'Git push' ? {
+        name: profiles.get(id).parsed.name, image: profiles.get(id).parsed.image
+      } : {}), ...Object.fromEntries(Object.entries(authorProfiles.get(signedID(id)) || {})
+        .filter(([field]) => field !== 'photoState').map(([field, entry]) => [field, entry.value])) },
     } : null
     if (!post && !profile) return notFound()
     if (issue) {
@@ -353,6 +378,7 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
         : typeof item.parsed.replyTo === 'string' ? item.parsed.replyTo : null
       return {
         ...item,
+        gitRepoName: gitRecords.get(gitRepositoryId(item))?.parsed?.name,
         parsed: edit ? { ...item.parsed, body: edit.parsed.body } : item.parsed,
         edited: Boolean(edit),
         versions,

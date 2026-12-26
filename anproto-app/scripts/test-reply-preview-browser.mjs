@@ -164,6 +164,55 @@ try {
     await page.setViewportSize({ width: 390, height: 844 })
     await context.unroute(/https:\/\/www\.youtube-nocookie\.com\/embed\//)
   }
+  // Signed repository, push, receipt and referencing update; no Git
+  // pack/blob exists in this fixture, so summaries cannot depend on Git.
+  const gitOwner = await an.gen(), gitWriter = await an.gen()
+  const repo = await protocol.compose(gitOwner, '', { anbot:1, type:'git-repo', name:'Fixture Repo' })
+  const commit = '12'.repeat(20), oldCommit = '34'.repeat(20), ref = 'refs/heads/master'
+  const push = await protocol.compose(gitWriter, '', { anbot:1, type:'git-push', repoId:repo.id, ref, commit, name:'Fixture writer' })
+  const receipt = await protocol.compose(gitOwner, '', { anbot:1, type:'git-push-receipt',
+    repo:{format:'anproto',id:repo.id}, announcement:{id:push.id,signature:push.signature,content:push.content},
+    count:2, commits:[{hash:commit,subject:'Make Git feed cards lightweight'},{hash:oldCommit,subject:'Keep the commit details on demand'}] })
+  const update = await protocol.compose(gitOwner, '', { anbot:1,type:'git-update',repo:{format:'anproto',id:repo.id},
+    ref,commit,pushId:receipt.id })
+  const fallback = await protocol.compose(gitWriter, '', { anbot:1,type:'git-push',repoId:repo.id,ref,commit:'56'.repeat(20),name:'Fixture writer' })
+  for (const row of [push, receipt, update, repo, fallback]) await deliver(row)
+  async function checkGitCard(page, path, staticView) {
+    const gitRequests = []
+    const request = req => { if (/\/(?:api\/git|andfs\/blocks)\//.test(new URL(req.url()).pathname)) gitRequests.push(req.url()) }
+    page.on('request',request)
+    await page.goto(origin + path)
+    const card = page.locator(staticView ? 'article.card' : '[data-slot="card"]').filter({ hasText:'Make Git feed cards lightweight' })
+    await card.waitFor({timeout:25000})
+    const title = card.getByText('Make Git feed cards lightweight', {exact:true})
+    const row = title.locator('..')
+    assert.ok((await row.getAttribute('href')).endsWith('/commit?rev='+commit))
+    assert.equal(await card.getByText('master',{exact:true}).count(),1)
+    assert.equal(await card.getByText(commit.slice(0,7),{exact:true}).count(),1)
+    assert.equal(await card.getByText('2 commits',{exact:true}).count(),1)
+    assert.equal(await card.getByText('Keep the commit details on demand',{exact:true}).count(),1)
+    assert.equal(await card.getByText('Fixture Repo',{exact:true}).count(),1)
+    for (const width of [320,390,1100]) {
+      await page.setViewportSize({width,height:844})
+      const box = await card.boundingBox()
+      assert.ok(box.width > 0 && box.x + box.width <= width+1, JSON.stringify({width,box}))
+    }
+    await page.setViewportSize({width:390,height:844})
+    if (!staticView) {
+      // Verified cache replay must not need a functioning relay to recover
+      // the commit subjects. No remote Git data exists in the fixture.
+      const unavailable = origin + '/records/sync**'
+      await page.context().route(unavailable, route => route.abort())
+      await page.reload()
+      await page.getByText('Make Git feed cards lightweight',{exact:true}).first().waitFor({timeout:10000})
+      await page.context().unroute(unavailable)
+    }
+    await page.goto(origin + (staticView ? '/'+staticID(fallback.id) : '/app#'+fallback.id))
+    await page.getByText('View commit',{exact:true}).first().waitFor()
+    assert.equal(await page.getByText('Pushed '+fallback.parsed.commit.slice(0,7)+' to master',{exact:true}).count(),0)
+    assert.deepEqual(gitRequests,[])
+    page.off('request',request)
+  }
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
   // Signed-out static profile uses the same reply card, before client sync.
   const staticContext = await browser.newContext({ viewport: { width: 390, height: 844 },
@@ -183,12 +232,13 @@ try {
   await staticParent.click()
   assert.equal(new URL(staticPage.url()).pathname, '/' + staticID(parent))
   await staticPage.getByText('Original parent text', { exact: true }).first().waitFor()
+  await checkGitCard(staticPage, '/' + staticID(push.id), true)
   await staticContext.close()
   const videoContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' })
   await videoContext.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
   await verifyYouTube(videoContext, await videoContext.newPage(), '/' + staticID(videoPost))
   await videoContext.close()
-  for (const hidden of [false, true]) {
+  async function signedInContext() {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' })
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
     await context.route(origin + '/vendor/apds/yaml.js', route => route.fulfill({
@@ -222,6 +272,41 @@ try {
       `,
     }))
     await context.routeWebSocket('**/*', route => route.close())
+    return context
+  }
+  const gitContext = await signedInContext()
+  const gitPage = await gitContext.newPage()
+  // Simulate a cold recent-page reader: the repository record is
+  // older than the entire recent page, and the old inventory is held.
+  // Card titles must use the receipt + one exact repository record.
+  let releaseInventory
+  const inventoryGate = new Promise(done => { releaseInventory = done })
+  let exactRepoRequested = false
+  const syncRoute = origin + '/records/sync**'
+  const coldSync = async route => {
+    const params = new URL(route.request().url()).searchParams
+    if (params.has('recent')) return route.fulfill({ json: {ids:[push.id,receipt.id,update.id,fallback.id]} })
+    if (params.has('id')) {
+      if (params.getAll('id').includes(repo.id)) exactRepoRequested = true
+      return route.continue()
+    }
+    await inventoryGate
+    return route.continue()
+  }
+  await gitContext.route(syncRoute,coldSync)
+  try {
+    await gitPage.goto(origin + '/app#' + push.id)
+    await gitPage.getByText('Make Git feed cards lightweight',{exact:true}).first().waitFor({timeout:15000})
+    assert.equal(exactRepoRequested,true,'Older repo metadata fetched by exact signed record ID')
+  } finally {
+    releaseInventory()
+    await gitContext.unroute(syncRoute,coldSync)
+  }
+  await checkGitCard(gitPage, '/app#' + push.id, false)
+  console.log('Git feed card receipts render on mobile and desktop, signed-out and signed-in, without Git or block requests.')
+  await gitContext.close()
+  for (const hidden of [false, true]) {
+    const context = await signedInContext()
     if (hidden) {
       await context.addInitScript(id => localStorage.setItem('wiredove-shadcn:message-moderation', JSON.stringify({ hidden: [id] })), parent)
     }

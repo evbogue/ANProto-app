@@ -14,8 +14,8 @@ export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecor
   const replies = new Map()
   const peer = createPeerRecords({
     verify, chainLink: socialChainLink,
-    onRecord(record) {
-      onRecord?.(record)
+    async onRecord(record) {
+      await onRecord?.(record)
       if (!followReplies || socialChainLink(record) === undefined || record.parsed.edit) return
       const parent = validInteraction(record.parsed) ? record.parsed.target : replyParentId(record)
       if (parent && parent !== record.id) replies.set(record.id, { record, parent })
@@ -177,5 +177,5 @@ export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecor
     if (tipError) throw tipError
   }
 
-  return { hydrate, refresh, refreshTips }
+  return { hydrate, refresh, refreshTips, ensureRecords: (ids, signal) => retrieve(ids, signal, () => {}) }
 }

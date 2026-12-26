@@ -5,6 +5,7 @@ import { createBrowserStore } from '../../shared/client/runtime/browser-store.js
 import { an } from '../../shared/vendor/anproto/an.js'
 import { fetchSiteRecord, hostedPreview, isFeedPost, openIdentity, protocol, readStoredFeed } from './social'
 import { fetchLegacyPeerImage, legacyImage, maxLegacyImageBytes } from './peer-media'
+import { acceptGitFeedRecord, withGitActivity } from './git-records'
 import { bootstrapAuthor } from './bootstrap-author'
 
 const maxRecordBytes = 2 * 1024 * 1024
@@ -13,6 +14,7 @@ const historyDepth = 32
 const replaySliceMs = 8
 const initialFeedSize = 5
 const firstPageLimit = 50
+const firstPageEvidenceLimit = 150
 const firstPageBytes = 512 * 1024
 const firstPageKeys = ['first-page-peer-v1', 'first-page-site-v1']
 const wantedImages = new Map()
@@ -21,6 +23,7 @@ let recentReady = false
 let publishedRecentReady = false
 const cache = createBrowserStore('wiredove-shadcn-peer-records-' + (hostedPreview ? 'hosted' : 'archive'))
 const posts = new Map()
+const gitRecords = new Map()
 const listeners = new Set()
 const signaturesByBody = new Map()
 const requested = new Map()
@@ -77,7 +80,9 @@ function changed() {
 }
 
 function publishSnapshot() {
-  snapshot = [...posts.values()].sort((a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id))
+  const projected = new Map(posts)
+  for (const post of withGitActivity(gitRecords)) projected.set(post.id, post)
+  snapshot = [...projected.values()].sort((a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id))
   publishedRecentReady = recentReady
   listeners.forEach(listener => listener())
   if (recentReady && snapshot.length) saveFirstPage(snapshot, firstPageKeys[0])
@@ -87,13 +92,26 @@ function publishSnapshot() {
 export function saveFirstPage(records, key = firstPageKeys[1]) {
   let bytes = 0
   const saved = []
-  for (const post of records) {
-    if (typeof post.signature !== 'string' || typeof post.content !== 'string') continue
+  const seen = new Set()
+  const evidence = []
+  function add(post) {
+    if (!post || seen.has(post.id) || typeof post.signature !== 'string' || typeof post.content !== 'string') return
     const size = post.signature.length + post.content.length
-    if (bytes + size > firstPageBytes) continue
+    if (bytes + size > firstPageBytes) return
     saved.push({ id: post.id, signature: post.signature, content: post.content })
+    seen.add(post.id)
     bytes += size
-    if (saved.length === firstPageLimit) break
+    return true
+  }
+  for (const post of records) {
+    if (add(post)) evidence.push(...(post.gitEvidence || []))
+    if (saved.length >= firstPageLimit) break
+  }
+  // Cache exact signed receipt/update/repository envelopes alongside the
+  // recent cards; never treat cached parsed subjects as authoritative.
+  for (const record of evidence) {
+    add(record)
+    if (saved.length >= firstPageLimit + firstPageEvidenceLimit) break
   }
   if (saved.length) void cache.set(key, saved).catch(() => {})
 }
@@ -315,6 +333,9 @@ async function accept(apds, signature, proof, { cached, verified, retry = false,
   if (!post || !post.parsed || typeof post.parsed !== 'object') return
   if (posts.has(id)) return posts.get(id)
   posts.set(id, post)
+  if (post.parsed.anbot === 1 && String(post.parsed.type || '').startsWith('git-')) {
+    await acceptGitFeedRecord(gitRecords, post, protocol.verify)
+  }
   completeHashRequest(proof.contentHash, source)
   completeHashRequest(id, source)
   completeHashRequest(proof.author, source)
@@ -401,7 +422,7 @@ export function startPeerSync(feedAuthors = allAuthors) {
     for (const key of firstPageKeys) {
       const records = await cache.get(key).catch(() => null)
       if (!Array.isArray(records)) continue
-      for (const record of records.slice(0, firstPageLimit)) {
+      for (const record of records.slice(0, firstPageLimit + firstPageEvidenceLimit)) {
         if (typeof record?.signature !== 'string' || typeof record?.content !== 'string'
             || record.content.length > firstPageBytes) continue
         const post = await protocol.verify(record.signature, record.content, { maxBytes: maxRecordBytes }).catch(() => null)

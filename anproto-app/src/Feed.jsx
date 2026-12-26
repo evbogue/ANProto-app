@@ -193,7 +193,11 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const messages = useMemo(() => {
     const byId = new Map(feed.posts.map(post => [post.id, post]))
     for (const post of peerPosts) {
-      if (!byId.has(post.id) && isFeedRecord(post.parsed)) byId.set(post.id, post)
+      if (isFeedRecord(post.parsed)) {
+        const previous = byId.get(post.id)
+        if (!previous) byId.set(post.id, post)
+        else if (!previous.gitSummary && post.gitSummary) byId.set(post.id, { ...previous, gitSummary: post.gitSummary, gitBase: post.gitBase, gitEvidence: post.gitEvidence })
+      }
     }
     for (const [id, post] of bootstrap.records) {
       if (!byId.has(id) && isFeedRecord(post.parsed)) byId.set(id, post)
