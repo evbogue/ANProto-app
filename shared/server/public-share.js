@@ -259,6 +259,33 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
     if (!(issue ? ['POST'] : ['GET', 'HEAD']).includes(request.method)) {
       return new Response(null, { status: 405, headers: { Allow: issue ? 'POST' : 'GET, HEAD' } })
     }
+    if (bootstrap && url.searchParams.get('compact') === '1') {
+      const ids = [...new Set(url.searchParams.getAll('id'))]
+      if (!ids.length || ids.length > 8 || ids.some(id => !fullID.test(id))) {
+        return new Response('Invalid public record batch', { status: 400 })
+      }
+      // Reuse the server's verified APDS index. A warm index needs no
+      // upstream calls. A missing record or dependency can trigger one
+      // shared refresh; never materialize Git or fetch media for this read.
+      if (ids.some(id => !posts.has(id) ||
+          (gitCardType(posts.get(id)?.parsed) === 'Git push' && !posts.get(id).gitEvidence))) {
+        try { await refresh() } catch {
+          if (!ids.some(id => posts.has(id))) return new Response('Public feed unavailable', { status: 503 })
+        }
+      }
+      const records = new Map()
+      for (const id of ids) {
+        const item = posts.get(id)
+        if (!item) continue
+        for (const source of [item, ...(item.gitEvidence || [])]) {
+          const { id, signature, content } = source
+          records.set(id, { id, signature, content })
+        }
+      }
+      return Response.json({ records: [...records.values()] }, {
+        headers: { 'Cache-Control': 'no-store' },
+      })
+    }
     const id = homepage ? homepageAuthor : issue || bootstrap ? url.searchParams.get('id') : fullID.test(token) ? token : aliases.get(token)
     const notFound = () => issue || bootstrap
       ? new Response('Public item not found', { status: 404 })

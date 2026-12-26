@@ -10,6 +10,7 @@ import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { authorHref, authorName, permalinkHref } from './messages'
+import { useGitFeedSummary } from './git-feed-summary'
 import { gitRepositoryDisplayName, gitCardLinks, gitCardType, gitFeedRows } from './git-records'
 import { MessageAuthorHeader } from './MessageAuthorHeader'
 import { PostBody } from './PostBody'
@@ -63,6 +64,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
   const gitLinks = gitCardLinks(git ? post : latest)
   const concealed = blocked || muted || hidden
   const visibleGit = !concealed && gitLinks
+  const displayGitPost = useGitFeedSummary(post, Boolean(visibleGit))
   const push = visibleGit && (git === 'Git push' || !git)
   const destination = visibleGit && <GitDestination post={post} links={gitLinks} repoName={repoName} />
   return (
@@ -107,7 +109,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
         )}
         {concealed
           ? (blocked ? 'Author blocked.' : muted ? 'Author muted.' : 'Message hidden.')
-          : gitLinks ? <GitCardBody key={post.id + ':' + (gitLinks.commit || '')} post={post} links={gitLinks} destination={!push && destination} />
+          : gitLinks ? <GitCardBody key={post.id + ':' + (gitLinks.commit || '')} post={displayGitPost} links={displayGitPost === post ? gitLinks : gitCardLinks(displayGitPost) || gitLinks} destination={!push && destination} />
             : collapseBody ? <FeedPostBody body={latest.parsed.body} attachment={post.parsed} />
               : <PostBody body={latest.parsed.body} attachment={post.parsed} />}
         {!concealed && post.parsed.type === 'quote' && <a className="mt-2 block rounded-lg border p-3 text-sm hover:bg-muted" href={permalinkHref(post.parsed.target)}>

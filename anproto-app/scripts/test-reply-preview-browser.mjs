@@ -176,7 +176,12 @@ try {
   const update = await protocol.compose(gitOwner, '', { anbot:1,type:'git-update',repo:{format:'anproto',id:repo.id},
     ref,commit,pushId:receipt.id })
   const fallback = await protocol.compose(gitWriter, '', { anbot:1,type:'git-push',repoId:repo.id,ref,commit:'56'.repeat(20),name:'Fixture writer' })
-  for (const row of [push, receipt, update, repo, fallback]) await deliver(row)
+  const commit2 = '78'.repeat(20)
+  const push2 = await protocol.compose(gitWriter,'',{anbot:1,type:'git-push',repoId:repo.id,ref,commit:commit2,name:'Fixture writer'})
+  const receipt2 = await protocol.compose(gitOwner,'',{anbot:1,type:'git-push-receipt',repo:{format:'anproto',id:repo.id},
+    announcement:{id:push2.id,signature:push2.signature,content:push2.content},count:1,commits:[{hash:commit2,subject:'Recover a second subject from signed metadata'}]})
+  const update2 = await protocol.compose(gitOwner,'',{anbot:1,type:'git-update',repo:{format:'anproto',id:repo.id},ref,commit:commit2,pushId:receipt2.id,previous:update.id})
+  for (const row of [push, receipt, update, repo, fallback, push2, receipt2, update2]) await deliver(row)
   async function checkGitCard(page, path, staticView) {
     const gitRequests = []
     const request = req => { if (/\/(?:api\/git|andfs\/blocks)\//.test(new URL(req.url()).pathname)) gitRequests.push(req.url()) }
@@ -274,6 +279,45 @@ try {
     await context.routeWebSocket('**/*', route => route.close())
     return context
   }
+  // Reproduce a phone's old cache: only signed push announcements are
+  // available. Receipts/update/repo records cannot arrive through the
+  // background archive until explicitly released.
+  const partialContext = await signedInContext()
+  const partialPage = await partialContext.newPage()
+  let releasePartial
+  const partialGate = new Promise(done => { releasePartial = done })
+  const partialSync = origin + '/records/sync**'
+  const publicBatches = []
+  const partialRoute = async route => {
+    const params = new URL(route.request().url()).searchParams
+    if (params.has('recent')) return route.fulfill({json:{ids:[push.id,push2.id]}})
+    if (params.has('id') && params.getAll('id').every(id=>id===push.id || id===push2.id)) return route.continue()
+    await partialGate
+    return route.continue()
+  }
+  await partialContext.route(partialSync,partialRoute)
+  await partialContext.route(origin+'/api/public-record**',route=>{
+    const params=new URL(route.request().url()).searchParams
+    if(params.get('compact')==='1') publicBatches.push(params.getAll('id'))
+    return route.continue()
+  })
+  try {
+    await partialPage.goto(origin+'/app#author/'+encodeURIComponent(gitWriter.slice(0,44)))
+    await partialPage.getByText('Make Git feed cards lightweight',{exact:true}).first().waitFor({timeout:15000})
+    await partialPage.getByText('Recover a second subject from signed metadata',{exact:true}).first().waitFor({timeout:15000})
+    assert.ok(publicBatches.some(ids=>ids.includes(staticID(push.id))&&ids.includes(staticID(push2.id))),
+      'Missing historical push cards should batch a single lightweight signed-record request')
+    const requestsBefore=publicBatches.length
+    await partialContext.route(origin+'/api/public-record**',route=>route.abort())
+    await partialPage.reload()
+    await partialPage.getByText('Make Git feed cards lightweight',{exact:true}).first().waitFor({timeout:10000})
+    await partialPage.getByText('Recover a second subject from signed metadata',{exact:true}).first().waitFor({timeout:10000})
+    assert.equal(publicBatches.length,requestsBefore,'Warm verified dependencies render from cache')
+  } finally {
+    releasePartial()
+    await partialContext.close()
+  }
+  console.log('Partial phone cache recovered two missing signed subjects in one batch before archive catch-up; cached reload succeeds offline.')
   const gitContext = await signedInContext()
   const gitPage = await gitContext.newPage()
   // Simulate a cold recent-page reader: the repository record is
