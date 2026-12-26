@@ -23,7 +23,7 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   const key = await an.gen()
   const parent = await protocol.compose(key, "Parent post: I'm here & safe <script>alert(1)</script>", { name: 'Author <name>', bio: "I'm here & well", links: [{ label: 'My site', url: 'https://example.org/' }, { label: 'bad', url: 'javascript:alert(1)' }] })
   const image = 'B'.repeat(43)
-  const reply = await protocol.compose(key, '[Link](https://example.org) <script>alert(0)</script>\n\n![Verified &#91;photo&#93; &#38; caption](/#' + image + ')\n\n![Unavailable photo](/#' + 'C'.repeat(43) + ')', { reply: parent.id })
+  const reply = await protocol.compose(key, '[Link](https://example.org) <script>alert(0)</script>\n\n![Verified &#91;photo&#93; &#38; caption](/#' + image + ')\n\n![Unavailable photo](/#' + 'C'.repeat(43) + ')\n\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ', { reply: parent.id })
   const audioID = 'D'.repeat(43)
   const audio = await protocol.compose(key, 'Audio caption\n\n/#' + audioID, {
     type: 'audio', mime: 'audio/mpeg', andfs: audioID, media_url: '/#' + audioID, media_name: 'Voice & notes.mp3',
@@ -137,6 +137,9 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert.equal(response.status, 200)
   assert.match(response.headers.get('content-security-policy'), /default-src 'none'/)
   assert.match(response.headers.get('content-security-policy'), /script-src 'self'/)
+  assert.match(response.headers.get('content-security-policy'), /frame-src https:\/\/www\.youtube-nocookie\.com/)
+  assert(html.includes('data-youtube-embed="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&amp;rel=0"'))
+  assert(!html.includes('<iframe'))
   assert(!html.includes('/client/ui/share-home.js'))
   assert(html.includes('<script type="module" src="/client/ui/share-gallery.js"></script>'))
   assert(html.includes('<div data-share-gallery><template data-gallery-image><img src="/media/' + image))

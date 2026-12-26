@@ -73,6 +73,24 @@ function openActivity(trigger) {
   menu.querySelector('strong').focus()
 }
 
+// Tap-to-play YouTube facade: nothing loads from Google until tapped.
+// Delegated so cards appended by profile pagination work too.
+document.addEventListener('click', event => {
+  const facade = event.target.closest('[data-youtube-embed]')
+  if (!facade) return
+  const frame = document.createElement('iframe')
+  frame.className = 'youtube-embed-frame' + (facade.classList.contains('youtube-embed-shorts') ? ' youtube-embed-shorts' : '')
+  frame.src = facade.dataset.youtubeEmbed
+  frame.title = 'YouTube video player'
+  frame.loading = 'lazy'
+  frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share'
+  frame.allowFullscreen = true
+  // Page sends Referrer-Policy: no-referrer (YouTube Error 153); this sends
+  // only the site origin, never the post path.
+  frame.referrerPolicy = 'strict-origin-when-cross-origin'
+  facade.replaceWith(frame)
+})
+
 document.addEventListener('click', event => {
   for (const open of document.querySelectorAll('.card-menu.reactions[open]')) {
     if (!open.contains(event.target)) open.open = false

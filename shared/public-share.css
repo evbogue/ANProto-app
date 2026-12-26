@@ -85,6 +85,13 @@ h1 { font-size: 1.125rem; }
 .body img { display: block; max-width: 100%; height: auto; border-radius: 0.5rem; }
 .body .playback audio { display: block; width: 100%; max-width: 24rem; }
 .body .playback video { display: block; width: 100%; max-height: 70vh; background: #000; border-radius: 0.5rem; }
+.body .youtube-embed, .body .youtube-embed-frame { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 0.5rem; background: #000; }
+.body .youtube-embed { position: relative; cursor: pointer; color: #fff; font: inherit; padding: 0; }
+.body .youtube-embed-shorts { aspect-ratio: 9 / 16; max-width: 20rem; }
+.body .youtube-embed-play { position: absolute; inset: 0; margin: auto; width: 4.25rem; height: 3rem; border-radius: 0.75rem; background: #f03; }
+.body .youtube-embed-play::after { content: ''; position: absolute; inset: 0; margin: auto; width: 0; height: 0; border-block: 0.55rem solid transparent; border-inline-start: 0.95rem solid #fff; }
+.body .youtube-embed-label { position: absolute; inset-inline: 0; bottom: 0.75rem; text-align: center; font-size: 0.875rem; }
+
 .site-actions { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin-top: 0.75rem; }
 .site-actions a { color: inherit; text-underline-offset: 0.15em; overflow-wrap: anywhere; }
 

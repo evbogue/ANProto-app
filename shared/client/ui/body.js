@@ -1,6 +1,7 @@
 import { marked } from '../../vendor/marked/marked.esm.js';
 import { createImageGallery } from './image-gallery.js';
 import { safeImageURL, safeLinkURL } from './image-source.js';
+import { createYouTubeFacade, standaloneYouTube } from './youtube.js';
 
 const wrappers = { strong: 'strong', em: 'em', del: 'del', link: 'a' };
 function inlineUnits(tokens, parents = []) {
@@ -19,7 +20,11 @@ function inlineBlocks(tokens, tag = 'p') {
   const blocks = [];
   let prose = [];
   const flush = () => {
-    if (prose.some(unit => unit.code || unit.br || unit.text.trim())) blocks.push({ tag, units: prose });
+    if (prose.some(unit => unit.code || unit.br || unit.text.trim())) {
+      blocks.push({ tag, units: prose });
+      const youtube = tag === 'p' ? standaloneYouTube(prose) : null;
+      if (youtube) blocks.push({ youtube });
+    }
     prose = [];
   };
   for (const unit of inlineUnits(tokens)) {
@@ -111,6 +116,7 @@ function renderUnits(target, units, options, doc) {
 }
 function renderBlocks(target, blocks, options, doc) {
   for (const block of blocks) {
+    if (block.youtube) { target.append(createYouTubeFacade(doc, block.youtube)); continue; }
     if (block.images) {
       if (options.resolveMarkdownImage) {
         for (const image of block.images) {
