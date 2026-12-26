@@ -138,8 +138,7 @@ acceptance, build the app and run
 a sibling APDS checkout with dependencies installed. The harness blocks
 inventory discovery for the head-based case and checks a missing predecessor
 across a relay switch, an unfollowed parent and thread root, a signed parent edit,
-and offline reload. Production cutover checks are tracked in the
-[domain consolidation work order](DOMAIN_CONSOLIDATION_WORK_ORDER.md).
+and offline reload. See [Production APDS relay](#production-apds-relay) for the shared store and its public routes.
 
 ### ANProto App production deployment
 
