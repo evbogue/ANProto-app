@@ -138,7 +138,7 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert.match(response.headers.get('content-security-policy'), /default-src 'none'/)
   assert.match(response.headers.get('content-security-policy'), /script-src 'self'/)
   assert.match(response.headers.get('content-security-policy'), /frame-src https:\/\/www\.youtube-nocookie\.com/)
-  assert(html.includes('data-youtube-embed="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&amp;rel=0"'))
+  assert(html.includes('data-youtube-embed="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&amp;rel=0&amp;playsinline=1"'))
   assert(!html.includes('<iframe'))
   assert(!html.includes('/client/ui/share-home.js'))
   assert(html.includes('<script type="module" src="/client/ui/share-gallery.js"></script>'))

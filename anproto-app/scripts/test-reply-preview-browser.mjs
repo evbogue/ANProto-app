@@ -107,6 +107,51 @@ try {
   const publicMessage = await publish(replier, 'Public message to an undiscovered recipient', {
     name: 'Replier', image: '', replyto: undiscoveredRecipient,
   })
+  const youtubeURL = 'https://youtu.be/abcdefghijk?t=2m'
+  const videoPost = await publish(await an.gen(), 'Video fixture\n\n' + youtubeURL + '\n\nhttps://www.youtube.com/shorts/abcdefghijk#t=10s', { name: 'Replier' })
+  const expectedEmbed = 'https://www.youtube-nocookie.com/embed/abcdefghijk?autoplay=1&rel=0&playsinline=1&start=120'
+  // Trap all player requests. No third-party video, thumbnail or script is
+  // fetched by the browser regression test.
+  async function verifyYouTube(context, page, path) {
+    const requests = []
+    await context.route(/https:\/\/www\.youtube-nocookie\.com\/embed\//, async route => {
+      requests.push({ url: route.request().url(), referrer: (await route.request().allHeaders()).referer })
+      await route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Fixture player</title>' })
+    })
+    await page.goto(origin + path)
+    const buttons = page.locator('button[data-youtube-embed]')
+    await buttons.first().waitFor()
+    assert.equal(await buttons.count(), 2)
+    assert.equal(await page.locator('iframe.youtube-embed-frame').count(), 0)
+    assert.equal(requests.length, 0, 'No player request before user activation')
+    assert.equal(await buttons.first().getAttribute('data-youtube-embed'), expectedEmbed)
+    assert.ok(await page.locator('a[href="' + youtubeURL + '"]').first().isVisible(), 'Original link remains usable')
+    for (const width of [320, 390, 1100]) {
+      await page.setViewportSize({ width, height: 844 })
+      const box = await buttons.first().boundingBox()
+      assert.ok(box.width >= 200 && box.height >= 200 && box.x + box.width <= width + 1, JSON.stringify({ width, box }))
+    }
+    await page.setViewportSize({ width: 320, height: 844 })
+    const shortBox = await buttons.nth(1).boundingBox()
+    assert.ok(Math.abs(shortBox.width / shortBox.height - 9 / 16) < 0.03, 'Shorts preserve portrait aspect ratio')
+    await buttons.first().focus()
+    await buttons.first().press('Enter')
+    const frame = page.locator('iframe.youtube-embed-frame')
+    await frame.waitFor()
+    await page.waitForFunction(() => document.querySelector('iframe.youtube-embed-frame')?.src.includes('start=120'))
+    await frame.contentFrame().locator('title').waitFor({ state: 'attached' })
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0].url, expectedEmbed)
+    assert.equal(requests[0].referrer, origin + '/', 'Player receives only the site origin')
+    assert.equal(await frame.getAttribute('referrerpolicy'), 'strict-origin-when-cross-origin')
+    assert.equal(await frame.getAttribute('title'), 'YouTube video player')
+    assert.equal(await frame.getAttribute('allowfullscreen'), '')
+    const frameBox = await frame.boundingBox()
+    assert.ok(frameBox.width >= 200 && frameBox.height >= 200)
+    assert.equal(await buttons.count(), 1, 'Other player remains dormant')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await context.unroute(/https:\/\/www\.youtube-nocookie\.com\/embed\//)
+  }
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
   // Signed-out static profile uses the same reply card, before client sync.
   const staticContext = await browser.newContext({ viewport: { width: 390, height: 844 },
@@ -127,6 +172,10 @@ try {
   assert.equal(new URL(staticPage.url()).pathname, '/' + staticID(parent))
   await staticPage.getByText('Original parent text', { exact: true }).first().waitFor()
   await staticContext.close()
+  const videoContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' })
+  await videoContext.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
+  await verifyYouTube(videoContext, await videoContext.newPage(), '/' + staticID(videoPost))
+  await videoContext.close()
   for (const hidden of [false, true]) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' })
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
@@ -167,6 +216,8 @@ try {
     const page = await context.newPage()
     const href = id => ':is([href="#' + id + '"], [href$="/' + staticID(id) + '"])'
     if (!hidden) {
+      await verifyYouTube(context, page, '/app#' + videoPost)
+      console.log('YouTube embed regression passed signed-out and signed-in; mobile sizing, keyboard activation, origin-only referrer and no requests before activation.')
       await page.goto(origin + '/app#' + publicMessage)
       const shortRecipient = undiscoveredRecipient.slice(0, 12)
       await page.getByRole('link', { name: 'To ' + shortRecipient, exact: true }).click()

@@ -8,11 +8,15 @@ const id = 'dQw4w9WgXcQ'
 test('parses watch, short, shorts, live, and embed URLs with start times', () => {
   assert.equal(parseYouTubeURL(`https://www.youtube.com/watch?v=${id}`).id, id)
   assert.equal(parseYouTubeURL(`https://youtu.be/${id}?t=1m30s`).start, 90)
+  assert.equal(parseYouTubeURL(`https://youtu.be/${id}?t=2m`).start, 120)
+  assert.equal(parseYouTubeURL(`https://youtu.be/${id}#t=1h2m`).start, 3720)
+  assert.equal(parseYouTubeURL(`https://youtu.be/${id}?t=9999999999999999999999999`).start, 0)
+  assert.equal(parseYouTubeURL(`https://youtu.be/${id}?t=-3`).start, 0)
   assert.equal(parseYouTubeURL(`https://www.youtube.com/shorts/${id}`).shorts, true)
   assert.equal(parseYouTubeURL(`https://m.youtube.com/live/${id}`).id, id)
   assert.equal(parseYouTubeURL(`https://www.youtube-nocookie.com/embed/${id}?start=45`).start, 45)
   assert.match(parseYouTubeURL(`https://youtu.be/${id}`).embed,
-    /^https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ\?autoplay=1&rel=0$/)
+    /^https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ\?autoplay=1&rel=0&playsinline=1$/)
 })
 
 test('rejects lookalike hosts and unsafe URLs', () => {
