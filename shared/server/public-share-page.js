@@ -164,7 +164,7 @@ function gitCard(post, ctx) {
   return {
     byline: push ? '<span class="git-byline-arrow" aria-label="pushed to">→</span>' + destination : '',
     body: '<div class="git-feed-body">' + (push ? '' : destination)
-      + (commits.length ? '<div class="git-commit-panel">' : '')
+      + (commits.length ? '<div class="git-commit-list">' : '')
       + (count > 1 ? '<div class="git-batch-heading"><strong>' + count + ' commits</strong>'
         + (links.comparison ? '<a href="' + appLink(links.comparison) + '">Compare push</a>' : '') + '</div>' : '')
       + (commits.length ? rows(commits.slice(0, 3)) : '')

@@ -15,24 +15,21 @@
 .git-branch svg { width:.85rem; height:.85rem; flex:none; }
 .git-branch > span { overflow:hidden; text-overflow:ellipsis; }
 .git-feed-body { display:grid; min-width:0; gap:.35rem; }
-.git-commit-panel {
-  background:color-mix(in srgb, var(--card) 58%, var(--background));
-  border:1px solid var(--border); border-radius:.5rem; min-width:0; overflow:hidden;
-}
+.git-commit-list { min-width:0; }
 .git-feed-body .git-commit-rows { list-style:none; padding:0; margin:0; }
 .git-feed-row {
-  display:grid; grid-template-columns:1rem minmax(0, 1fr) auto; align-items:center;
-  gap:.35rem .6rem; min-width:0; padding:.55rem .65rem; line-height:1.35;
+  display:grid; grid-template-columns:1rem minmax(0, 1fr) auto; align-items:start;
+  gap:.35rem .5rem; min-width:0; padding:.3rem 0; line-height:1.25rem;
 }
 .git-feed-row + .git-feed-row { border-top:1px solid var(--border); }
 .git-commit-icon, .git-commit-icon svg { width:1rem; height:1rem; display:block; color:var(--muted-foreground); }
-.git-commit-icon { align-self:start; margin-top:.15rem; }
+.git-commit-icon { align-self:start; margin-top:.125rem; }
 .git-feed-body .git-feed-commit {
   color:inherit; font-size:.925rem; font-weight:600; overflow-wrap:anywhere;
-  min-width:0; text-decoration:none;
+  min-width:0; align-self:start; line-height:1.25rem; text-decoration:none;
 }
 .git-feed-commit:hover, .git-feed-commit:focus-visible { text-decoration:underline; text-underline-offset:2px; }
-.git-commit-actions { display:flex; align-items:center; gap:.3rem; justify-self:end; }
+.git-commit-actions { display:flex; align-items:center; gap:.3rem; justify-self:end; align-self:center; }
 .git-feed-body .git-commit-action {
   border:1px solid var(--border); background:transparent; color:var(--foreground);
   border-radius:.35rem; min-height:2rem; padding:.2rem .45rem; cursor:pointer;
@@ -49,9 +46,9 @@
 .git-feed-body :is(a,button):focus-visible { outline:2px solid var(--ring, var(--muted-foreground)); outline-offset:2px; }
 .git-batch-heading {
   display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between;
-  gap:.5rem; padding:.45rem .65rem; font-size:.8rem; border-bottom:1px solid var(--border);
+  gap:.5rem; padding:.25rem 0; font-size:.8rem; border-bottom:1px solid var(--border);
 }
-.git-commit-panel > details > summary { cursor:pointer; padding:.4rem .65rem; color:var(--muted-foreground); }
+.git-commit-list > details > summary { cursor:pointer; padding:.3rem 0; color:var(--muted-foreground); }
 @media (max-width:40rem), (pointer:coarse) {
   /* Give the complete subject the whole width; keep tappable actions separate. */
   .git-feed-row { grid-template-columns:1rem minmax(0, 1fr); }

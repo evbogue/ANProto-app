@@ -228,7 +228,7 @@ function GitCardBody({ post, links, destination }) {
     {destination}
     {post.gitPending && <span role="status" className="text-xs text-muted-foreground">Revision pending recovery</span>}
     {repoDescription && <p className="line-clamp-1 break-words text-sm">{repoDescription}</p>}
-    {commit && <div className="git-commit-panel">
+    {commit && <div className="git-commit-list">
       {count > 1 && <div className="git-batch-heading">
         <strong>{count} commits</strong>
         {comparison && <a className="underline underline-offset-4" href={comparison}>Compare push</a>}

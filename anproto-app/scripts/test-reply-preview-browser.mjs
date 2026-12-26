@@ -198,7 +198,7 @@ try {
     const diff = card.getByRole('link',{name:'View diff for commit '+commit,exact:true})
     assert.equal(await copy.count(),1)
     assert.ok((await diff.getAttribute('href')).endsWith('/commit?rev='+commit))
-    assert.equal(await card.locator('.git-commit-panel').count(),1)
+    assert.equal(await card.locator('.git-commit-list').count(),1)
     assert.equal(await card.getByText('2 commits',{exact:true}).count(),1)
     assert.equal(await card.getByText('Keep the commit details on demand',{exact:true}).count(),1)
     assert.equal(await card.getByText('Fixture Repo',{exact:true}).count(),1)
@@ -206,6 +206,18 @@ try {
       await page.setViewportSize({width,height:844})
       const box = await card.boundingBox()
       assert.ok(box.width > 0 && box.x + box.width <= width+1, JSON.stringify({width,box}))
+      const layout = await card.locator('.git-feed-row').first().evaluate(row => {
+        const icon = row.querySelector('.git-commit-icon').getBoundingClientRect()
+        const title = row.querySelector('.git-feed-commit')
+        const firstLineCenter = title.getBoundingClientRect().top + parseFloat(getComputedStyle(title).lineHeight) / 2
+        const list = row.closest('.git-commit-list')
+        return {alignment:Math.abs(icon.top + icon.height / 2 - firstLineCenter),
+          border:getComputedStyle(list).borderTopWidth,background:getComputedStyle(list).backgroundColor}
+      })
+      assert.ok(layout.alignment <= 1, JSON.stringify({width,layout}))
+      assert.equal(layout.border,'0px')
+      assert.equal(layout.background,'rgba(0, 0, 0, 0)')
+
     }
     await page.setViewportSize({width:390,height:844})
     if (process.env.GIT_CARD_SCREENSHOT && !staticView) await card.screenshot({path:process.env.GIT_CARD_SCREENSHOT})

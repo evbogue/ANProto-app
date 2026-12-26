@@ -131,6 +131,8 @@ for i in "${!units[@]}"; do
   cmp "$backup/$domain.vapid" "$backup/$domain.vapid.after"
   curl -fsS --max-time 10 "$origin/client/ui/share-pagination.js" -o "$backup/$domain.pagination.js"
   cmp "$release/shared/client/ui/share-pagination.js" "$backup/$domain.pagination.js"
+  curl -fsS --max-time 10 "$origin/client/ui/git-feed.css" -o "$backup/$domain.git-feed.css"
+  cmp "$release/shared/client/ui/git-feed.css" "$backup/$domain.git-feed.css"
   if [[ $domain == evbogue.com ]]; then
     curl -fsS --retry 4 --retry-all-errors --retry-delay 2 --max-time 20 "$origin/" -o /dev/null
   fi
