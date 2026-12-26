@@ -202,7 +202,7 @@ ANProto App uses its existing VAPID configuration and media storage.
 `http-redirect.service` listens on TCP port 80 and returns a 308 redirect
 to HTTPS with the same host, path, and query. `reverse-proxy.service`
 terminates TLS on TCP port 443 and routes by hostname using
-`/root/reverse-proxy/domains.json`.
+`/root/reverse-proxy/domains.json`. Ev and the host operator own the independent proxy migration targeted before October 2027. Preserve TLS renewals, redirects and binary WebSocket forwarding, and test rollback before switching.
 
 | Public route | Service | Backend |
 | --- | --- | --- |
