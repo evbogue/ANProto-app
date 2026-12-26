@@ -108,7 +108,7 @@ try {
     name: 'Replier', image: '', replyto: undiscoveredRecipient,
   })
   const youtubeURL = 'https://youtu.be/abcdefghijk?t=2m'
-  const videoPost = await publish(await an.gen(), 'Video fixture\n\n' + youtubeURL + '\n\nhttps://www.youtube.com/shorts/abcdefghijk#t=10s', { name: 'Replier' })
+  const videoPost = await publish(await an.gen(), 'Watching: ' + youtubeURL + '\n\nhttps://www.youtube.com/shorts/abcdefghijk#t=10s', { name: 'Replier' })
   const expectedEmbed = 'https://www.youtube-nocookie.com/embed/abcdefghijk?autoplay=1&rel=0&playsinline=1&start=120'
   // Trap all player requests. No third-party video, thumbnail or script is
   // fetched by the browser regression test.
@@ -234,6 +234,18 @@ try {
       const editor = modal.getByRole('textbox', { name: 'Message' })
       await editor.waitFor()
       await modal.getByText('Now', { exact: true }).waitFor()
+      const captionedVideo = 'Watching: https://m.youtube.com/watch?v=abcdefghijk&pp=abc%3D'
+      await editor.fill(captionedVideo)
+      await modal.getByRole('button', { name: 'Preview', exact: true }).click()
+      const videoReview = modal.getByRole('region', { name: 'Preview · Message' })
+      await videoReview.getByRole('button', { name: 'Play YouTube video (loads from YouTube)' }).waitFor()
+      assert.equal(await videoReview.locator('iframe').count(), 0)
+      assert.equal(await videoReview.locator('[data-youtube-embed]').getAttribute('data-youtube-embed'), 'https://www.youtube-nocookie.com/embed/abcdefghijk?autoplay=1&rel=0&playsinline=1')
+      await videoReview.getByRole('button', { name: 'Back to editing' }).click()
+      assert.equal(await editor.inputValue(), captionedVideo)
+      await editor.fill('')
+      console.log('Composer preview displays a captioned mobile YouTube URL without publishing or loading the video.')
+
       async function checkComposer(width, height, mobile) {
         await page.setViewportSize({ width, height })
         await page.waitForFunction(h => Math.abs(window.visualViewport.height - h) < 2 && Math.abs(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--preview-viewport-height")) - h) < 2, height)

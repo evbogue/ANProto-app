@@ -1,4 +1,4 @@
-// Strict allowlist parser for standalone YouTube URLs in post bodies.
+// Strict allowlist parser for YouTube URLs in post bodies.
 // Returns null for anything else. The embed URL is only loaded after the
 // reader taps the facade, so viewing a post makes no request to Google.
 const HOSTS = new Set([
@@ -40,18 +40,21 @@ export function parseYouTubeURL(value) {
   };
 }
 
-// A paragraph whose only content is one bare/autolinked YouTube URL (the
-// link text is the URL itself) becomes a player. Inline links in prose and
-// markdown links with custom text stay plain links.
-export function standaloneYouTube(units) {
-  const meaningful = (units || []).filter(unit => unit.code || unit.br || unit.text?.trim());
-  if (meaningful.length !== 1) return null;
-  const [unit] = meaningful;
-  if (unit.code || unit.br || unit.literal) return null;
-  const href = unit.parents?.find(wrap => wrap.tag === 'a')?.href;
-  const text = (unit.text || '').trim();
-  if (href && href !== text.replaceAll('&amp;', '&')) return null;
-  return parseYouTubeURL(href || text);
+// Bare/autolinked video URLs may appear alongside a caption. Keep the original
+// prose and link; emit at most one player per distinct video URL per paragraph.
+// Labelled Markdown links, code, and literal HTML remain ordinary text/links.
+export function youtubeLinks(units = []) {
+  const videos = new Map();
+  const decodeAmp = text => text.replace(/&(?:amp|#38);/g, '&');
+  for (const unit of units) {
+    if (unit.code || unit.br || unit.literal) continue;
+    const href = unit.parents?.find(wrap => wrap.tag === 'a')?.href;
+    const text = decodeAmp((unit.text || '').trim());
+    if (href && decodeAmp(href) !== text) continue;
+    const video = parseYouTubeURL(text);
+    if (video && !videos.has(video.embed)) videos.set(video.embed, video);
+  }
+  return [...videos.values()];
 }
 
 export function createYouTubeFacade(doc, video) {
