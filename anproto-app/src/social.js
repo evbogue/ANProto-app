@@ -11,11 +11,14 @@ import { an } from '../../shared/vendor/anproto/an.js'
 import { yaml } from '../../shared/vendor/apds/yaml.js'
 import { gitCardType, gitStore, withGitActivity, acceptGitFeedRecord } from './git-records'
 import { createArchiveSync } from './sync/archive-sync.js'
+import { createArchiveLookup } from './sync/archive-lookup.js'
+import { cacheRecordVerification } from './sync/verified-record-cache.js'
 import { mergeAuthorProfile } from '../../shared/client/author-profiles.js'
 import { configuredIdentityDatabase } from './identity-database.js'
 
 const databaseName = hosted => 'wiredove-shadcn-preview-' + (hosted ? 'hosted' : 'archive')
-export const protocol = createProtocol({ an, yaml })
+const signedProtocol = createProtocol({ an, yaml })
+export const protocol = { ...signedProtocol, verify: cacheRecordVerification(signedProtocol.verify) }
 const endpoint = new URL('/api/application', location.origin)
 
 async function readJSON(url, signal) {
@@ -65,6 +68,7 @@ export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
     verify: protocol.verify,
     loadRecord: headsOnly ? undefined : loadRecord,
     followReplies: headsOnly,
+    lookupIndex: createArchiveLookup(store),
     store,
     async onRecord(post) {
       authors.add(post.author)
@@ -83,7 +87,7 @@ export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
   })
   let hydrated = false
   let sourceOffset = 0
-  return async (signal, onSnapshot, tipAuthors, sources) => {
+  return async (signal, onSnapshot, tipAuthors, sources, lookup) => {
     // Only read the small marker-key index, never Git bytes or one IDB
     // transaction per card.
     const keys = await gitStore.keys(IDBKeyRange.bound('materialized:', 'materialized:\uffff')).catch(() => null)
@@ -96,18 +100,18 @@ export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
       }
     }
     let lastRender = 0
-    function publish() {
+    function publish({ partial = false } = {}) {
       if (!changed || signal.aborted) return
       changed = false
       gitChanged = false
       lastRender = performance.now()
       const combined = new Map(posts)
       for (const post of withGitActivity(gitRecords)) combined.set(post.id, post)
-      onSnapshot({ posts: [...combined.values()].sort(newestFirst), authors: new Set(authors), profiles: new Map(profiles) })
+      onSnapshot({ posts: [...combined.values()].sort(newestFirst), authors: new Set(authors), profiles: new Map(profiles) }, { partial })
     }
     if (!hydrated) {
-      const legacy = headsOnly ? null : await readStoredFeed(false).catch(() => null)
-      await archive.hydrate(legacy?.posts, signal)
+      const legacy = headsOnly ? null : async () => (await readStoredFeed(false).catch(() => null))?.posts
+      await archive.hydrate(legacy, signal, { lookup, onPreview: () => publish({ partial: true }) })
       hydrated = true
       publish()
     }
@@ -125,7 +129,7 @@ export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
       if (!ids.length) return
       requestedRepositories += ids.length
       for (const id of ids) attempted.add(id)
-      void archive.ensureRecords(ids, signal).then(publish).catch(() => {})
+      void archive.ensureRecords(ids, signal).then(() => publish()).catch(() => {})
     }
     resolveRecentRepositories()
     try {

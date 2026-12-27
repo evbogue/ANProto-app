@@ -22,8 +22,8 @@ export function createBrowserStore(name = 'wiredove-embed') {
       transaction.onabort = transaction.onerror = () => reject(transaction.error || request.error);
     });
   }
-  async function* valuePages(size) {
-    let range;
+  async function* valuePages(size, bounds) {
+    let range = bounds;
     const db = await open();
     while (true) {
       const { values, lastKey } = await new Promise((resolve, reject) => {
@@ -35,8 +35,10 @@ export function createBrowserStore(name = 'wiredove-embed') {
         transaction.onabort = transaction.onerror = () => reject(transaction.error || values.error || keys.error);
       });
       if (values.length) yield values;
-      if (values.length < size) return;
-      range = IDBKeyRange.lowerBound(lastKey, true);
+      if (values.length < size || (bounds?.upper !== undefined && indexedDB.cmp(lastKey, bounds.upper) === 0)) return;
+      range = bounds?.upper === undefined
+        ? IDBKeyRange.lowerBound(lastKey, true)
+        : IDBKeyRange.bound(lastKey, bounds.upper, true, bounds.upperOpen);
     }
   }
   return {
@@ -44,11 +46,16 @@ export function createBrowserStore(name = 'wiredove-embed') {
       const keys = await run('readonly', store => store.getAllKeys());
       return await Promise.all(keys.map(async key => [key, await run('readonly', store => store.get(key))]));
     },
-    keys: range => run('readonly', store => store.getAllKeys(range)),
+    keys: (range, count) => run('readonly', store => store.getAllKeys(range, count)),
     valuePages,
     values: () => run('readonly', store => store.getAll()),
     get: key => run('readonly', store => store.get(key)),
     set: (key, value) => run('readwrite', store => store.put(value, key)),
+    setMany: entries => entries.length ? run('readwrite', store => {
+      let request;
+      for (const [key, value] of entries) request = store.put(value, key);
+      return request;
+    }) : Promise.resolve(),
     delete: key => run('readwrite', store => store.delete(key)),
   };
 }

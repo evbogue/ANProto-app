@@ -37,13 +37,13 @@ export function createPeerRecords({ verify, chainLink, persist, onRecord = () =>
     }
   }
 
-  async function accept(id, signature, content, constraints) {
+  async function accept({ id, signature, content, lookupVersion }, constraints) {
     const proof = await verify(signature, content, { maxBytes: maxRecordBytes })
     if (proof?.id !== id || !isMessageHash(proof.author)) throw Error('Invalid verified record')
     checkLink(proof.author, proof.parsed?.edit, constraints)
     const link = chainLink(proof)
     const envelope = Object.freeze({ id, signature, content })
-    await persist(envelope)
+    await persist(envelope, proof)
     index({
       ...envelope,
       author: proof.author,
@@ -51,7 +51,7 @@ export function createPeerRecords({ verify, chainLink, persist, onRecord = () =>
       inChain: link !== undefined,
       parent: isMessageHash(link) && link !== id ? link : null,
     })
-    await onRecord(proof)
+    await onRecord(proof, lookupVersion)
   }
 
   function checkLink(author, edit, constraints) {
@@ -74,7 +74,7 @@ export function createPeerRecords({ verify, chainLink, persist, onRecord = () =>
       checkLink(known.author, known.edit, constraints)
       return false
     }
-    const write = accept(id, signature, content, constraints)
+    const write = accept(item, constraints)
     pending.set(id, write)
     try {
       await write

@@ -7,25 +7,79 @@ import { recordPageLimit, reconcilePage } from './reconcile-page.js'
 
 const batchSize = 8
 
-export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecord, followReplies = false, fetchImpl = fetch }) {
+export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecord, lookupIndex, followReplies = false, fetchImpl = fetch }) {
   let hydrating = false
   let initialized = false
   let cursor
+  let indexEntries
+  let priorityPosts
   const replies = new Map()
   const peer = createPeerRecords({
     verify, chainLink: socialChainLink,
-    async onRecord(record) {
+    async onRecord(record, lookupVersion) {
       await onRecord?.(record)
+      priorityPosts?.set(record.id, record)
+      if (indexEntries && lookupVersion !== 1) indexEntries.push(...lookupIndex.entries(record))
       if (!followReplies || socialChainLink(record) === undefined || record.parsed.edit) return
       const parent = validInteraction(record.parsed) ? record.parsed.target : replyParentId(record)
       if (parent && parent !== record.id) replies.set(record.id, { record, parent })
     },
-    persist: record => hydrating ? undefined : store.set(record.id, record),
+    async persist(record, proof) {
+      if (hydrating) return
+      if (lookupIndex) await lookupIndex.write(proof)
+      else await store.set(record.id, record)
+    },
   })
 
-  async function hydrate(legacy, signal) {
+  async function warmLookup({ id, kind }, signal) {
+    if (!lookupIndex || !isMessageHash(id)) return false
+    priorityPosts = new Map()
+    async function read(ids) {
+      const missing = [...new Set(ids)].filter(id => !peer.has(id))
+      for (let offset = 0; offset < missing.length; offset += batchSize) {
+        signal.throwIfAborted()
+        const records = await Promise.all(missing.slice(offset, offset + batchSize)
+          .map(async id => {
+            const envelope = await store.get(id).catch(() => null)
+            return envelope?.id === id ? envelope : null
+          }))
+        for (const record of records) {
+          signal.throwIfAborted()
+          if (record) await peer.ingest(record).catch(() => {})
+        }
+      }
+    }
+    try {
+      if (kind !== 'message') await read(await lookupIndex.ids('author', id))
+      if (kind !== 'author') {
+        await read([id])
+        let current = priorityPosts.get(id)
+        for (let depth = 0; current && depth < 8; depth++) {
+          const parent = replyParentId(current)
+          const [replies, edits] = await Promise.all([
+            lookupIndex.ids('reply', current.id, depth ? 8 : 20),
+            lookupIndex.ids('edit', current.id, 4),
+          ])
+          await read([...replies, ...edits, ...(parent ? [parent] : [])])
+          if (!parent || parent === current.id) break
+          current = priorityPosts.get(parent)
+        }
+      }
+      return priorityPosts.size > 0
+    } finally {
+      priorityPosts = undefined
+    }
+  }
+
+  async function hydrate(legacy, signal, { lookup, onPreview } = {}) {
     if (initialized) return
     hydrating = true
+    if (lookupIndex) indexEntries = []
+    async function flushIndex() {
+      if (!indexEntries?.length) return
+      const entries = indexEntries.splice(0)
+      await lookupIndex.save(entries).catch(() => {})
+    }
     let deadline = performance.now() + 8
     async function replay(records) {
       for (const record of records) {
@@ -38,13 +92,22 @@ export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecor
       }
     }
     try {
-      for await (const page of store.valuePages?.(64) ?? [await store.values()]) {
-        await replay(page)
+      if (lookup && await warmLookup(lookup, signal)) {
+        onPreview?.()
+        await new Promise(resolve => setTimeout(resolve, 0))
       }
+      // Primary record keys are strings; derived index keys are arrays.
+      const recordKeys = lookupIndex ? IDBKeyRange.bound('', '\uffff') : undefined
+      for await (const page of store.valuePages?.(64, recordKeys) ?? [await store.values()]) {
+        await replay(page)
+        await flushIndex()
+      }
+      signal.throwIfAborted()
     } finally {
       hydrating = false
+      indexEntries = undefined
     }
-    await replay(legacy ?? [])
+    await replay((typeof legacy === 'function' ? await legacy() : legacy) ?? [])
     initialized = true
   }
 

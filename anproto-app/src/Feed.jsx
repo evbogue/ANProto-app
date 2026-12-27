@@ -231,7 +231,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const route = socialRoute(hash, messages, authors, identity)
   const target = route?.kind === 'message' ? messages.byId.get(route.id) : null
   const tipAuthors = useRef([])
+  const initialLookup = useRef(null)
   useLayoutEffect(() => {
+    initialLookup.current = route?.id && ['author', 'message', 'unknown'].includes(route.kind)
+      ? { id: route.id, kind: route.kind } : null
     const currentAuthor = route?.kind === 'author' ? route.id : target?.author
     tipAuthors.current = [currentAuthor, ...(headsOnly ? [identity] : []), ...follows].filter(author => isMessageHash(author) && !blocked(author))
   }, [route?.kind, route?.id, target?.author, identity, follows, blocked])
@@ -495,11 +498,11 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     let reconnectAttempts = 0
     let siteCheckpoint
     const siteSync = createSiteFeedSync((id, signal) => loadVerifiedRecord(id, { signal, priority: 'low', retry: true }), { headsOnly })
-    function showSiteSnapshot(snapshot) {
+    function showSiteSnapshot(snapshot, { partial } = {}) {
       if (controller.signal.aborted || snapshot === siteCheckpoint) return
       siteCheckpoint = snapshot
       setFeed(snapshot)
-      saveFirstPage(snapshot.posts)
+      if (!partial) saveFirstPage(snapshot.posts)
       setLoaded(true)
     }
 
@@ -508,7 +511,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
       running = true
       let nextDelay = feedPollInterval
       try {
-        if (siteSync && !bootstrapAuthor) await siteSync(controller.signal, showSiteSnapshot, tipAuthors.current, additionalTipSources())
+        if (siteSync && !bootstrapAuthor) await siteSync(controller.signal, showSiteSnapshot, tipAuthors.current, additionalTipSources(), initialLookup.current)
         setLoaded(true)
         await startPeerSync()
         if (!controller.signal.aborted) {
