@@ -227,7 +227,7 @@
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
-  gap: 0.5rem;
+  gap: 0.75rem;
 }
 .popup-composer-header {
   flex-shrink: 0;
@@ -238,6 +238,7 @@
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
+  gap: 0.75rem;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -246,11 +247,14 @@
   flex: 1 1 auto;
   resize: none;
   border: 0;
-  background: transparent;
+  border-radius: 0.75rem;
+  /* An intentional writing surface, not a transparent field whose
+     focus outline alone draws a screen-sized box. Text is inset from
+     every edge so it never sits clipped against that outline. */
+  background: var(--background);
   box-shadow: none;
-  padding: 0.5rem 0;
-  /* The dialog autofocuses the writing surface; a subtle inset cue
-     still indicates keyboard focus without boxing in the editor. */
+  padding: 0.75rem 0.875rem;
+  line-height: 1.5;
 }
 .popup-composer-text[data-slot="textarea"]:focus-visible {
   outline: 1px solid color-mix(in srgb, var(--ring) 45%, transparent);
@@ -271,7 +275,7 @@
 .popup-composer-preview-body > * + * { margin-top: 0.75rem; }
 .popup-composer-actions {
   flex-shrink: 0;
-  padding-top: 0.5rem;
+  padding-top: 0.75rem;
   border-top: 1px solid var(--border);
 }
 @media (max-width: 639px) {
@@ -285,8 +289,8 @@
     max-height: var(--preview-viewport-height, 100dvh);
     translate: -50% 0;
     border-radius: 0;
-    padding: 0.75rem;
-    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    padding: 1rem;
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
   }
   .popup-composer-text[data-slot="textarea"] {
     field-sizing: fixed;

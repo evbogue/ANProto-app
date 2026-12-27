@@ -414,6 +414,9 @@ try {
             close: rect(el.querySelector('[data-slot="dialog-close"]')),
             preview: rect(el.querySelector('button[type="submit"]')),
             attach: rect(el.querySelector('[aria-label="Attach media"]')),
+            editorStyle: (() => { const s = getComputedStyle(el.querySelector('textarea'))
+              return { paddingLeft: parseFloat(s.paddingLeft), paddingTop: parseFloat(s.paddingTop),
+                background: s.backgroundColor, dialogPaddingLeft: parseFloat(getComputedStyle(el).paddingLeft) } })(),
             viewport: { width: visualViewport.width, height: visualViewport.height, top: visualViewport.offsetTop } }
         })
         const v = layout.viewport
@@ -422,6 +425,12 @@ try {
         assert.ok(layout.footer.bottom <= v.top + v.height + 2, 'Actions above keyboard')
         assert.ok(layout.preview.x > layout.attach.right, 'Preview right, media left')
         assert.ok(layout.preview.right >= layout.footer.right - 3, 'Preview right-aligned')
+        // Writing text is inset from the surface edge, never clipped
+        // against the focus outline, on a visible writing surface.
+        assert.ok(layout.editorStyle.paddingLeft >= 12, 'Editor text inset horizontally: ' + JSON.stringify(layout.editorStyle))
+        assert.ok(layout.editorStyle.paddingTop >= 10, 'Editor text inset vertically')
+        assert.notEqual(layout.editorStyle.background, 'rgba(0, 0, 0, 0)', 'Editor surface is visible')
+        if (mobile) assert.ok(layout.editorStyle.dialogPaddingLeft >= 16, 'Mobile composer margin')
         if (mobile) {
           assert.ok(Math.abs(layout.dialog.width - v.width) <= 2, 'Mobile full width')
           assert.ok(Math.abs(layout.dialog.height - v.height) <= 2, 'Mobile fills visible viewport')
