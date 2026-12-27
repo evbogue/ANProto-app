@@ -557,7 +557,7 @@ test('archive and hosted gateway receipts trigger preview delivery for the exact
 })
 
 
-test('application push preloads verified profile attachment before notifying subscribers', async () => {
+test('application push preloads verified profile attachment before notifying subscribers', async t => {
   const { createAnprotoAppHandler } = await import('../server/handler.js')
   const f = await fixture()
   try {
@@ -574,9 +574,18 @@ test('application push preloads verified profile attachment before notifying sub
     })
     const dispatch = (path, init) => handler(new Request(new URL(path, 'http://fixture'), init))
     const post = (path, value) => dispatch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) })
+    // This fixture checks the profile as of the original post, before the
+    // subsequent snapshot. Give each record an expressly ordered timestamp
+    // instead of depending on how long signing takes.
+    let timestamp = Date.now() - 1000
     const signed = async (metadata, body) => {
       const content = await yaml.create(metadata, body)
-      const signature = await an.sign(await an.hash(content), key)
+      const hash = await an.hash(content)
+      const signedAt = ++timestamp
+      const clock = t.mock.method(Date, 'now', () => signedAt)
+      let signature
+      try { signature = await an.sign(hash, key) }
+      finally { clock.mock.restore() }
       return { id: await an.hash(signature), signature, content }
     }
     const avatar = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z1sAAAAASUVORK5CYII=', 'base64')
