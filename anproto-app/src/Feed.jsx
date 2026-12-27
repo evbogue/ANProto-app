@@ -202,11 +202,14 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     for (const [id, post] of bootstrap.records) {
       if (!byId.has(id) && isFeedRecord(post.parsed)) byId.set(id, post)
     }
-    const archived = new Set(byId.keys())
-    const local = [...sentPosts, ...sentReplies].filter(post => !archived.has(post.id))
-    if (localPost && isFeedRecord(localPost.parsed) && !archived.has(localPost.id) && !local.some(post => post.id === localPost.id)) local.push(localPost)
+    const local = [...sentPosts, ...sentReplies].filter(post => !byId.has(post.id))
+    if (localPost && isFeedRecord(localPost.parsed) && !byId.has(localPost.id) && !local.some(post => post.id === localPost.id)) local.push(localPost)
+    // The site and peer snapshots are already ordered. Sort only when
+    // combining sources that can insert records into that order.
+    const archived = [...byId.values()]
+    if (bootstrap.records.size || (feed.posts.length && peerPosts.length)) archived.sort(newestFirst)
     // Keep newly staged cards ahead of remote arrivals and dedupe when synced.
-    return indexMessages([...local.sort(newestFirst), ...[...byId.values()].sort(newestFirst)],
+    return indexMessages([...local.sort(newestFirst), ...archived],
       row => blocked(row.author) || moderation.muted?.includes(row.author) || moderation.hidden?.includes(row.id))
   }, [feed.posts, localPost, peerPosts, sentPosts, sentReplies, bootstrap.records, blocked, moderation])
   const authors = useMemo(() => new Set([...feed.authors, ...peerPosts.map(post => post.author)]), [feed.authors, peerPosts])

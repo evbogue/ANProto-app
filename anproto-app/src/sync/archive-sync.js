@@ -26,18 +26,25 @@ export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecor
   async function hydrate(legacy, signal) {
     if (initialized) return
     hydrating = true
-    try {
-      for (const record of await store.values()) {
+    let deadline = performance.now() + 8
+    async function replay(records) {
+      for (const record of records) {
         signal.throwIfAborted()
         await peer.ingest(record).catch(() => {})
+        if (performance.now() >= deadline) {
+          await new Promise(resolve => setTimeout(resolve, 0))
+          deadline = performance.now() + 8
+        }
+      }
+    }
+    try {
+      for await (const page of store.valuePages?.(64) ?? [await store.values()]) {
+        await replay(page)
       }
     } finally {
       hydrating = false
     }
-    for (const record of legacy ?? []) {
-      signal.throwIfAborted()
-      await peer.ingest(record).catch(() => {})
-    }
+    await replay(legacy ?? [])
     initialized = true
   }
 

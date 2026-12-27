@@ -14,6 +14,7 @@ const historyDepth = 32
 const replaySliceMs = 8
 const initialFeedSize = 5
 const firstPageLimit = 50
+const cachedPreviewSize = 8
 const firstPageEvidenceLimit = 150
 const firstPageBytes = 512 * 1024
 const firstPageKeys = ['first-page-peer-v1', 'first-page-site-v1']
@@ -79,13 +80,13 @@ function changed() {
   }, 250)
 }
 
-function publishSnapshot() {
+function publishSnapshot({ save = true } = {}) {
   const projected = new Map(posts)
   for (const post of withGitActivity(gitRecords)) projected.set(post.id, post)
   snapshot = [...projected.values()].sort((a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id))
   publishedRecentReady = recentReady
   listeners.forEach(listener => listener())
-  if (recentReady && snapshot.length) saveFirstPage(snapshot, firstPageKeys[0])
+  if (save && recentReady && snapshot.length) saveFirstPage(snapshot, firstPageKeys[0])
 }
 
 // Keep the cache small and retain signed source bytes, not trusted parsed data.
@@ -419,21 +420,62 @@ export function startPeerSync(feedAuthors = allAuthors) {
     initializing = !recentReady
     // Restore a bounded page without waiting for APDS to open. Verify the
     // signatures again so browser storage never becomes a trust boundary.
-    for (const key of firstPageKeys) {
+    const cachedPages = firstPageKeys.map(async key => {
       const records = await cache.get(key).catch(() => null)
-      if (!Array.isArray(records)) continue
-      for (const record of records.slice(0, firstPageLimit + firstPageEvidenceLimit)) {
+      return Array.isArray(records) ? records.slice(0, firstPageLimit + firstPageEvidenceLimit) : []
+    })
+    async function restoreBatch(records) {
+      const verified = await Promise.all(records.map(async record => {
         if (typeof record?.signature !== 'string' || typeof record?.content !== 'string'
-            || record.content.length > firstPageBytes) continue
+            || record.content.length > firstPageBytes || posts.has(record.id)) return null
         const post = await protocol.verify(record.signature, record.content, { maxBytes: maxRecordBytes }).catch(() => null)
-        if (post && post.id === record.id) await accept(null, post.signature, post, { verified: post })
+        return post?.id === record.id ? post : null
+      }))
+      let added = false
+      for (const post of verified) {
+        if (!post || posts.has(post.id)) continue
+        if (await accept(null, post.signature, post, { verified: post })) added = true
       }
-      if ([...posts.values()].some(post => isFeedPost(post.parsed))) {
-        initializing = false
-        recentReady = true
-        publishSnapshot()
+      return added
+    }
+
+    function showCachedPosts(added) {
+      if (!added || (!recentReady && ![...posts.values()].some(post => isFeedPost(post.parsed)))) return false
+      recentReady = true
+      publishSnapshot({ save: false })
+      return true
+    }
+
+    // Both cache sources can have newer cards the other hasn't seen. Give each
+    // a turn before verifying the rest of either cache or its Git evidence.
+    let restoredPage = false
+    for (const page of cachedPages) {
+      const records = await page
+      if (showCachedPosts(await restoreBatch(records.slice(0, cachedPreviewSize)))) {
+        restoredPage = true
         await yieldToPaint()
       }
+    }
+
+    let added = false
+    let cacheDeadline = performance.now() + replaySliceMs
+    for (const page of cachedPages) {
+      const records = await page
+      for (let offset = cachedPreviewSize; offset < records.length; offset += cachedPreviewSize) {
+        if (await restoreBatch(records.slice(offset, offset + cachedPreviewSize))) added = true
+        if (performance.now() >= cacheDeadline) {
+          await new Promise(resolve => setTimeout(resolve, 0))
+          cacheDeadline = performance.now() + replaySliceMs
+        }
+      }
+    }
+    if (showCachedPosts(added)) {
+      restoredPage = true
+      await yieldToPaint()
+    }
+    if (restoredPage) {
+      initializing = false
+      saveFirstPage(snapshot, firstPageKeys[0])
     }
     const apds = await openPeerStorage()
     // APDS appends new rows before its periodic sort. Order a copy by the
