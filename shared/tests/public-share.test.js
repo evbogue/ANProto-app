@@ -21,6 +21,11 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   t.after(() => fs.rm(dataDir, { recursive: true, force: true }))
   const archive = await createApplicationBackend({ dataDir: join(dataDir, 'archive') })
   const key = await an.gen()
+  // The fixture expects noPhoto to be the most recent profile photo. Native
+  // Ed25519 can sign several posts in one millisecond; equal timestamps use
+  // the deterministic record-ID tie-break, not composition order.
+  let timestamp = Date.now() - 1000
+  const clock = t.mock.method(Date, 'now', () => timestamp++)
   const parent = await protocol.compose(key, "Parent post: I'm here & safe <script>alert(1)</script>", { name: 'Author <name>', bio: "I'm here & well", links: [{ label: 'My site', url: 'https://example.org/' }, { label: 'bad', url: 'javascript:alert(1)' }] })
   const image = 'B'.repeat(43)
   const reply = await protocol.compose(key, '[Link](https://example.org) <script>alert(0)</script>\n\n![Verified &#91;photo&#93; &#38; caption](/#' + image + ')\n\n![Unavailable photo](/#' + 'C'.repeat(43) + ')\n\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ', { reply: parent.id })
@@ -37,6 +42,8 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   const noPhoto = await protocol.compose(key, 'No photo post', { name: 'Author <name>', image: '/#' + 'C'.repeat(43) })
   const reaction = await protocol.compose(key, '', { type: 'reaction', target: parent.id, emoji: '👍', active: true })
   const replyReactions = await Promise.all([key, await an.gen()].map(actor => protocol.compose(actor, '', { type: 'reaction', target: reply.id, emoji: '❤️', active: true })))
+  clock.mock.restore()
+  assert(withPhoto.timestamp < barePhoto.timestamp && barePhoto.timestamp < noPhoto.timestamp)
   for (const record of [reaction, parent, reply, ...replyReactions, audio, video, withPhoto, barePhoto, noPhoto]) {
     const response = await archive.handleRequest(new Request(origin + '/api/application', { method: 'POST', body: JSON.stringify(record) }))
     assert.equal(response.status, 200)
