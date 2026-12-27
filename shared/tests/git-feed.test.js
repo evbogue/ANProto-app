@@ -21,8 +21,8 @@ async function fixtures() {
   const commit = 'a1'.repeat(20), ref = 'refs/heads/master'
   const push = await sign(writer, { type:'git-push', repoId:repo.id, ref, commit, name:'Writer' })
   const older = 'b2'.repeat(20)
-  const commits = [{hash:commit,subject:'Make the feed readable <safe>'},{hash:older,subject:'Fix the sidebar'}]
-  const receipt = await sign(owner, { type:'git-push-receipt', repo:{format:'anproto',id:repo.id}, announcement:envelope(push), count:2, commits })
+  const commits = [{hash:commit,subject:'Make the feed readable <safe>'},{hash:older,subject:'Fix the sidebar'},{hash:'d4'.repeat(20),subject:'Third commit'},{hash:'e5'.repeat(20),subject:'Fourth commit'},{hash:'f6'.repeat(20),subject:'Fifth commit with a long subject that must wrap inside the card'}]
+  const receipt = await sign(owner, { type:'git-push-receipt', repo:{format:'anproto',id:repo.id}, announcement:envelope(push), count:5, commits })
   const update = await sign(owner, { type:'git-update', repo:{format:'anproto',id:repo.id}, ref, commit, pushId:receipt.id })
   const forged = await sign(stranger, { ...receipt.parsed, commits:[{hash:commit,subject:'Forged title'},{hash:older,subject:'Bad'}] })
   const mismatched = await sign(owner, { ...update.parsed, pushId:forged.id })
@@ -40,8 +40,10 @@ test('verified receipts join across reverse order without reconstructing Git', a
   const result = posts.find(p=>p.id===f.push.id)
   assert.equal(posts.filter(p=>p.id===f.push.id).length,1)
   assert.equal(posts.some(p=>p.id===f.receipt.id),false)
-  assert.deepEqual(gitFeedRows(result,gitCardLinks(result)), {count:2,commits:[
-    {hash:f.commit,subject:'Make the feed readable <safe>'},{hash:f.older,subject:'Fix the sidebar'}]})
+  assert.deepEqual(gitFeedRows(result,gitCardLinks(result)), {count:5,commits:[
+    {hash:f.commit,subject:'Make the feed readable <safe>'},{hash:f.older,subject:'Fix the sidebar'},
+    {hash:'d4'.repeat(20),subject:'Third commit'},{hash:'e5'.repeat(20),subject:'Fourth commit'},
+    {hash:'f6'.repeat(20),subject:'Fifth commit with a long subject that must wrap inside the card'}]})
   assert.equal(result.gitEvidence.length,3)
   const missing = posts.find(p=>p.id===f.missing.id)
   assert.equal(gitFeedRows(missing,gitCardLinks(missing)).commits[0].subject,'')
@@ -74,7 +76,9 @@ test('static shows the same signed compact cards, pinned links and neutral fallb
   assert.equal(post.status,200)
   const body=await post.text()
   assert.match(body,/Make the feed readable &lt;safe&gt;/)
-  assert.match(body,/<strong>2 commits<\/strong>/)
+  assert.match(body,/<strong>5 commits<\/strong>/)
+  assert.match(body,/<details class="git-more"><summary><span class="git-more-label">Show 2 more<\/span><span class="git-fewer-label">Show fewer commits<\/span><\/summary>/)
+  assert.match(body,/Fifth commit with a long subject/)
   assert.equal((body.match(/class="git-branch"/g)||[]).length,1)
   assert.match(body,/data-copy="a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"/)
   assert.match(body,/title="View commit diff"/)

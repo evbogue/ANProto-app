@@ -16,10 +16,10 @@
 .git-branch > span { overflow:hidden; text-overflow:ellipsis; }
 .git-feed-body { display:grid; min-width:0; gap:.35rem; }
 .git-commit-list { min-width:0; }
-.git-feed-body .git-commit-rows { list-style:none; padding:0; margin:0; }
+.git-feed-body .git-commit-rows { list-style:none; padding:0; margin:0; min-width:0; max-width:100%; }
 .git-feed-row {
   display:grid; grid-template-columns:1rem minmax(0, 1fr) auto; align-items:start;
-  gap:.35rem .5rem; min-width:0; padding:.3rem 0; line-height:1.25rem;
+  gap:.35rem .5rem; min-width:0; max-width:100%; padding:.3rem 0; line-height:1.25rem;
 }
 .git-feed-row + .git-feed-row { border-top:1px solid var(--border); }
 .git-commit-icon, .git-commit-icon svg { width:1rem; height:1rem; display:block; color:var(--muted-foreground); }
@@ -48,7 +48,14 @@
   display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between;
   gap:.5rem; padding:.25rem 0; font-size:.8rem; border-bottom:1px solid var(--border);
 }
-.git-commit-list > details > summary { cursor:pointer; padding:.3rem 0; color:var(--muted-foreground); }
+.git-commit-list > details { min-width:0; max-width:100%; }
+.git-commit-list > details > summary {
+  cursor:pointer; padding:.3rem 0; color:var(--muted-foreground);
+  min-width:0; overflow-wrap:anywhere;
+}
+/* Exactly one toggle label at a time, in app and static alike. */
+.git-commit-list > details:not([open]) .git-fewer-label { display:none; }
+.git-commit-list > details[open] .git-more-label { display:none; }
 @media (max-width:40rem), (pointer:coarse) {
   /* Give the complete subject the whole width; keep tappable actions separate. */
   .git-feed-row { grid-template-columns:1rem minmax(0, 1fr); }

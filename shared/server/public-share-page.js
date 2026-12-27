@@ -168,7 +168,7 @@ function gitCard(post, ctx) {
       + (count > 1 ? '<div class="git-batch-heading"><strong>' + count + ' commits</strong>'
         + (links.comparison ? '<a href="' + appLink(links.comparison) + '">Compare push</a>' : '') + '</div>' : '')
       + (commits.length ? rows(commits.slice(0, 3)) : '')
-      + (commits.length > 3 ? '<details><summary>Show ' + (commits.length - 3) + ' more</summary>' + rows(commits.slice(3)) + '</details>' : '') + (commits.length ? '</div>' : '') + '</div>',
+      + (commits.length > 3 ? '<details class="git-more"><summary><span class="git-more-label">Show ' + (commits.length - 3) + ' more</span><span class="git-fewer-label">Show fewer commits</span></summary>' + rows(commits.slice(3)) + '</details>' : '') + (commits.length ? '</div>' : '') + '</div>',
     description: commits[0]?.subject || (commits.length ? 'View commit ' + commits[0].hash.slice(0, 7) : name),
   }
 }

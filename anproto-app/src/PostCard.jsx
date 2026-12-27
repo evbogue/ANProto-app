@@ -234,10 +234,10 @@ function GitCardBody({ post, links, destination }) {
         {comparison && <a className="underline underline-offset-4" href={comparison}>Compare push</a>}
       </div>}
       <GitCommitRows repo={repo} commits={commits.slice(0, 3)} />
-      {remaining.length > 0 && <details className="group text-sm">
+      {remaining.length > 0 && <details className="git-more text-sm">
         <summary className="cursor-pointer py-1 text-muted-foreground hover:text-foreground">
-          <span className="group-open:hidden">Show {remaining.length} more</span>
-          <span className="group-open:inline">Show fewer commits</span>
+          <span className="git-more-label">Show {remaining.length} more</span>
+          <span className="git-fewer-label">Show fewer commits</span>
         </summary>
         <div className="max-h-64 overflow-y-auto">
           <GitCommitRows repo={repo} commits={remaining} />

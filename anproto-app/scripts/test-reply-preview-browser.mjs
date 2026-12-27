@@ -173,7 +173,7 @@ try {
   const push = await protocol.compose(gitWriter, '', { anbot:1, type:'git-push', repoId:repo.id, ref, commit, name:'Fixture writer' })
   const receipt = await protocol.compose(gitOwner, '', { anbot:1, type:'git-push-receipt',
     repo:{format:'anproto',id:repo.id}, announcement:{id:push.id,signature:push.signature,content:push.content},
-    count:2, commits:[{hash:commit,subject:'Make Git feed cards lightweight'},{hash:oldCommit,subject:'Keep the commit details on demand'}] })
+    count:5, commits:[{hash:commit,subject:'Make Git feed cards lightweight'},{hash:oldCommit,subject:'Keep the commit details on demand'},{hash:'9a'.repeat(20),subject:'Third signed commit'},{hash:'bc'.repeat(20),subject:'Fourth signed commit'},{hash:'de'.repeat(20),subject:'Fifth signed commit with a long subject that must wrap inside the card'}] })
   const update = await protocol.compose(gitOwner, '', { anbot:1,type:'git-update',repo:{format:'anproto',id:repo.id},
     ref,commit,pushId:receipt.id })
   const fallback = await protocol.compose(gitWriter, '', { anbot:1,type:'git-push',repoId:repo.id,ref,commit:'56'.repeat(20),name:'Fixture writer' })
@@ -200,7 +200,7 @@ try {
     assert.equal(await copy.count(),1)
     assert.ok((await diff.getAttribute('href')).endsWith('/commit?rev='+commit))
     assert.equal(await card.locator('.git-commit-list').count(),1)
-    assert.equal(await card.getByText('2 commits',{exact:true}).count(),1)
+    assert.equal(await card.getByText('5 commits',{exact:true}).count(),1)
     assert.equal(await card.getByText('Keep the commit details on demand',{exact:true}).count(),1)
     assert.equal(await card.getByText('Fixture Repo',{exact:true}).count(),1)
     for (const width of [320,390,1100]) {
@@ -221,6 +221,26 @@ try {
 
     }
     await page.setViewportSize({width:390,height:844})
+    // Exactly one toggle label visible; subjects stay inside the card.
+    const summary = card.locator('details.git-more > summary')
+    assert.equal(await summary.count(),1)
+    assert.equal(await card.locator('.git-more-label:visible').count(),1)
+    assert.equal(await card.locator('.git-fewer-label:visible').count(),0)
+    assert.match(await summary.innerText(),/^Show 2 more$/)
+    await summary.click()
+    assert.equal(await card.locator('.git-more-label:visible').count(),0)
+    assert.equal(await card.locator('.git-fewer-label:visible').count(),1)
+    assert.match(await summary.innerText(),/^Show fewer commits$/)
+    assert.equal(await card.getByText('Fifth signed commit with a long subject that must wrap inside the card',{exact:true}).count(),1)
+    const overflow = await card.evaluate(el => {
+      const cardBox = el.getBoundingClientRect()
+      return [...el.querySelectorAll('.git-feed-row, .git-feed-commit, details.git-more > summary')]
+        .map(node => { const r = node.getBoundingClientRect(); return {right:r.right, cardRight:cardBox.right, left:r.left, cardLeft:cardBox.left} })
+        .filter(r => r.right > r.cardRight + 1 || r.left < r.cardLeft - 1)
+    })
+    assert.deepEqual(overflow,[])
+    await summary.click()
+    assert.match(await summary.innerText(),/^Show 2 more$/)
     if (process.env.GIT_CARD_SCREENSHOT && !staticView) await card.screenshot({path:process.env.GIT_CARD_SCREENSHOT})
     if (!staticView) {
       await page.context().grantPermissions(['clipboard-read','clipboard-write'])
