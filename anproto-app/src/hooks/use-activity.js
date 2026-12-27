@@ -19,16 +19,22 @@ function snapshot(key) {
 function parse(value) {
   try {
     const state = JSON.parse(value)
-    return { read: new Set(Array.isArray(state?.ids) ? state.ids : []), visited: state?.visited }
-  } catch { return { read: new Set() } }
+    const read = new Set(Array.isArray(state?.ids) ? state.ids : [])
+    const archived = new Set((Array.isArray(state?.archived) ? state.archived : []).filter(id => read.has(id)))
+    return { read, archived, visited: state?.visited }
+  } catch { return { read: new Set(), archived: new Set() } }
 }
 
-function save(key, ids, visiting = false) {
+function save(key, ids, action = 'read') {
   if (!key) return
-  const { read, visited } = parse(snapshot(key))
-  for (const id of ids) read.add(id)
+  const { read, archived, visited } = parse(snapshot(key))
+  for (const id of ids) {
+    if (action === 'archive') { if (read.has(id)) archived.add(id) }
+    else if (action === 'restore') archived.delete(id)
+    else read.add(id)
+  }
   try {
-    localStorage.setItem(key, JSON.stringify({ ids: [...read], visited: visiting ? Date.now() : visited }))
+    localStorage.setItem(key, JSON.stringify({ ids: [...read], archived: [...archived], visited: action === 'visit' ? Date.now() : visited }))
     window.dispatchEvent(new Event('anproto-activity'))
   } catch { toast.error('Could not save activity status on this device.') }
 }
@@ -36,13 +42,17 @@ function save(key, ids, visiting = false) {
 export function useActivity(messages, identity, moderation, showing) {
   const key = identity ? 'anproto:activity:' + identity : null
   const value = useSyncExternalStore(subscribe, () => snapshot(key))
-  const { read, visited } = useMemo(() => parse(value), [value])
-  const items = useMemo(() => postActivity(messages, identity, moderation), [messages, identity, moderation])
+  const { read, archived, visited } = useMemo(() => parse(value), [value])
+  const items = useMemo(() => postActivity(messages, identity, moderation, id => !archived.has(id)), [messages, identity, moderation, archived])
+  const archivedItems = useMemo(() => showing && archived.size ? postActivity(messages, identity, moderation, id => archived.has(id)) : [], [messages, identity, moderation, archived, showing])
   const groups = useMemo(() => groupActivity(items, 'All', read), [items, read])
   const unread = groups.filter(group => group.unread).length
   useEffect(() => {
-    if (showing && key) save(key, [], true)
+    if (showing && key) save(key, [], 'visit')
   }, [key, showing])
-  return { items, groups, read, visited, unread, mark: ids => save(key, ids),
-    markAll: () => save(key, items.flatMap(item => item.ids)) }
+  const readIds = items.flatMap(item => item.ids).filter(id => read.has(id))
+  return { items, groups, read, visited, unread, archivedItems, canArchive: readIds.length > 0, mark: ids => save(key, ids),
+    markAll: () => save(key, items.flatMap(item => item.ids)),
+    archiveRead: () => save(key, readIds, 'archive'),
+    restoreAll: () => save(key, [...archived], 'restore') }
 }

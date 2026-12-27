@@ -3,12 +3,12 @@
 export const filters = ['All', 'Replies', 'Reactions', 'Reposts', 'Quotes']
 const newest = (a, b) => b.timestamp - a.timestamp || b.id.localeCompare(a.id)
 
-export function postActivity(messages, identity, { hidden, blocked, muted } = {}) {
+export function postActivity(messages, identity, { hidden, blocked, muted } = {}, include = () => true) {
   if (!identity) return []
   const items = []
   const concealed = new Set(hidden)
   const ignored = new Set([identity, ...(blocked || []), ...(muted || [])])
-  const visible = row => !ignored.has(row.author) && !concealed.has(row.id)
+  const visible = row => !ignored.has(row.author) && !concealed.has(row.id) && include(row.id)
   // Use the verified target author, never a claimed replyto field.
   for (const post of messages.byAuthor.get(identity) || []) {
     if (concealed.has(post.id)) continue

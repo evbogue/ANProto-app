@@ -420,7 +420,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     }
   }
 
-  function renderPost(post, { showParent = true, selected = false } = {}) {
+  function renderPost(post, { showParent = true, selected = false, includeSentReplies = true } = {}) {
     const replies = visibleReplies(post)
     const repository = messages.byId.get(gitRepositoryId(post))
     const repoName = gitCardType(repository?.parsed) === 'Repository' ? repository.parsed.name.trim() : undefined
@@ -449,7 +449,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           openReaction={selected && reactionTarget === post.id} onReactionOpened={onReactionOpened} onChooseReaction={onChooseReaction} />
         {!readOnly && composition?.post?.id === post.id && renderInlineComposer(composition)}
         {inlineStatus && post.id === statusTarget && <div className="mt-2 space-y-2">{renderDeliveryStatus()}</div>}
-        {repliesByParent.get(post.id)?.map(reply => (
+        {includeSentReplies && repliesByParent.get(post.id)?.map(reply => (
           <div key={reply.id} ref={reply.id === latestReply?.id ? sentReply : null} className="mt-2 scroll-mt-14">
             {renderPost(reply)}
           </div>
@@ -952,7 +952,8 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
         </Alert>
       )}
       {showingActivity && <PostActivity repliesFor={post => activityReplies(visibleReplies(post))} key={identity} messages={messages} profiles={profiles}
-        identity={identity} activity={inbox} filter={route.filter} loading={loading || showFeedError} />}
+        identity={identity} activity={inbox} filter={route.filter} loading={loading || showFeedError}
+        renderPost={post => renderPost(post, { includeSentReplies: false })} />}
       {!route && moderation.blocked?.length > 0 && (
         <details className="text-sm">
           <summary>Blocked authors</summary>
