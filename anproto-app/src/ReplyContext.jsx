@@ -3,8 +3,11 @@ import { AuthorAvatar } from './AuthorAvatar'
 
 export function ReplyContext({ context, className }) {
   if (!context) return null
+  // A private parent has no address. It is brought into view in place.
+  const Target = context.onOpen ? 'button' : 'a'
+  const target = context.onOpen ? { type: 'button', onClick: context.onOpen } : { href: permalinkHref(context.id) }
   return (
-    <a className={className ? 'reply-context ' + className : 'reply-context'} href={permalinkHref(context.id)}>
+    <Target className={(context.onOpen ? 'cursor-pointer text-left ' : '') + (className ? 'reply-context ' + className : 'reply-context')} {...target}>
       {context.author && <AuthorAvatar name={context.author} image={context.image}
         className="reply-context-avatar" fallbackClassName="reply-context-initials" />}
       <span className="reply-context-copy">
@@ -17,6 +20,6 @@ export function ReplyContext({ context, className }) {
         </span>
         {context.excerpt && <span className="reply-context-excerpt">{context.excerpt}</span>}
       </span>
-    </a>
+    </Target>
   )
 }

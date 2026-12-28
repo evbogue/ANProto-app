@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Card, CardContent, CardFooter } from '@/components/ui/card'
+import { Textarea } from '@/components/ui/textarea'
+import { FileText, Lock, MessagesSquare, Send, X } from 'lucide-react'
+import { toast } from 'sonner'
+import { AuthorAvatar } from './AuthorAvatar'
+import { recordEmoji } from './emoji-history'
+import { permalinkHref, shortPublicKey } from './messages'
+import { PrivateBadge, PrivateMessage, PrivateTime } from './PrivateMessage'
 import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead } from './private-browser'
 import { roster } from './private-mls'
 import { hostedPreview, publishPost, retryPost } from './social'
@@ -47,6 +55,65 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
   const requesting = id === 'requests'
   const [requests, setRequests] = useState([])
   const nameOf = (key) => key === author ? 'You' : thread?.peerName && key === thread?.peer ? thread.peerName : key.slice(0, 8) + '…'
+  const pane = tab || thread?.kind || 'conversation'
+  const [sending, setSending] = useState(false)
+  const composer = useRef(null)
+  const composerCard = useRef(null)
+  const messageCount = (thread?.model.messages.length || 0) + (thread?.outbox?.length || 0)
+  const shown = useRef(0)
+  useEffect(() => {
+    // Open at the latest message. After that follow new ones only for a reader who
+    // is already near the end, or who just wrote one.
+    if (!messageCount || messageCount === shown.current || !composerCard.current?.offsetParent || pane !== 'conversation') return
+    const page = document.documentElement
+    const nearEnd = page.scrollHeight - window.innerHeight - window.scrollY < 480
+    const mine = thread.outbox?.length || thread.model.messages.at(-1)?.author === author
+    if (!shown.current || nearEnd || mine) window.scrollTo({ top: page.scrollHeight, behavior: 'instant' })
+    shown.current = messageCount
+  }, [messageCount, pane, thread, author])
+  const profileOf = (key) => profiles?.get(key)
+  const publicName = (key) => profileOf(key)?.name?.value || (key === thread?.peer && thread.peerName) || shortPublicKey(key)
+  const reactionsTo = (target) => {
+    const byEmoji = new Map()
+    for (const item of thread.model.reactions || []) if (item.target === target) {
+      if (!byEmoji.has(item.emoji)) byEmoji.set(item.emoji, [])
+      byEmoji.get(item.emoji).push({ id: item.id, author: item.author, timestamp: item.at, parsed: { name: publicName(item.author) } })
+    }
+    return [...byEmoji].sort(([a, x], [b, y]) => y.length - x.length || (a < b ? -1 : 1))
+  }
+  const replyContext = (target) => {
+    if (!target) return undefined
+    const parent = thread.model.messages.find((m) => m.id === target)
+    if (!parent) return { id: target, excerpt: 'From before you joined' , onOpen: () => {} }
+    return {
+      id: target, author: publicName(parent.author), image: profileOf(parent.author)?.image?.value,
+      excerpt: parent.text.replace(/\s+/g, ' ').trim().slice(0, 160),
+      onOpen: () => {
+        const card = document.getElementById('private-' + target)
+        card?.scrollIntoView({ block: 'center' })
+        card?.focus({ preventScroll: true })
+      },
+    }
+  }
+  async function react(target, { emoji, active }) {
+    try {
+      setThread(await sendMessage(author, id, { type: 'reaction', target: target.id, emoji, active }))
+      if (active) recordEmoji(author, emoji)
+    } catch (e) { toast.error(e.message) }
+  }
+  async function submit() {
+    if (sending || !message.trim()) return
+    setSending(true)
+    setError('')
+    try {
+      setThread(await sendMessage(author, id, { type: 'message', text: message, reply: reply?.id }))
+      setMessage('')
+      setReply(null)
+    } catch (e) { setError(e.message) } finally {
+      setSending(false)
+      requestAnimationFrame(() => composer.current?.focus())
+    }
+  }
   const refresh = useCallback(async () => {
     if (!author || joining || requesting) return
     await withThread(author, async (api, db) => {
@@ -112,7 +179,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
   }
   const send = (event) => run((api) => api.send(id, event))
   const canPublish = owner && draft && !publication?.pending && publication?.revision !== draft.id
-  const pane = tab || thread?.kind || 'conversation'
+  const showDraft = Boolean(thread && (pane === 'draft' || draft || thread.kind === 'draft'))
   function startEdit(text = draft?.text || '', extra = {}) {
     setEditing({ text, base: draft?.id ?? thread?.model.base ?? null, ...extra })
     setTab('draft')
@@ -124,10 +191,16 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
     </label>
   )
   return (
-    <section className="mx-auto w-full max-w-5xl space-y-4 p-4">
+    <section className={'mx-auto flex w-full flex-1 flex-col gap-4 px-4 pt-4 sm:px-6 sm:pt-6 ' + (showDraft ? 'max-w-5xl' : 'max-w-2xl')}>
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      {thread?.peer && <a href={permalinkHref(thread.peer)} aria-label={'Profile for ' + publicName(thread.peer)}>
+        <AuthorAvatar name={publicName(thread.peer)} image={profileOf(thread.peer)?.image?.value} />
+      </a>}
       <h1 className="text-xl font-semibold">
         {requesting ? 'Message requests' : joining ? 'Join a private thread' : thread?.peerName ? (pane === 'draft' ? `Draft with ${thread.peerName}` : thread.peerName) : pane === 'draft' ? 'Shared draft' : 'Private conversation'}
       </h1>
+      <PrivateBadge />
+      </header>
       {error && <p role="alert">{error}</p>}
       {thread?.blockedEpoch && <p role="status">This device no longer has access to new activity.</p>}
       {thread?.start && (
@@ -223,67 +296,170 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
         thread && (
           <>
             <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setTab('conversation')}>
-                Conversation
+              <Button variant={pane === 'conversation' ? 'secondary' : 'ghost'} aria-pressed={pane === 'conversation'} onClick={() => setTab('conversation')}>
+                <MessagesSquare aria-hidden="true" />Conversation
               </Button>
               {(editor || draft) && (
                 <Button
-                  variant="outline"
+                  variant={pane === 'draft' ? 'secondary' : 'ghost'}
+                  aria-pressed={pane === 'draft'}
                   onClick={() => {
                     if (draft || editing) setTab('draft')
                     else startEdit()
                   }}
                 >
-                  {draft || thread.kind === 'draft' ? 'Draft' : 'Add draft'}
+                  <FileText aria-hidden="true" />{draft || thread.kind === 'draft' ? 'Draft' : 'Add draft'}
                 </Button>
               )}
             </div>
-            <fieldset disabled={busy || thread.blockedEpoch} className="grid gap-4 md:grid-cols-2">
-              <div className={section + (pane === 'conversation' ? '' : ' hidden md:block')}>
-                <h2 className="font-semibold">Messages</h2>
-                {thread.model.messages.map((m) => (
-                  <article key={m.id} className="break-words">
-                    <small title={m.author}>
-                      {nameOf(m.author)}
-                      {m.reply && ' · reply'}
-                    </small>
-                    <p className="whitespace-pre-wrap">{m.text}</p>
-                    <Button variant="link" onClick={() => setReply(m)}>
-                      Reply
-                    </Button>
-                  </article>
-                ))}
-                {(thread.outbox || []).map(({ key, event }) => (
-                  <article key={key} className="break-words text-muted-foreground">
-                    <small>You · waiting to send</small>
-                    <p className="whitespace-pre-wrap">{event.text}</p>
-                    {uninvited && (
-                      <Button variant="link" onClick={() => run(() => unqueueMessage(author, id, key), false)}>Remove</Button>
+            {owner && (
+              <details className={section}>
+                <summary>Members and invitations</summary>
+                <fieldset disabled={busy} className="space-y-3">
+                  {members.map((m) => (
+                    <div key={m.key}>
+                      <p title={m.author}>
+                        {nameOf(m.author)} · device {m.key.slice(0, 8)}
+                      </p>
+                      {thread.invites?.[m.key] && (
+                        <Button
+                          variant="outline"
+                          onClick={() => run(async (api) => setTicket(await api.invitation(thread, m.key)))}
+                        >
+                          Show invitation
+                        </Button>
+                      )}
+                      {m.author !== author && (
+                        <>
+                          <Button
+                            variant="outline"
+                            onClick={() =>
+                              send({
+                                type: 'role',
+                                author: m.author,
+                                role: thread.model.roles[m.author] === 'editor' ? 'member' : 'editor',
+                              })
+                            }
+                          >
+                            {thread.model.roles[m.author] === 'editor' ? 'Revoke editing' : 'Grant editing'}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            onClick={() => run((api) => api.remove(id, m.author, m.key))}
+                          >
+                            Remove client
+                          </Button>
+                          <Button variant="ghost" onClick={() => run((api) => api.remove(id, m.author))}>
+                            Remove identity
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  ))}
+                  <details>
+                    <summary>Advanced: invite by pasting a join request</summary>
+                    <div className="space-y-3 pt-3">
+                  <Input
+                    aria-label="Invitee ANProto public key"
+                    placeholder="Invitee ANProto public key"
+                    value={recipient}
+                    onChange={(e) => setRecipient(e.target.value)}
+                  />
+                  {area('Invitee’s join request', offer, setOffer)}
+                  <label>
+                    Role{' '}
+                    <select value={role} onChange={(e) => setRole(e.target.value)}>
+                      <option>member</option>
+                      <option>editor</option>
+                    </select>
+                  </label>
+                  {draft && (
+                    <label className="block">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(share)}
+                        onChange={(e) => setShare(e.target.checked ? { ...draft } : null)}
+                      />{' '}
+                      Share this draft revision
+                      {share && (
+                        <span className="block whitespace-pre-wrap">
+                          {share.id} · {share.text}
+                        </span>
+                      )}
+                    </label>
+                  )}
+                  <label className="block">
+                    <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />{' '}
+                    Approve replacement for a revoked client
+                  </label>
+                  <Button
+                    onClick={() =>
+                      run(async (api) =>
+                        setTicket(await api.invite(id, offer.trim(), recipient.trim(), role, share, replace)),
+                      )
+                    }
+                  >
+                    Create invitation
+                  </Button>
+                  {ticket && area('Send this invitation to the recipient', ticket, setTicket)}
+                    </div>
+                  </details>
+                </fieldset>
+              </details>
+            )}
+            <div className={'grid flex-1 gap-4' + (showDraft ? ' md:grid-cols-2' : '')}>
+              <div className={'min-w-0 flex-col gap-3 ' + (pane === 'conversation' ? 'flex' : 'hidden md:flex')}>
+                <h2 className="sr-only">Messages</h2>
+                {!messageCount && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Lock aria-hidden="true" className="size-4" />Only people in this conversation can read what you write here.</p>}
+                <ol aria-label="Private messages" className="space-y-3">
+                  {thread.model.messages.map((m) => (
+                    <li key={m.id}>
+                      <PrivateMessage message={m} name={publicName(m.author)} image={profileOf(m.author)?.image?.value}
+                        profiles={profiles} identity={author} reactions={reactionsTo(m.id)} replyContext={replyContext(m.reply)}
+                        disabled={thread.blockedEpoch || uninvited} onReact={react}
+                        onReply={(target) => { setReply(target); composer.current?.focus() }} />
+                    </li>
+                  ))}
+                  {(thread.outbox || []).map(({ key, event }) => (
+                    <li key={key}>
+                      <PrivateMessage waiting={uninvited} message={{ id: key, author, text: event.text, at: event.at }} name={publicName(author)}
+                        image={profileOf(author)?.image?.value} profiles={profiles} identity={author} disabled replyContext={replyContext(event.reply)}
+                        onRemove={() => run(() => unqueueMessage(author, id, key), false)} />
+                    </li>
+                  ))}
+                </ol>
+                <div ref={composerCard} className="sticky z-10 mt-auto bg-background pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+                  style={{ bottom: 'var(--preview-keyboard-inset, 0px)' }}>
+                <Card size="sm" className="gap-2">
+                  <CardContent className="space-y-2">
+                    {reply && (
+                      <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <span className="min-w-0 truncate">Replying to {nameOf(reply.author)}: {reply.text}</span>
+                        <Button variant="ghost" size="icon-xs" aria-label="Cancel reply" title="Cancel reply" onClick={() => setReply(null)}><X /></Button>
+                      </p>
                     )}
-                  </article>
-                ))}
-                {reply && (
-                  <button onClick={() => setReply(null)}>
-                    Replying to {nameOf(reply.author)} · Cancel
-                  </button>
-                )}
-                {area('Message', message, setMessage)}
-                <Button
-                  disabled={!message.trim()}
-                  onClick={() =>
-                    run(async () => {
-                      await sendMessage(author, id, { type: 'message', text: message, reply: reply?.id })
-                      setMessage('')
-                      setReply(null)
-                    }, false)
-                  }
-                >
-                  Send message
-                </Button>
+                    <Textarea ref={composer} rows={1} className="max-h-40 min-h-10 resize-none" aria-label="Message" value={message} readOnly={sending} disabled={thread.blockedEpoch}
+                      placeholder={thread.peer ? `Write privately to ${publicName(thread.peer)}…` : 'Write a private message…'}
+                      onChange={(event) => setMessage(event.target.value)}
+                      onKeyDown={(event) => {
+                        // On touch keyboards Enter makes a new line. The button sends.
+                        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || matchMedia('(pointer: coarse)').matches) return
+                        event.preventDefault()
+                        submit()
+                      }} />
+                  </CardContent>
+                  <CardFooter className="justify-between gap-3 bg-transparent py-0">
+                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Lock aria-hidden="true" className="size-3.5" />Encrypted, never posted publicly</span>
+                    <Button disabled={sending || thread.blockedEpoch || !message.trim()} aria-label="Send message" onClick={submit}><Send aria-hidden="true" />Send</Button>
+                  </CardFooter>
+                </Card>
+                </div>
               </div>
-              {(pane === 'draft' || draft || thread.kind === 'draft') && (
+              <fieldset disabled={busy || thread.blockedEpoch} className={showDraft ? 'min-w-0 pb-4' : 'hidden'}>
+              {showDraft && (
                 <div className={section + (pane === 'draft' ? '' : ' hidden md:block')}>
                   <h2 className="font-semibold">Draft</h2>
+                  {draft?.author && <p className="text-xs text-muted-foreground">Saved by {nameOf(draft.author)} · <PrivateTime at={draft.at} /></p>}
                   {!editing && <p className="whitespace-pre-wrap break-words">{draft?.text}</p>}
                   {editing && (editing.conflict || editing.suggestion) && (
                     <div>
@@ -412,102 +588,8 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                   )}
                 </div>
               )}
-            </fieldset>
-            {owner && (
-              <details className={section}>
-                <summary>Members and invitations</summary>
-                <fieldset disabled={busy} className="space-y-3">
-                  {members.map((m) => (
-                    <div key={m.key}>
-                      <p title={m.author}>
-                        {nameOf(m.author)} · device {m.key.slice(0, 8)}
-                      </p>
-                      {thread.invites?.[m.key] && (
-                        <Button
-                          variant="outline"
-                          onClick={() => run(async (api) => setTicket(await api.invitation(thread, m.key)))}
-                        >
-                          Show invitation
-                        </Button>
-                      )}
-                      {m.author !== author && (
-                        <>
-                          <Button
-                            variant="outline"
-                            onClick={() =>
-                              send({
-                                type: 'role',
-                                author: m.author,
-                                role: thread.model.roles[m.author] === 'editor' ? 'member' : 'editor',
-                              })
-                            }
-                          >
-                            {thread.model.roles[m.author] === 'editor' ? 'Revoke editing' : 'Grant editing'}
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            onClick={() => run((api) => api.remove(id, m.author, m.key))}
-                          >
-                            Remove client
-                          </Button>
-                          <Button variant="ghost" onClick={() => run((api) => api.remove(id, m.author))}>
-                            Remove identity
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  ))}
-                  <details>
-                    <summary>Advanced: invite by pasting a join request</summary>
-                    <div className="space-y-3 pt-3">
-                  <Input
-                    aria-label="Invitee ANProto public key"
-                    placeholder="Invitee ANProto public key"
-                    value={recipient}
-                    onChange={(e) => setRecipient(e.target.value)}
-                  />
-                  {area('Invitee’s join request', offer, setOffer)}
-                  <label>
-                    Role{' '}
-                    <select value={role} onChange={(e) => setRole(e.target.value)}>
-                      <option>member</option>
-                      <option>editor</option>
-                    </select>
-                  </label>
-                  {draft && (
-                    <label className="block">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(share)}
-                        onChange={(e) => setShare(e.target.checked ? { ...draft } : null)}
-                      />{' '}
-                      Share this draft revision
-                      {share && (
-                        <span className="block whitespace-pre-wrap">
-                          {share.id} · {share.text}
-                        </span>
-                      )}
-                    </label>
-                  )}
-                  <label className="block">
-                    <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />{' '}
-                    Approve replacement for a revoked client
-                  </label>
-                  <Button
-                    onClick={() =>
-                      run(async (api) =>
-                        setTicket(await api.invite(id, offer.trim(), recipient.trim(), role, share, replace)),
-                      )
-                    }
-                  >
-                    Create invitation
-                  </Button>
-                  {ticket && area('Send this invitation to the recipient', ticket, setTicket)}
-                    </div>
-                  </details>
-                </fieldset>
-              </details>
-            )}
+              </fieldset>
+            </div>
           </>
         )
       )}

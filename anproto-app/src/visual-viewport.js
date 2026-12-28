@@ -7,6 +7,10 @@ export function trackVisualViewport() {
     style.setProperty('--preview-viewport-top', `${viewport.offsetTop}px`)
     style.setProperty('--preview-viewport-height', `${viewport.height}px`)
     style.setProperty('--preview-viewport-center-x', `${viewport.offsetLeft + viewport.width / 2}px`)
+    // Space an on-screen keyboard covers. Pinch zoom also shrinks the visible
+    // area, but nothing is covering the page then.
+    const covered = Math.abs(viewport.scale - 1) < 0.01 ? window.innerHeight - viewport.height - viewport.offsetTop : 0
+    style.setProperty('--preview-keyboard-inset', `${Math.max(0, covered)}px`)
     style.setProperty('--preview-viewport-width', `${viewport.width}px`)
   }
 

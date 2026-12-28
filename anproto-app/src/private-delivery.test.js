@@ -270,3 +270,61 @@ test('archived threads leave the list and return when someone writes', async (t)
   assert.equal((await start(alice, bob)).id, id) // Message on their profile reopens it.
   assert.equal((await list(alice))[0].archived, false)
 })
+
+test('Message opens the existing conversation, including one made by hand', async (t) => {
+  relay(t)
+  const alice = await device(), bob = await device(), carol = await device()
+  let offer, keys
+  await as(bob, (author) => app.withThread(author, async (_api, _db, joining) => { keys = await joining(); offer = keys.offer }))
+  const { id } = await as(alice, (author) => app.withThread(author, (api) => api.create('conversation')))
+  const ticket = await as(alice, (author) => app.withThread(author, (api) => api.invite(id, offer, bob.author, 'member', null)))
+  await as(bob, (author) => app.withThread(author, (api) => api.join(ticket, keys, alice.author)))
+  const opened = await start(alice, bob)
+  assert.equal(opened.id, id)
+  assert.equal(opened.peerName, 'Peer')
+  assert.equal((await start(bob, alice)).id, id)
+  assert.notEqual((await start(alice, bob, 'draft')).id, id)
+
+  // Once someone else joins, it is no longer a direct conversation.
+  await as(carol, (author) => app.withThread(author, async (_api, _db, joining) => { offer = (await joining()).offer }))
+  await as(alice, (author) => app.withThread(author, (api) => api.invite(id, offer, carol.author, 'member', null)))
+  const direct = await start(alice, bob)
+  assert.notEqual(direct.id, id)
+  assert.equal((await start(alice, bob)).id, direct.id)
+})
+
+test('a conversation someone was removed from is not reopened', async (t) => {
+  relay(t)
+  const alice = await device(), bob = await device()
+  await enable(bob)
+  const { id } = await start(alice, bob)
+  await accept(bob, (await poll(bob))[0])
+  await as(alice, (author) => app.withThread(author, (api) => api.remove(id, bob.author)))
+  assert.notEqual((await start(alice, bob)).id, id)
+})
+
+test('messages carry a time, and reactions follow the relay order', async (t) => {
+  relay(t)
+  const alice = await device(), bob = await device()
+  const { id } = await start(alice, bob)
+  const before = Date.now()
+  await write(alice, id, 'waiting')
+  await enable(bob)
+  await poll(alice)
+  await accept(bob, (await poll(bob))[0])
+  const model = async (who) => (await as(who, (author) => app.withThread(author, (api) => api.sync(id)))).model
+  const [message] = (await model(bob)).messages
+  assert.ok(message.at >= before && message.at <= Date.now())
+  const react = (who, emoji, active, target = message.id) =>
+    as(who, (author) => app.sendMessage(author, id, { type: 'reaction', target, emoji, active }))
+  await react(bob, '🎉', true)
+  await react(bob, '🎉', true)
+  await react(alice, '🎉', true)
+  await react(alice, '🚀', true)
+  await react(alice, '🚀', false)
+  for (const who of [alice, bob]) assert.deepEqual(
+    (await model(who)).reactions.map(({ author, emoji }) => [author, emoji]), [[bob.author, '🎉'], [alice.author, '🎉']])
+  await assert.rejects(react(bob, 'not an emoji', true))
+  await assert.rejects(react(bob, '🎉', true, 'f'.repeat(64)))
+  assert.equal((await list(alice))[0].unread, 0) // A reaction is not an unread message.
+})

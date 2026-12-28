@@ -162,7 +162,8 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     await save(t.id, t)
     return sync(t.id)
   }
-  async function send(id, event) {
+  async function send(id, content) {
+    const event = { at: Date.now(), ...content }
     const t = await sync(id)
     if (t.blockedEpoch) throw Error('This device is no longer enrolled in the current epoch.')
     if (!applyEvent(structuredClone(t.model), author, event, 'preview'))
@@ -204,7 +205,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     const welcome = mls.pack(change.welcome)
     const controls = []
     if (recipient !== author) controls.push({ type: 'role', author: recipient, role: roles[recipient] })
-    if (share) controls.push({ type: 'snapshot', text: share.text, revision: share.id })
+    if (share) controls.push({ type: 'snapshot', text: share.text, revision: share.id, at: share.at })
     t = await stage(t, {
       next: change.newState,
       rejectedState: change.newStateOnReject,

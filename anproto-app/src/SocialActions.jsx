@@ -22,6 +22,17 @@ function Panel({ label, trigger, children, open, onOpenChange }) {
   </Popover.Root>
 }
 
+export function ReactButton({ open, onOpenChange, ...picker }) {
+  return <Panel label="Reactions" open={open} onOpenChange={onOpenChange} trigger={
+    <Button size="icon" variant="ghost" aria-label="React" title="React" disabled={open === undefined && picker.disabled}>
+      <SmilePlus/>
+    </Button>}>
+    <Suspense fallback={<p>Loading emoji…</p>}>
+      <EmojiPicker key={picker.identity} {...picker}/>
+    </Suspense>
+  </Panel>
+}
+
 export function SocialActions({ onDetails, post, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, selected, branchExpanded, onToggleBranch, openReaction, onReactionOpened, onChooseReaction }) {
   const { reactions = [], reposts = [] } = activity || {}
   const reposted = reposts.some(row => row.author === identity)
@@ -51,14 +62,7 @@ export function SocialActions({ onDetails, post, identity, activity, onInteract,
     {readOnly ? <Button size="icon" variant="ghost" aria-label="View post activity" title="View post activity" onClick={onDetails}><SmilePlus/></Button> :
     !identity ? <Button size="icon" variant="ghost" aria-label="React — create a keypair" title="React — create a keypair"
       disabled={!onChooseReaction} onClick={() => onChooseReaction(post)}><SmilePlus/></Button> :
-    <Panel label="Reactions" open={reactionOpen} onOpenChange={setReactionOpen} trigger={
-      <Button size="icon" variant="ghost" aria-label="React" title="React">
-        <SmilePlus/>
-      </Button>}>
-      <Suspense fallback={<p>Loading emoji…</p>}>
-        <EmojiPicker key={identity} {...{ post, reactions, identity, disabled, onInteract }}/>
-      </Suspense>
-    </Panel>}
+    <ReactButton open={reactionOpen} onOpenChange={setReactionOpen} {...{ post, reactions, identity, disabled, onInteract }}/>}
     {!readOnly && <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild ref={menuTrigger}><Button size="icon" variant="ghost" title="Repost or quote" aria-label="Repost or quote" aria-pressed={reposted}><Repeat2/></Button></DropdownMenuTrigger>
       <DropdownMenuContent align="center" side="top" className="min-w-44 data-closed:animate-none" onCloseAutoFocus={event => {

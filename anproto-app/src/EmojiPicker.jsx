@@ -3,7 +3,7 @@ import { frequentEmoji } from './emoji-history'
 import { useState } from 'react'
 import { Search } from 'lucide-react'
 import data from 'emojibase-data/en/compact.json'
-import { validInteraction } from '../../shared/client/interactions.js'
+import { validEmoji } from '../../shared/client/interactions.js'
 import { Button } from '@/components/ui/button'
 
 const common = ['👍','❤️','😂','🎉','🔥','👀','🙏','🤔','👏','🚀','💯','🌱']
@@ -19,11 +19,10 @@ const catalog = data.flatMap(item => [item, ...item.skins || []]).map(item => ({
 }))
 const names = new Map(catalog.map(item => [item.emoji, item.name]))
 
-function results(input, reactions, target, favorites) {
+function results(input, reactions, favorites) {
   const query = input.trim().toLowerCase()
   if (!query) return [...new Set([...favorites, ...common, ...reactions.map(([key]) => key)])]
-  const supported = emoji => validInteraction({ type: 'reaction', target, emoji, active: true, body: '' })
-  if (supported(query)) return [query]
+  if (validEmoji(query)) return [query]
   const words = query.split(/[\s_:-]+/).filter(Boolean)
   if (!words.length) return []
   const favorite = preferred.get(query)
@@ -39,13 +38,13 @@ function results(input, reactions, target, favorites) {
   }
   return catalog.filter(item => item.emoji === favorite || words.every(word => item.keywords.includes(word)))
     .sort((a, b) => rank(a) - rank(b))
-    .map(item => item.emoji).filter(supported)
+    .map(item => item.emoji).filter(validEmoji)
 }
 
-export default function EmojiPicker({ post, reactions, identity, disabled, onInteract }) {
+export default function EmojiPicker({ post, reactions, identity, disabled, onInteract, note = 'Reactions are public.' }) {
   const [input, setInput] = useState('')
   const [favorites] = useState(() => frequentEmoji(identity))
-  const matches = results(input, reactions, post.id, favorites)
+  const matches = results(input, reactions, favorites)
   const mine = new Set(reactions.filter(([,rows]) => rows.some(row => row.author === identity)).map(([key]) => key))
   return <>
     <label className="flex items-center gap-2 rounded-lg border px-2 focus-within:ring-1">
@@ -60,6 +59,6 @@ export default function EmojiPicker({ post, reactions, identity, disabled, onInt
         onClick={() => onInteract(post, { type: 'reaction', emoji, active: !mine.has(emoji) })}>{emoji}</Button></Popover.Close>)}
     </div>
     {!matches.length && <p role="status" className="py-2">No emoji found. Try another name.</p>}
-    <p className="mt-2 text-xs text-muted-foreground">{identity ? 'Reactions are public. Tap again to remove.' : 'Sign in to react.'}</p>
+    <p className="mt-2 text-xs text-muted-foreground">{identity ? note + ' Tap again to remove.' : 'Sign in to react.'}</p>
   </>
 }

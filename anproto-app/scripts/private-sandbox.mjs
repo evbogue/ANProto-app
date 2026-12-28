@@ -98,6 +98,7 @@ async function runCasey(keypair) {
     for (const id of threads.keys()) {
       const { model } = await api.sync(id)
       for (const message of model.messages.slice(answered.get(id) || 0)) if (message.author !== author) {
+        await api.send(id, { type: 'reaction', target: message.id, emoji: '👋', active: true })
         const wait = /\blater\b/i.test(message.text)
         await say(id, wait ? "Sure, I'll write again in 20 seconds. Archive me and watch the sidebar." : 'Casey here. I got: “' + message.text.slice(0, 200) + '”', message.id)
         if (wait) later.push({ id, at: Date.now() + 20000 })

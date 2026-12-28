@@ -278,7 +278,7 @@ export async function sendMessage(author, id, event) {
       await db.put('threads', t, id)
     }
     if (waiting(t)) {
-      t.outbox = [...(t.outbox || []), { key: crypto.randomUUID(), event }]
+      t.outbox = [...(t.outbox || []), { key: crypto.randomUUID(), event: { at: Date.now(), ...event } }]
       t.active = Date.now()
       await db.put('threads', t, id)
       return t
@@ -296,20 +296,33 @@ export const unqueueMessage = (author, id, key) =>
 // Profile Message / Draft with…: no keys are copied by either person; first
 // contact lands as a request on their side. The thread opens even while its
 // invitation is still on the way, and says so.
+// The two-person thread of this kind with `peer`, however it began. A group, or a
+// thread either side was removed from, is not a direct conversation with them.
+function isDirect(t, author, peer) {
+  if (t.blockedEpoch) return false
+  const others = new Set([t.model.owner, ...Object.keys(t.model.roles)])
+  others.delete(author)
+  if (others.size) return others.size === 1 && others.has(peer)
+  return t.peer === peer && !t.revoked?.some((client) => client.author === peer)
+}
 export async function startPrivateWith(author, { peer, peerName, ownerName, advertisement, kind }) {
   return withThread(author, async (api, db) => {
+    const threads = []
     for (const id of await db.keys()) {
-      const existing = await db.get('threads', id)
-      if (existing?.peer !== peer || existing.kind !== kind || existing.start?.failed) continue
+      const t = await db.get('threads', id)
+      if (t?.kind === kind && !t.start?.failed && isDirect(t, author, peer)) threads.push(t)
+    }
+    for (const existing of threads.sort((a, b) => (b.active || 0) - (a.active || 0))) {
+      const { id } = existing
       // Left behind by an older client that failed before inviting or delivering.
-      const dead = existing.manager && !existing.start &&
+      const dead = existing.manager && existing.peer && !existing.start &&
         (!Object.values(existing.invites).some((invite) => invite.recipient === peer) ||
           (await db.get('local', 'pending-deposit:' + id)))
       if (dead) continue
-      if (existing.archived) {
-        delete existing.archived
-        await db.put('threads', existing, id)
-      }
+      delete existing.archived
+      existing.peer ||= peer // Invited by hand, so it never had a name.
+      existing.peerName ||= peerName
+      await db.put('threads', existing, id)
       return resumeStart(api, db, id, () => advertisement?.inbox)
     }
     // Without an advertisement, watch this site's inbox until they turn messages on.

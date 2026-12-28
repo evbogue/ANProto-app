@@ -78,7 +78,7 @@ try {
     return page
   }
   // The compose box holds the same text until it is sent, so look for the message itself.
-  const sent = (page, text) => page.getByRole('article').filter({ hasText: text })
+  const sent = (page, text) => page.getByRole('article').filter({ has: page.locator('.preview-post-body').filter({ hasText: text }) })
   const showWorkspaces = async page => {
     const toggle = page.getByRole('button', { name: 'Workspaces', exact: true })
     await toggle.waitFor()
@@ -136,6 +136,64 @@ try {
     await phone.getByRole('button', { name: 'Send message' }).click()
     await sent(alice, 'hello back').waitFor()
 
+    // The phone replies and reacts to Alice's message. She sees both, then the reaction going away.
+    const hello = sent(phone, 'hello across sites')
+    await hello.getByRole('button', { name: 'React', exact: true }).click()
+    await phone.getByRole('searchbox', { name: 'Search emoji' }).fill('rocket')
+    await phone.getByRole('group', { name: 'Emoji results' }).getByRole('button').first().click()
+    await hello.getByRole('button', { name: 'Remove 🚀 reaction' }).waitFor()
+    const received = sent(alice, 'hello across sites')
+    await received.getByRole('button', { name: 'Add 🚀 reaction' }).click()
+    await received.getByRole('button', { name: /View who reacted with 🚀, 2/ }).click()
+    await alice.getByRole('dialog', { name: 'Private reactions' }).waitFor()
+    await alice.keyboard.press('Escape')
+    await received.getByText('Private', { exact: true }).waitFor()
+    assert.ok(await received.locator('time').first().getAttribute('datetime'))
+    await hello.getByRole('button', { name: 'Reply' }).click()
+    await phone.getByRole('textbox', { name: 'Message', exact: true }).fill('a **quoted** reply https://youtu.be/dQw4w9WgXcQ')
+    await phone.keyboard.press('Enter')
+    const quoted = sent(alice, 'quoted reply')
+    await quoted.getByRole('button', { name: /Replying to/ }).filter({ visible: true }).waitFor()
+    assert.equal(await quoted.locator('strong').innerText(), 'quoted')
+    assert.equal(await quoted.locator('.preview-post-body img, .preview-post-body iframe').count(), 0) // Reading contacts nobody.
+    await shot(alice, 'messages')
+    await hello.getByRole('button', { name: 'Remove 🚀 reaction' }).click()
+    await received.getByRole('button', { name: /View who reacted with 🚀, 1/ }).waitFor()
+
+    // The composer stays docked while messages scroll behind it, and never hides the last one.
+    for (let i = 1; i <= 6; i++) {
+      await phone.getByRole('textbox', { name: 'Message', exact: true }).fill('filler ' + i)
+      await phone.keyboard.press('Enter')
+      await sent(phone, 'filler ' + i).waitFor()
+    }
+    await sent(alice, 'filler 6').waitFor()
+    for (const [page, width, height] of [[phone, 390, 700], [phone, 1200, 880]]) {
+      await page.setViewportSize({ width, height })
+      const box = page.getByRole('textbox', { name: 'Message', exact: true })
+      const gap = () => page.evaluate(() => innerHeight - document.querySelector('.sticky.mt-auto').getBoundingClientRect().bottom)
+      for (const top of [0, 1e6]) {
+        await page.evaluate(y => scrollTo(0, y), top)
+        await page.waitForTimeout(100)
+        assert.ok(Math.abs(await gap()) <= 1, 'docked at ' + width + ', scrolled to ' + top)
+      }
+      const last = await sent(page, 'filler 6').boundingBox(), field = await box.boundingBox()
+      assert.ok(last.y + last.height <= field.y, 'the composer must not cover the last message')
+      if (width === 390) {
+        await shot(page, 'docked')
+        // An on-screen keyboard covers the bottom of the page without resizing it.
+        await page.evaluate(() => document.documentElement.style.setProperty('--preview-keyboard-inset', '300px'))
+        assert.ok(Math.abs(await gap() - 300) <= 1, 'the composer sits above the keyboard')
+        await page.evaluate(() => document.documentElement.style.setProperty('--preview-keyboard-inset', '0px'))
+      }
+    }
+
+    // Message on Bob's profile returns to this conversation.
+    const conversation = new URL(alice.url()).hash
+    await alice.goto(here + '/#' + bobKey.slice(0, 44))
+    await alice.getByRole('button', { name: 'Message', exact: true }).click()
+    await received.waitFor()
+    assert.equal(new URL(alice.url()).hash, conversation)
+
     // Alice archives the thread. Bob writing again brings it back, marked unread.
     await alice.goto(here + '/#')
     await showWorkspaces(alice)
@@ -167,12 +225,12 @@ try {
     await dave.getByText("hasn't turned on private messages yet", { exact: false }).waitFor()
     await dave.getByRole('textbox', { name: 'Message', exact: true }).fill('for when you are around')
     await dave.getByRole('button', { name: 'Send message' }).click()
-    await dave.getByText('You · waiting to send').waitFor()
+    await dave.getByText('Waiting to send').waitFor()
     await shot(dave, 'waiting')
     const carol = await open(here, carolKey)
     await enable(carol)
     await dave.getByRole('button', { name: 'Retry now' }).click()
-    await dave.getByText('You · waiting to send').waitFor({ state: 'detached' })
+    await dave.getByText('Waiting to send').waitFor({ state: 'detached' })
     await carol.goto(here + '/#private/requests')
     await carol.getByRole('button', { name: 'Accept' }).click()
     await sent(carol, 'for when you are around').waitFor()

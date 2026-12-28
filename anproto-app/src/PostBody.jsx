@@ -89,14 +89,18 @@ export function directVideoHref(attachment) {
   catch { return null }
 }
 
-export function PostBody({ body, attachment, blocks }) {
+// Reading a private message must not contact anyone. Media references stay text.
+const withoutEmbeds = blocks => blocks.filter(block => !block.youtube)
+  .map(block => block.children ? { ...block, children: withoutEmbeds(block.children) } : block)
+
+export function PostBody({ body, attachment, blocks, quiet = false }) {
   const container = useRef(null)
   const slideshow = useImageSlideshow()
   useLayoutEffect(() => {
     const target = container.current
     const fragment = target.ownerDocument.createDocumentFragment()
     const playable = isAndFSPlayableMedia(attachment) ? attachment : null
-    const localBlob = !blocks && localBlobURL((body || '').trim().replace(/^blob:http(s?)\\:/, 'blob:http$1:'))
+    const localBlob = !blocks && !quiet && localBlobURL((body || '').trim().replace(/^blob:http(s?)\\:/, 'blob:http$1:'))
     if (localBlob && !playable) {
       const controller = new AbortController()
       target.replaceChildren()
@@ -111,10 +115,11 @@ export function PostBody({ body, attachment, blocks }) {
       else void renderLocalBlob(target, localBlob, controller.signal)
       return () => { observer?.disconnect(); controller.abort() }
     }
-    appendFormattedBlocks(fragment, blocks ?? parseMessageBody(playable ? attachmentDisplayBody({ ...playable, body }) : body), {
+    appendFormattedBlocks(fragment, blocks ?? (quiet ? withoutEmbeds(parseMessageBody(body))
+      : parseMessageBody(playable ? attachmentDisplayBody({ ...playable, body }) : body)), {
       resolveLink: resolvePostLink,
       layout: 'card',
-      acceptMarkdownImage: src => Boolean(andfsImageMetadata(src) || localBlobURL(src) || isMessageHash(src)),
+      acceptMarkdownImage: src => !quiet && Boolean(andfsImageMetadata(src) || localBlobURL(src) || isMessageHash(src)),
       resolveImage: resolvePeerImage,
       onOpen: slideshow.open,
       showUnavailableAlt: true,
@@ -127,7 +132,7 @@ export function PostBody({ body, attachment, blocks }) {
     }
     if (playable) renderAndFSMedia(playable, target, mediaOptions)
     return () => disposeMedia(target)
-  }, [body, attachment, blocks, slideshow.open])
+  }, [body, attachment, blocks, quiet, slideshow.open])
 
   return <>
     <div ref={container} className="preview-post-body overflow-x-auto [overflow-wrap:anywhere]" />

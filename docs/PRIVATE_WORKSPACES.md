@@ -17,6 +17,14 @@ Choose **Enable private messages** in Workspaces once. Your device uploads a poo
 - Archiving hides a thread on this device only and tells nobody. It returns when someone else writes, or when you write in it.
 - Members can join from a different site than the owner's: the thread stays on the relay where it was created.
 
+### Messages
+
+- Private messages use the public post card, marked **Private**, with reply, react and copy controls. Repost, quote and share are left out.
+- Times come from the sender's clock and are for display only. The relay position decides the order. Messages sent before times were added show none.
+- Reactions are encrypted group events (`type: "reaction"` with `target`, `emoji` and `active`), so the relay sees another envelope and nothing else. They do not count as unread.
+- Images and YouTube links stay as text or links. Opening a private message never contacts another site.
+- **Message** and **Draft** on a profile reopen the latest two-person thread of that kind, however it began.
+
 ## Joining and editing
 
 The paste flow remains as a fallback: choose **Join with an invitation** and send your public ANProto identity and join request to the owner. Each browser profile or agent installation has its own MLS credential. The owner enters the identity and join request under **Members and invitations**, selects the role, and returns the invitation privately. Enter that invitation and the expected owner's identity on the device that made the request. Additional clients use the same procedure and inherit the identity's role. Membership changes require the owner device. Lost invitations can be reopened from the owner's member list.
