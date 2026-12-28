@@ -509,12 +509,11 @@ export default function App() {
             </DialogContent>
           </Dialog>
           <Dialog open={Boolean(identity && messageQrOpen)} onOpenChange={setMessageQrOpen}>
-            {identity && messageQrOpen && <DialogContent className="share-dialog share-dialog-qr">
-              <DialogHeader className="pr-8">
-                <DialogTitle>My message QR code</DialogTitle>
-                <DialogDescription>Scan with your phone’s camera to open a private conversation with me. New users can create a key and add their name first.</DialogDescription>
-              </DialogHeader>
-              <ShareQr link={'https://anproto.com/?interact=message' + authorHref(identity)} />
+            {identity && messageQrOpen && <DialogContent aria-describedby={undefined} className="share-dialog">
+              <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 pr-5">
+                <DialogTitle>Message me</DialogTitle>
+                <ShareQr link={new URL((siteApp ? '/app' : '/') + '?interact=message' + authorHref(identity), location.origin).href} />
+              </div>
             </DialogContent>}
           </Dialog>
           <WorkspaceSidebar showMessageQr={identity ? () => setMessageQrOpen(true) : undefined} profile={profile} profiles={profiles} startPrivate={choosePerson} archiveThread={archiveThread} current={privateView ? hash.slice(8) : ''} threads={namedThreads}
