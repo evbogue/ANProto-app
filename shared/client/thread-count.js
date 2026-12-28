@@ -13,7 +13,3 @@ export function countThreadReplies(root, repliesFor, concealed = () => false) {
   }
   return count
 }
-
-export function threadPostLabel(count) {
-  return `${count} ${count === 1 ? 'post' : 'posts'} in thread`
-}

@@ -335,7 +335,8 @@ test('signed-out author homepage includes recent replies, but only by the site a
   records.push(nested)
   for (const target of [parent, ownReply]) {
     const page = await (await share(new Request(origin + '/' + webID(target.id)))).text()
-    assert.match(page, /<h1 class="muted thread-post-count">3 posts in thread<\/h1>/)
+    assert.match(page, /<h1 class="sr-only">Thread<\/h1>/)
+    assert.doesNotMatch(page, /posts? in thread/)
     assert.match(page, />2 replies<\/a>/)
     assert.match(page, />1 reply<\/a>/)
   }

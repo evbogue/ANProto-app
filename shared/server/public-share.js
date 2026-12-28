@@ -501,7 +501,7 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
     }
     const html = renderSharePage({ canonicalOrigin, canonical, shareLinks,
       id: signedID(id), post: displayed, profile, ancestors: displayedAncestors, replies: displayedReplies,
-      repliesTotal, threadPostCount, missingParent, items: displayedItems, nextBefore, authorProfiles: authorProfilesPlain,
+      repliesTotal, missingParent, items: displayedItems, nextBefore, authorProfiles: authorProfilesPlain,
       webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, posterPaths, avatarPaths, profileAvatar,
       authorAvatar: displayed ? avatarPaths.get(displayed.id) : null })
     return new Response(request.method === 'HEAD' ? null : html, {

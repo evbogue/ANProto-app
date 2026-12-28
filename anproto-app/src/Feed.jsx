@@ -1,7 +1,7 @@
 import { useActivity } from './hooks/use-activity'
 import { recordEmoji } from './emoji-history'
 import { PostActivity } from './PostActivity'
-import { countThreadReplies, threadPostLabel } from '../../shared/client/thread-count.js'
+import { countThreadReplies } from '../../shared/client/thread-count.js'
 import { isOperation } from '../../shared/client/interactions.js'
 import { offerFirstPostNotifications } from './PostNotifications'
 import { isFirstConfirmedPost } from './first-post-notifications.js'
@@ -1001,7 +1001,6 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
               tabIndex={selected ? -1 : undefined} aria-current={selected ? 'location' : undefined}
               aria-label={selected ? (replyParentId(post) ? 'Selected reply' : 'Selected post') : undefined}
               className="scroll-mt-14 focus:outline-none" style={{ '--thread-depth': Math.min(depth, 3) }}>
-              {selected && <h1 className="mb-3 text-sm text-muted-foreground">{threadPostLabel(threadPostCount)}</h1>}
               <div className={depth ? 'thread-child' : undefined}>
                 {renderPost(post, { showParent: depth > 1, selected })}
               </div>

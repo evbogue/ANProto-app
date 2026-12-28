@@ -631,6 +631,7 @@ try {
         await selected.locator('a' + href(id) + ' > time').waitFor()
         assert.equal(await selected.count(), 1)
         assert.equal(await selected.getAttribute('aria-label'), label)
+        assert.equal(await page.getByText(/posts? in thread/).count(), 0)
         assert.equal(await selected.locator('[data-slot="card"]').evaluate(card =>
           card.classList.contains('ring-muted-foreground/40')), true)
         // Wait for navigation's scroll/focus, not Playwright's action auto-scroll.
