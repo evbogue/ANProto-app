@@ -76,7 +76,7 @@ if [[ ! -d $release ]]; then
     install_dependencies shared "$cache" "$platform" --omit=dev
     install_dependencies anproto-app "$cache" "$platform"
     runtime_id "$platform" > .runtime-id
-    ANPROTO_GIT_REPO="$repo" ANPROTO_PREVIEW_FEED_BACKEND= VITE_ANBOT_HOSTED=0 \
+    ANPROTO_GIT_REPO="$repo" ANPROTO_PREVIEW_FEED_BACKEND= VITE_APDS_HOSTED=0 \
       nice -n 10 npm --prefix anproto-app run build
     node --check serve-app-node.js
     test -s anproto-app/dist/index.html

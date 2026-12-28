@@ -38,7 +38,7 @@ export const remotePreviewFeed = import.meta.env.ANPROTO_PREVIEW_REMOTE_FEED
 
 // Replay verified history so earlier repository records can appear in Social.
 const checkpointKey = 'checkpoint-with-git-cards'
-export const hostedPreview = import.meta.env.VITE_ANBOT_HOSTED === '1'
+export const hostedPreview = import.meta.env.VITE_APDS_HOSTED === '1'
 const writableFeedCache = createBrowserStore(databaseName(hostedPreview)
   + (remotePreviewFeed && hostedPreview ? ':gateway-feed' : ':feed'))
 const browseFeedCache = createBrowserStore(databaseName(true) + ':feed')
@@ -313,7 +313,7 @@ async function openWriter(hosted) {
     const apds = await openIdentity(hosted)
     const store = identityStore(hosted)
     const session = createArtifactSession({
-      protocol: apds, store, endpoint, anbotSocial: hosted,
+      protocol: apds, store, endpoint, apdsSocial: hosted,
       beforeDeliver: record => deliverMedia(record, store, apds),
     })
     await session.recover()

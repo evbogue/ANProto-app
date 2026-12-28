@@ -98,7 +98,7 @@ export function createWorkspaceGitGateway(value) {
         }
         return new Response(response.body, { status: response.status, headers: responseHeaders })
       } catch {
-        return new Response('ANBot transport unavailable\n', { status: 503 })
+        return new Response('APDS Git transport unavailable\n', { status: 503 })
       }
     }
     const raw = workspaceGitRaw.test(url.pathname) || /^\/git\/[A-Za-z0-9_-]+\/commit\/[0-9a-f]{40}\/raw\/.+/.test(url.pathname)

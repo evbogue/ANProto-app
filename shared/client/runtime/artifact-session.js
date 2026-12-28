@@ -3,7 +3,7 @@ import { readRecordSyncPage } from '../../vendor/apds/record-sync.js'
 
 // Transport and storage contracts contain exact signed artifacts. All untrusted
 // backend records are checked before reaching APDS or a renderer.
-export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial = false, legacyImageURL = null, fetchImpl = fetch, receive = async () => {}, beforeDeliver = async () => {} }) => {
+export const createArtifactSession = ({ protocol, store, endpoint, apdsSocial = false, legacyImageURL = null, fetchImpl = fetch, receive = async () => {}, beforeDeliver = async () => {} }) => {
   const listeners = new Set()
   const changed = () => { for (const listener of listeners) listener() }
   const missingImages = new Map()
@@ -78,8 +78,8 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
     await ingest(record, { flushLogs: false })
     const send = async () => {
       await beforeDeliver(record)
-      const parsed = anbotSocial && await protocol.parseYaml(record.content)
-      const gitGateway = anbotSocial && parsed.type?.startsWith?.('git-')
+      const parsed = apdsSocial && await protocol.parseYaml(record.content)
+      const gitGateway = apdsSocial && parsed.type?.startsWith?.('git-')
       const destination = gitGateway ? new URL('/git/records', endpoint) : endpoint
       const saved = await request(destination, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(record) })
       const confirmed = gitGateway ? saved.status === 'published' : saved.saved === true
@@ -120,7 +120,7 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
       for (const row of history) {
         const parsed = await protocol.parseYaml(row.text || '')
         if (!parsed || typeof parsed.type === 'string' && parsed.type.startsWith('git-')) continue
-        if (anbotSocial && typeof parsed.body === 'string') candidates.push({ row, previous: parsed.previous })
+        if (apdsSocial && typeof parsed.body === 'string') candidates.push({ row, previous: parsed.previous })
         for (const field of ['name', 'image', 'bio', 'links', 'image_original', 'image_crop']) {
           if (Object.hasOwn(inherited, field) || !Object.hasOwn(parsed, field)) continue
           if ((field === 'name' || field === 'image') && typeof parsed[field] !== 'string') continue
@@ -132,7 +132,7 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
         .sort((a, b) => Number(b.row.ts) - Number(a.row.ts) || (a.row.hash < b.row.hash ? -1 : 1))[0]
       let previous = tip?.row.hash || await protocol.get('previous')
       if (previous && (await protocol.get(previous))?.substring(0,44) !== author) previous = null
-      if (!anbotSocial) previous ||= history[0]?.hash
+      if (!apdsSocial) previous ||= history[0]?.hash
       for (const field of ['name', 'image']) {
         if (Object.hasOwn(inherited, field) || Object.hasOwn(metadata, field)) continue
         const value = profileFallback[field] || await protocol.get(field)

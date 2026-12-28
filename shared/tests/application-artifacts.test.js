@@ -47,7 +47,7 @@ test('artifact retry preserves exact bytes across restart, blocks another signat
     }
     return syncResponse(url, received)
   }
-  const create = () => createArtifactSession({ protocol, store: { ...store, set: (...args) => { if (failStorage) throw Error('disk full'); return store.set(...args) } }, endpoint: 'http://local/api/application', anbotSocial: true, fetchImpl, beforeDeliver: record => {
+  const create = () => createArtifactSession({ protocol, store: { ...store, set: (...args) => { if (failStorage) throw Error('disk full'); return store.set(...args) } }, endpoint: 'http://local/api/application', apdsSocial: true, fetchImpl, beforeDeliver: record => {
     assert(state.get('outbox')?.[0].id === record.id && blobs.has(record.id))
     attempts.push(record.id)
     if (!available) throw Error('Attachment transfer unavailable')
@@ -206,7 +206,7 @@ test('hosted app shares APDS social delivery and keeps Git authorization', async
   const writes = [], cursors = []
   const session = createArtifactSession({ protocol,
     store: { get: key => state.get(key), set: (key, value) => state.set(key, value) },
-    endpoint: 'http://local/api/application', anbotSocial: true,
+    endpoint: 'http://local/api/application', apdsSocial: true,
     fetchImpl: async (request, options) => {
       const url = new URL(request)
       if (url.pathname === '/records/sync' && !options.method) {

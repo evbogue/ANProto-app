@@ -50,7 +50,7 @@ function browseFeedProxy(origin, backend) {
 }
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), ['ANPROTO_PREVIEW_', 'WIREDOVE_PREVIEW_', 'ANPROTO_GIT_', 'VITE_ANBOT_HOSTED', 'VITE_WIREDOVE_HOSTED'])
+  const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), ['ANPROTO_PREVIEW_', 'WIREDOVE_PREVIEW_', 'ANPROTO_GIT_', 'VITE_APDS_HOSTED', 'VITE_ANBOT_HOSTED', 'VITE_WIREDOVE_HOSTED'])
   const backend = (env.ANPROTO_PREVIEW_BACKEND ?? env.WIREDOVE_PREVIEW_BACKEND) || 'http://127.0.0.1:8000'
   const feedBackend = env.ANPROTO_PREVIEW_FEED_BACKEND ?? env.WIREDOVE_PREVIEW_FEED_BACKEND
   const shareBackend = env.ANPROTO_PREVIEW_SHARE_BACKEND ?? env.WIREDOVE_PREVIEW_SHARE_BACKEND
@@ -84,7 +84,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react(), tailwindcss(), feedBackend && browseFeedProxy(feedBackend, backend)],
     define: {
-      'import.meta.env.VITE_ANBOT_HOSTED': JSON.stringify(env.VITE_ANBOT_HOSTED ?? env.VITE_WIREDOVE_HOSTED ?? ''),
+      'import.meta.env.VITE_APDS_HOSTED': JSON.stringify(env.VITE_APDS_HOSTED ?? env.VITE_ANBOT_HOSTED ?? env.VITE_WIREDOVE_HOSTED ?? ''),
       'import.meta.env.ANPROTO_GIT_REPO': JSON.stringify(sourceRepo),
       'import.meta.env.ANPROTO_PREVIEW_REMOTE_FEED': JSON.stringify(Boolean(feedBackend)),
       'import.meta.env.ANPROTO_PREVIEW_SHARE_ORIGIN': JSON.stringify(shareBackend ? new URL(shareBackend).origin : null),
