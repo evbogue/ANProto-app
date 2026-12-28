@@ -62,3 +62,66 @@
   .git-commit-actions { grid-column:2; }
   .git-feed-body .git-commit-action { min-height:2.75rem; }
 }
+
+/* Compact two-line Git row for feed/profile lists. The full card (commit
+   list, reactions, reply/share footer) appears only when expanded, and
+   on the push permalink itself. Adjacent same-author/same-repo pushes
+   join into one container with hairline separators. */
+.git-compact-row { position:relative; min-width:0; }
+.git-compact-row.git-group-first { border-bottom-left-radius:0; border-bottom-right-radius:0; }
+.git-compact-row.git-group-middle { border-radius:0; }
+.git-compact-row.git-group-last { border-top-left-radius:0; border-top-right-radius:0; }
+.git-compact-row.git-group-middle, .git-compact-row.git-group-last { margin-top:-1px; }
+.git-compact-lines { display:grid; gap:.15rem; min-width:0; padding:.1rem 0; }
+.git-compact-line1 {
+  display:flex; align-items:center; gap:.45rem; min-width:0;
+  font-size:.82rem; color:var(--muted-foreground); white-space:nowrap;
+}
+.git-compact-line1 .git-destination { font-size:.82rem; flex-wrap:nowrap; min-width:0; flex:1 1 auto; overflow:hidden; }
+.git-compact-line1 .git-branch { flex:none; }
+.git-compact-line1 .git-branch > span { overflow:visible; }
+.git-compact-line1 .git-destination > a { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.git-compact-author { font-weight:650; color:var(--foreground); text-decoration:none; flex:none; max-width:32%; overflow:hidden; text-overflow:ellipsis; }
+.git-compact-author:hover, .git-compact-author:focus-visible { text-decoration:underline; text-underline-offset:2px; }
+.git-compact-avatar { width:1.375rem; height:1.375rem; flex:0 0 1.375rem; font-size:.55rem; }
+.git-compact-avatar img { width:1.375rem; height:1.375rem; }
+.git-compact-time { color:inherit; text-decoration:none; flex:none; }
+.git-compact-time:hover, .git-compact-time:focus-visible { text-decoration:underline; text-underline-offset:2px; }
+.git-compact-reactions { display:inline-flex; gap:.4rem; flex:none; font-size:.78rem; }
+.git-compact-expand {
+  margin-left:auto; flex:none; display:grid; place-items:center;
+  width:2rem; height:2rem; margin-block:-.35rem; border:0; border-radius:.5rem;
+  background:transparent; color:var(--muted-foreground); cursor:pointer; list-style:none;
+  touch-action:pan-y;
+}
+.git-compact-expand::-webkit-details-marker { display:none; }
+.git-compact-expand:hover, .git-compact-expand:focus-visible { background:var(--muted); color:var(--foreground); }
+.git-compact-expand svg { width:1.05rem; height:1.05rem; transition:transform .15s ease; }
+.git-compact-expand[aria-expanded="true"] svg,
+details.git-compact-details[open] > .git-compact-expand svg { transform:rotate(90deg); }
+.git-compact-line2 {
+  display:flex; align-items:baseline; gap:.55rem; min-width:0;
+  margin-left:1.825rem; font-size:.9rem;
+}
+.git-compact-subject {
+  min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  color:inherit; font-weight:550; text-decoration:none; padding-block:.15rem;
+}
+.git-compact-subject:hover, .git-compact-subject:focus-visible { text-decoration:underline; text-underline-offset:2px; }
+.git-compact-more, .git-compact-pending { flex:none; font-size:.78rem; color:var(--muted-foreground); white-space:nowrap; }
+.git-compact-hash, .git-compact-diff {
+  flex:none; color:var(--muted-foreground); text-decoration:underline; text-underline-offset:3px;
+  padding:.35rem .1rem; margin-block:-.35rem; white-space:nowrap;
+}
+.git-compact-hash { font:500 .78rem/1.3 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.git-compact-diff { font-size:.8rem; }
+.git-compact-hash:hover, .git-compact-diff:hover,
+.git-compact-hash:focus-visible, .git-compact-diff:focus-visible { color:var(--foreground); }
+.git-compact-expanded { display:grid; gap:.35rem; min-width:0; margin-top:.45rem; }
+details.git-compact-details > .git-compact-expand { position:absolute; top:.55rem; right:.55rem; margin:0; }
+.git-compact-row:has(> details.git-compact-details) .git-compact-line1 { padding-right:2.1rem; }
+@media (prefers-reduced-motion: reduce) { .git-compact-expand svg { transition:none; } }
+.profile-posts > .git-compact-row.git-group-first,
+.profile-posts > .git-compact-row.git-group-middle {
+  margin-bottom:calc(-1 * var(--anproto-feed-post-gap, 8px));
+}

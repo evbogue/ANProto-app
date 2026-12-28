@@ -13,7 +13,7 @@ function firstOffsetAtOrAfter(offsets, target, start = 0) {
   return start
 }
 
-function MeasuredPost({ post, renderPost, observer, onVisible }) {
+function MeasuredPost({ post, renderPost, observer, onVisible, gap }) {
   const node = useRef(null)
   useLayoutEffect(() => {
     const element = node.current
@@ -32,11 +32,11 @@ function MeasuredPost({ post, renderPost, observer, onVisible }) {
     intersection.observe(node.current)
     return () => intersection.disconnect()
   }, [onVisible, post])
-  return <div data-post-id={post.id} ref={node} style={{ paddingBottom: 'var(--anproto-feed-post-gap)' }}>{renderPost(post)}</div>
+  return <div data-post-id={post.id} ref={node} style={{ paddingBottom: gap ?? 'var(--anproto-feed-post-gap)' }}>{renderPost(post)}</div>
 }
 
 // Keep a bounded set of post cards in the DOM while preserving their scroll space.
-export function VirtualPosts({ posts, renderPost, onVisible }) {
+export function VirtualPosts({ posts, renderPost, onVisible, gapFor }) {
   const root = useRef(null)
   const observer = useRef(null)
   const [heights, setHeights] = useState(() => new Map())
@@ -100,7 +100,7 @@ export function VirtualPosts({ posts, renderPost, onVisible }) {
 
   return <div ref={root}>
     {before > 0 && <div aria-hidden="true" style={{ height: before }} />}
-    {posts.slice(start, end).map(post => <MeasuredPost key={post.id} post={post} renderPost={renderPost} observer={observer} onVisible={onVisible} />)}
+    {posts.slice(start, end).map(post => <MeasuredPost key={post.id} post={post} renderPost={renderPost} observer={observer} onVisible={onVisible} gap={gapFor?.(post)} />)}
     {after > 0 && <div aria-hidden="true" style={{ height: after }} />}
   </div>
 }

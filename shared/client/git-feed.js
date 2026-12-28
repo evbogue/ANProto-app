@@ -159,3 +159,29 @@ export function gitFeedRows(post, links) {
     ...recent.filter(item => item.hash !== commit).map(item => ({ hash: item.hash, subject: line(item.subject) }))]
   return { commits, count: Math.max(summary?.count || 0, commits.length) }
 }
+
+// Adjacent pushes by one author to the same repository and branch form
+// one visual burst in feed lists. Each push keeps its own row, permalink,
+// and reactions; grouping only joins the containers. Returns a map from
+// post id to { first, last } for runs of two or more.
+export function gitPushGroups(posts) {
+  const keyOf = post => {
+    if (!post || gitCardType(post.parsed) === 'Repository') return null
+    const links = gitCardLinks(post)
+    return links?.commit ? post.author + '\0' + links.id + '\0' + (links.ref || '') : null
+  }
+  const groups = new Map()
+  let run = []
+  const flush = () => {
+    if (run.length > 1) run.forEach((post, index) =>
+      groups.set(post.id, { first: index === 0, last: index === run.length - 1 }))
+    run = []
+  }
+  for (const post of posts) {
+    const key = keyOf(post)
+    if (key && run.length && keyOf(run[0]) === key) run.push(post)
+    else { flush(); if (key) run = [post] }
+  }
+  flush()
+  return groups
+}

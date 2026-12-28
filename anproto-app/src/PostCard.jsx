@@ -5,7 +5,7 @@ import { human } from '../../shared/client/ui/format.js'
 import { useId, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { gitHref } from './git-route.js'
-import { ArrowRight, ChevronDown, ChevronUp, CodeXml, Copy, Ellipsis, GitBranch, GitCommitHorizontal, ShieldCheck } from 'lucide-react'
+import { ArrowRight, ChevronDown, ChevronRight, ChevronUp, CodeXml, Copy, Ellipsis, GitBranch, GitCommitHorizontal, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -14,6 +14,7 @@ import { authorHref, authorName, permalinkHref } from './messages'
 import { useGitFeedSummary } from './git-feed-summary'
 import { gitRepositoryDisplayName, gitCardLinks, gitCardType, gitFeedRows } from './git-records'
 import { MessageAuthorHeader } from './MessageAuthorHeader'
+import { AuthorAvatar } from './AuthorAvatar'
 import { directVideoHref, PostBody } from './PostBody'
 import { ReplyContext } from './ReplyContext'
 import { feedPostExcerpt } from './feed-post-excerpt'
@@ -23,8 +24,9 @@ import { SocialActions } from './SocialActions'
 const actionClass = 'max-sm:px-1.5 text-muted-foreground hover:bg-accent focus-visible:bg-accent dark:hover:bg-accent'
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, openReaction, onReactionOpened, onChooseReaction, collapseBody = false }) {
+export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, openReaction, onReactionOpened, onChooseReaction, collapseBody = false, gitGroup }) {
   const [dialog, setDialog] = useState(null)
+  const [gitExpanded, setGitExpanded] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const menuTouch = useRef(null)
   // Radix opens on pointer-down. For touch/pen, wait for the native
@@ -69,6 +71,133 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
   const displayGitPost = useGitFeedSummary(post, Boolean(visibleGit))
   const push = visibleGit && (git === 'Git push' || !git)
   const destination = visibleGit && <GitDestination post={post} links={gitLinks} repoName={repoName || displayGitPost.gitRepoName} />
+  // Feed/profile lists show pushes as two-line rows; the permalink and
+  // thread keep the full card. Expanding a row reveals the full card
+  // body, reactions, and social footer in place.
+  const compactGit = Boolean(collapseBody && push && !selected && !replyContext
+    && !activity?.reposts?.length)
+  const gitRows = compactGit ? gitFeedRows(displayGitPost, gitCardLinks(displayGitPost) || gitLinks) : null
+  const gitHead = gitRows?.commits[0]
+  const groupClass = gitGroup
+    ? ' git-group-' + (gitGroup.first ? 'first' : gitGroup.last ? 'last' : 'middle') : ''
+  const footer = (
+      <CardFooter className="social-actions flex justify-between bg-transparent px-2 py-0">
+        {!concealed && <SocialActions onDetails={event => showActivity(event.currentTarget)} {...{ post, selected, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, branchExpanded, onToggleBranch, openReaction, onReactionOpened, onChooseReaction }} />}
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <DropdownMenuTrigger asChild onPointerDown={menuPointerDown} onPointerMove={menuPointerMove}
+            onPointerCancel={() => { menuTouch.current = null }} onKeyDown={() => { menuTouch.current = null }} onClick={menuClick}>
+            <Button variant="ghost" size="icon-sm" className={actionClass + ' card-menu-trigger' + (concealed ? ' ml-auto' : '')} aria-label="More message actions"><Ellipsis /></Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {!concealed && hasActivity > 0 && <DropdownMenuItem onSelect={() => showActivity(null)}>Post activity</DropdownMenuItem>}
+            {own && !git && !concealed && !readOnly && <DropdownMenuItem disabled={composeDisabled} onSelect={() => onCompose('edit', post, latest.parsed.body)}>Edit</DropdownMenuItem>}
+            {videoHref && <DropdownMenuItem asChild>
+              <a href={videoHref} target="_blank" rel="noopener noreferrer">Direct video link</a>
+            </DropdownMenuItem>}
+            {!concealed && (
+              <DropdownMenuItem onSelect={() => setDialog('raw')}>
+                <ShieldCheck aria-hidden="true" />
+                Raw
+              </DropdownMenuItem>
+            )}
+            {!concealed && <DropdownMenuSeparator />}
+            {!blocked && !muted && <DropdownMenuItem onSelect={() => onModerate('hidden', post.id)}>{hidden ? 'Unhide message' : 'Hide message'}</DropdownMenuItem>}
+            {!own && !blocked && <DropdownMenuItem onSelect={() => onModerate('muted', post.author)}>{muted ? 'Unmute author' : 'Mute author'}</DropdownMenuItem>}
+            {!own && <DropdownMenuItem onSelect={() => onModerate('blocked', post.author)}>{blocked ? 'Unblock author' : 'Block author'}</DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </CardFooter>
+  )
+  const dialogEl = (
+      <Dialog open={dialog !== null} onOpenChange={open => { if (!open) setDialog(null) }}>
+        <DialogContent data-activity={dialog === 'activity' || undefined} className="min-w-0" onCloseAutoFocus={event => {
+          const trigger = historyTrigger.current
+          historyTrigger.current = null
+          if (trigger?.isConnected) {
+            event.preventDefault()
+            trigger.focus()
+          }
+        }} {...(dialog !== 'history' && { 'aria-describedby': undefined })}>
+          <DialogHeader>
+            <DialogTitle>{dialog === 'activity' ? 'Post activity' : dialog === 'raw' ? 'Raw' : 'Edit history'}</DialogTitle>
+            {dialog === 'history' && <DialogDescription>Signed versions from the original author.</DialogDescription>}
+          </DialogHeader>
+          {dialog === 'history' && (
+            <ol className="max-h-[60vh] space-y-4 overflow-auto">
+              {[...versions, post].map(version => (
+                <li key={version.id} className="border-b pb-3">
+                  <p className="text-sm text-muted-foreground"><time dateTime={new Date(version.timestamp).toISOString()} title={dateFormat.format(version.timestamp)}>{human(version.timestamp)}</time>{version === post && ' · Original'}</p>
+                  <PostBody body={version.parsed.body} />
+                </li>
+              ))}
+            </ol>
+          )}
+          {dialog === 'activity' && !concealed && <>
+            <ActivityPanel {...{ activity, replies, profiles, edits }}
+              initialEmoji={selectedEmoji} close={() => setDialog(null)} />
+            {!identity && onChooseReaction && <Button onClick={() => {
+              historyTrigger.current = null
+              setDialog(null)
+              onChooseReaction(post)
+            }}>React — create a keypair</Button>}
+          </>}
+          {dialog === 'raw' && (
+            <pre className="max-h-[60vh] overflow-auto rounded-md bg-muted p-3 text-xs">{latest.signature}{'\n\n'}{latest.content}</pre>
+          )}
+        </DialogContent>
+      </Dialog>
+  )
+  if (compactGit) {
+    const commitHref = gitHead && gitHref({ repo: gitLinks.repo, kind: 'commit', rev: gitHead.hash })
+    return (
+      <Card size="sm" className={'git-compact-row min-w-0 gap-0 py-2.5' + groupClass + (selected ? ' ring-muted-foreground/40' : '')}>
+        <div className="git-compact-lines px-3">
+          <div className="git-compact-line1">
+            <AuthorAvatar name={author} image={profile?.image?.value ?? post.parsed.image}
+              className="size-[1.375rem]" fallbackClassName="text-[9px]" />
+            <a className="git-compact-author" href={permalinkHref(post.author)}>{author}</a>
+            <ArrowRight aria-label="pushed to" className="git-push-verb size-3.5 shrink-0" />
+            {destination}
+            <span aria-hidden="true">·</span>
+            <a className="git-compact-time" href={permalinkHref(post.id)}>
+              <time dateTime={originalDate.toISOString()} title={dateFormat.format(originalDate)}>{human(post.timestamp)}</time>
+            </a>
+            {reactions.length > 0 && <span className="git-compact-reactions" aria-label="Reactions">
+              {reactions.slice(0, 3).map(([emoji, rows]) =>
+                <span key={emoji}>{emoji} {rows.length}</span>)}
+            </span>}
+            {replyCount > 0 && <span className="git-compact-reactions">{replyCount} {replyCount === 1 ? 'reply' : 'replies'}</span>}
+            <button type="button" className="git-compact-expand" aria-expanded={gitExpanded}
+              aria-label={gitExpanded ? 'Collapse push details' : 'Expand push details'}
+              onClick={() => setGitExpanded(value => !value)}>
+              <ChevronRight aria-hidden="true" />
+            </button>
+          </div>
+          <div className="git-compact-line2">
+            {gitHead
+              ? <a className="git-compact-subject" href={commitHref} title={gitHead.subject || 'View commit'}>{gitHead.subject || 'View commit'}</a>
+              : <span className="git-compact-subject">{displayGitPost.gitPending ? 'Revision pending recovery' : 'View repository'}</span>}
+            {displayGitPost.gitPending
+              ? <span role="status" className="git-compact-pending">pending recovery</span>
+              : gitRows.count > 1 && <span className="git-compact-more">+{gitRows.count - 1} {gitRows.count === 2 ? 'commit' : 'commits'}</span>}
+            {gitHead && <>
+              <a className="git-compact-hash" href={commitHref} title="Open exact commit">{gitHead.hash.slice(0, 7)}</a>
+              <a className="git-compact-diff" href={commitHref} aria-label={'View diff for commit ' + gitHead.hash}>Diff</a>
+            </>}
+          </div>
+        </div>
+        {gitExpanded && <>
+          <CardContent className="git-compact-expanded">
+            <GitCardBody key={post.id + ':' + (gitLinks.commit || '')} post={displayGitPost}
+              links={gitCardLinks(displayGitPost) || gitLinks} />
+            <ReactionStrip profiles={profiles} onDetails={showActivity} {...{ post, activity, identity, readOnly, composeDisabled, onInteract }} />
+          </CardContent>
+          {footer}
+        </>}
+        {dialogEl}
+      </Card>
+    )
+  }
   return (
     <Card size="sm" className={selected ? "min-w-0 gap-2 ring-muted-foreground/40" : "min-w-0 gap-2"}>
       {!concealed && activity?.reposts?.length > 0 && <div className="px-3 text-xs text-muted-foreground">
@@ -119,69 +248,8 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
         </a>}
         {!concealed && <ReactionStrip profiles={profiles} onDetails={showActivity} {...{ post, activity, identity, readOnly, composeDisabled, onInteract }} />}
       </CardContent>
-      <CardFooter className="social-actions flex justify-between bg-transparent px-2 py-0">
-        {!concealed && <SocialActions onDetails={event => showActivity(event.currentTarget)} {...{ post, selected, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, branchExpanded, onToggleBranch, openReaction, onReactionOpened, onChooseReaction }} />}
-        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          <DropdownMenuTrigger asChild onPointerDown={menuPointerDown} onPointerMove={menuPointerMove}
-            onPointerCancel={() => { menuTouch.current = null }} onKeyDown={() => { menuTouch.current = null }} onClick={menuClick}>
-            <Button variant="ghost" size="icon-sm" className={actionClass + ' card-menu-trigger' + (concealed ? ' ml-auto' : '')} aria-label="More message actions"><Ellipsis /></Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {!concealed && hasActivity > 0 && <DropdownMenuItem onSelect={() => showActivity(null)}>Post activity</DropdownMenuItem>}
-            {own && !git && !concealed && !readOnly && <DropdownMenuItem disabled={composeDisabled} onSelect={() => onCompose('edit', post, latest.parsed.body)}>Edit</DropdownMenuItem>}
-            {videoHref && <DropdownMenuItem asChild>
-              <a href={videoHref} target="_blank" rel="noopener noreferrer">Direct video link</a>
-            </DropdownMenuItem>}
-            {!concealed && (
-              <DropdownMenuItem onSelect={() => setDialog('raw')}>
-                <ShieldCheck aria-hidden="true" />
-                Raw
-              </DropdownMenuItem>
-            )}
-            {!concealed && <DropdownMenuSeparator />}
-            {!blocked && !muted && <DropdownMenuItem onSelect={() => onModerate('hidden', post.id)}>{hidden ? 'Unhide message' : 'Hide message'}</DropdownMenuItem>}
-            {!own && !blocked && <DropdownMenuItem onSelect={() => onModerate('muted', post.author)}>{muted ? 'Unmute author' : 'Mute author'}</DropdownMenuItem>}
-            {!own && <DropdownMenuItem onSelect={() => onModerate('blocked', post.author)}>{blocked ? 'Unblock author' : 'Block author'}</DropdownMenuItem>}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </CardFooter>
-      <Dialog open={dialog !== null} onOpenChange={open => { if (!open) setDialog(null) }}>
-        <DialogContent data-activity={dialog === 'activity' || undefined} className="min-w-0" onCloseAutoFocus={event => {
-          const trigger = historyTrigger.current
-          historyTrigger.current = null
-          if (trigger?.isConnected) {
-            event.preventDefault()
-            trigger.focus()
-          }
-        }} {...(dialog !== 'history' && { 'aria-describedby': undefined })}>
-          <DialogHeader>
-            <DialogTitle>{dialog === 'activity' ? 'Post activity' : dialog === 'raw' ? 'Raw' : 'Edit history'}</DialogTitle>
-            {dialog === 'history' && <DialogDescription>Signed versions from the original author.</DialogDescription>}
-          </DialogHeader>
-          {dialog === 'history' && (
-            <ol className="max-h-[60vh] space-y-4 overflow-auto">
-              {[...versions, post].map(version => (
-                <li key={version.id} className="border-b pb-3">
-                  <p className="text-sm text-muted-foreground"><time dateTime={new Date(version.timestamp).toISOString()} title={dateFormat.format(version.timestamp)}>{human(version.timestamp)}</time>{version === post && ' · Original'}</p>
-                  <PostBody body={version.parsed.body} />
-                </li>
-              ))}
-            </ol>
-          )}
-          {dialog === 'activity' && !concealed && <>
-            <ActivityPanel {...{ activity, replies, profiles, edits }}
-              initialEmoji={selectedEmoji} close={() => setDialog(null)} />
-            {!identity && onChooseReaction && <Button onClick={() => {
-              historyTrigger.current = null
-              setDialog(null)
-              onChooseReaction(post)
-            }}>React — create a keypair</Button>}
-          </>}
-          {dialog === 'raw' && (
-            <pre className="max-h-[60vh] overflow-auto rounded-md bg-muted p-3 text-xs">{latest.signature}{'\n\n'}{latest.content}</pre>
-          )}
-        </DialogContent>
-      </Dialog>
+      {footer}
+      {dialogEl}
     </Card>
   )
 }

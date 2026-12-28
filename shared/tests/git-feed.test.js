@@ -7,7 +7,7 @@ import { an } from '../vendor/anproto/an.js'
 import { yaml } from '../vendor/apds/yaml.js'
 import nacl from '../vendor/anproto/lib/nacl-fast-es.js'
 import { createProtocol } from '../client/protocol.js'
-import { acceptGitFeedRecord, withGitActivity, gitFeedRows, gitCardLinks } from '../client/git-feed.js'
+import { acceptGitFeedRecord, withGitActivity, gitFeedRows, gitCardLinks, gitPushGroups } from '../client/git-feed.js'
 import { createPublicShare } from '../server/public-share.js'
 
 nacl.setPRNG(bytes => crypto.getRandomValues(bytes))
@@ -63,6 +63,15 @@ test('static shows the same signed compact cards, pinned links and neutral fallb
   assert.match(html,/Fix the sidebar/)
   assert.match(html,/View commit/)
   assert.doesNotMatch(html,/Pushed a1a1a1a to master/)
+  // Profile lists use two-line grouped rows; the full card waits behind
+  // the expander (and on the permalink, checked below).
+  assert.match(html,/class="card git-compact-row git-group-first"/)
+  assert.match(html,/class="card git-compact-row git-group-last"/)
+  assert.match(html,/git-compact-subject[^>]*>Make the feed readable &lt;safe&gt;<\/a>/)
+  assert.match(html,/<span class="git-compact-more">\+4 commits<\/span>/)
+  assert.match(html,/<summary class="git-compact-expand" aria-label="Expand push details">/)
+  assert.ok(html.indexOf('git-compact-details') < html.indexOf('card-actions'),
+    'social footer stays inside the collapsed expander')
   assert.match(html, new RegExp('#git/'+web(f.repo.id)+'/commit\\?rev='+f.commit))
   const params = new URLSearchParams([['compact','1'],['id',web(f.push.id)],['id',web(f.missing.id)]])
   const batch = await share(new Request(origin+'/api/public-record?'+params))
@@ -80,6 +89,17 @@ test('static shows the same signed compact cards, pinned links and neutral fallb
   assert.match(body,/<details class="git-more"><summary><span class="git-more-label">Show 2 more<\/span><span class="git-fewer-label">Show fewer commits<\/span><\/summary>/)
   assert.match(body,/Fifth commit with a long subject/)
   assert.equal((body.match(/class="git-branch"/g)||[]).length,1)
+  assert.doesNotMatch(body,/git-compact-row/)
   assert.match(body,/data-copy="a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"/)
   assert.match(body,/title="View commit diff"/)
+})
+
+test('adjacent same-author same-repo pushes group; others break the run', async () => {
+  const f = await fixtures()
+  const other = { ...f.missing, id: 'x'.repeat(44), author: f.repo.author }
+  const groups = gitPushGroups([f.push, f.missing, other, f.repo, f.push])
+  assert.deepEqual(groups.get(f.push.id), { first: true, last: false })
+  assert.deepEqual(groups.get(f.missing.id), { first: false, last: true })
+  assert.equal(groups.has(other.id), false)
+  assert.equal(groups.has(f.repo.id), false)
 })

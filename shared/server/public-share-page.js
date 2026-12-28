@@ -1,4 +1,4 @@
-import { gitCardLinks, gitCardType, gitRepositoryDisplayName, gitFeedRows } from '../client/git-feed.js'
+import { gitCardLinks, gitCardType, gitPushGroups, gitRepositoryDisplayName, gitFeedRows } from '../client/git-feed.js'
 import { activityPanel, activityLabels } from '../client/ui/activity-panel.js'
 import { attachmentDisplayBody, isAndFSPlayableMedia } from '../client/andfs.js'
 import { isMessageHash } from '../client/protocol.js'
@@ -30,6 +30,7 @@ const arrowUpRightIcon = icon(['M7 7h10v10','M7 17 17 7'])
 const gitBranchIcon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12m12-6a9 9 0 0 1-9 9"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/></svg>'
 const gitCommitIcon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h6m6 0h6"/><circle cx="12" cy="12" r="3"/></svg>'
 const gitDiffIcon = icon(['m8 6-6 6 6 6','m16 6 6 6-6 6','m14 4-4 16'])
+const chevronRightIcon = icon(['m9 18 6-6-6-6'])
 const copyIcon = icon(['M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z','M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'])
 const helpIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>`
 
@@ -161,6 +162,7 @@ function gitCard(post, ctx) {
       + '<a class="git-commit-action" href="' + href + '" title="View commit diff" aria-label="View diff for commit ' + escape(hash) + '">' + gitDiffIcon + '<span>Diff</span></a></span></li>'
   }).join('') + '</ul>'
   return {
+    push, destination, commits, count, links,
     byline: push ? '<span class="git-byline-arrow" aria-label="pushed to">→</span>' + destination : '',
     body: '<div class="git-feed-body">' + (push ? '' : destination)
       + (commits.length ? '<div class="git-commit-list">' : '')
@@ -172,7 +174,7 @@ function gitCard(post, ctx) {
   }
 }
 
-function card(post, ctx, depth = null) {
+function card(post, ctx, depth = null, gitGroup = null) {
   const { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, posterPaths, avatarPaths, authorProfiles, sitePage, shareLinks } = ctx
   const author = nameOf(post, authorProfiles)
   const git = gitCard(post, ctx)
@@ -234,20 +236,56 @@ function card(post, ctx, depth = null) {
   const context = post.replyContext
   const versions = post.versions || []
   const history = versions.length ? `<details class="card-menu-item"><summary>Edit history</summary><ol class="edit-history">${[...versions, post].map(version => `<li><p class="muted"><time datetime="${new Date(version.timestamp).toISOString()}">${human(version.timestamp)}</time>${version === post ? ' · Original' : ''}</p><div class="body">${markdownHTML(parseMessageBody(version.parsed.body || ''), ctx)}</div></li>`).join('')}</ol></details>` : ''
-  return `<article class="card"><header class="card-header">
-    <a class="avatar" href="/${webID(post.author)}" tabindex="-1" aria-hidden="true">${avatar}</a>
-    <div class="card-byline"><div class="${git?.byline ? 'git-push-byline' : ''}"><a class="author" href="/${webID(post.author)}">${escape(author)}</a>${git?.byline || ''}</div>
-    <span class="card-meta"><a class="date" href="${escape(staticHref)}" aria-label="Posted ${escape(date.toUTCString())}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a>${post.edited ? ' · <span class="edited" title="Edited">Edited</span>' : ''}${post.recipient ? ` · <a class="recipient" href="/${webID(post.recipient.id)}">To ${escape(post.recipient.name)}</a>` : ''}</span></div>
-    ${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-header') : ''}
-  </header>${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-below') : ''}<div class="body">${git ? git.body : markdownHTML(parseMessageBody(body), ctx)}${player}${quote}</div>
-  ${chips ? `<div class="reaction-strip" role="group" aria-label="Post reactions">${chips}</div>` : ''}<footer class="card-actions">
+  const footer = `${chips ? `<div class="reaction-strip" role="group" aria-label="Post reactions">${chips}</div>` : ''}<footer class="card-actions">
     <a class="card-action" aria-label="Reply" href="${escape(replyHref)}">${replyIcon}${compact(replyCount)}</a>
     <details class="card-menu reactions"><summary aria-label="View post activity">${reactIcon}</summary>
       <div class="card-menu-body"><strong tabindex="-1">Post activity</strong>${activity || '<p>No activity yet.</p>'}<a class="card-menu-link react-prompt" href="${escape(interactHref('react'))}">React — create a keypair</a></div></details>
     <details class="card-menu repost-menu"><summary aria-label="Repost or quote">${repeatIcon}</summary><div class="card-menu-body"><a class="card-menu-link" href="${escape(interactHref('repost'))}">Repost — create a keypair</a><a class="card-menu-link" href="${escape(interactHref('quote'))}">Quote — create a keypair</a></div></details>
     <button class="card-action" type="button" data-share-url="${escape(shareURL)}" data-share-kind="post" aria-haspopup="dialog" aria-label="Share message" title="Share message">${shareIcon}</button>
     <details class="card-menu more-menu"><summary aria-label="More message actions">${ellipsisIcon}</summary><div class="card-menu-body"><a class="card-menu-link" href="${escape(staticHref)}">${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}</a><button class="card-menu-link" data-open-activity hidden>Post activity</button>${history}<details class="card-menu-item"><summary>Raw</summary><pre class="raw">${escape(post.rawSignature || post.signature)}\n\n${escape(post.rawContent || post.content)}</pre></details><a class="card-menu-link" href="${escape(appHref(post.id))}">Open in app</a></div></details>
-  </footer></article>`
+  </footer>`
+  // Profile/feed lists show pushes as two-line rows (app parity); the
+  // permalink thread keeps the full card. A no-JS details expander
+  // reveals commits, reactions, and the social footer in place.
+  if (git?.push && depth === null) {
+    const head = git.commits[0]
+    const commitHref = head && escape(ctx.appHref('git/' + git.links.repo + '/commit?rev=' + head.hash))
+    const groupClass = gitGroup
+      ? ' git-group-' + (gitGroup.first ? 'first' : gitGroup.last ? 'last' : 'middle') : ''
+    const reactionSummary = reactions.length
+      ? '<span class="git-compact-reactions" aria-label="Reactions">'
+        + reactions.slice(0, 3).map(([emoji, rows]) => '<span>' + escape(emoji) + ' ' + rows.length + '</span>').join('') + '</span>' : ''
+    return `<article class="card git-compact-row${groupClass}">
+    <div class="git-compact-lines">
+      <div class="git-compact-line1">
+        <a class="avatar git-compact-avatar" href="/${webID(post.author)}" tabindex="-1" aria-hidden="true">${avatar}</a>
+        <a class="git-compact-author" href="/${webID(post.author)}">${escape(author)}</a>
+        <span class="git-byline-arrow" aria-label="pushed to">→</span>${git.destination}
+        <span aria-hidden="true">·</span>
+        <a class="git-compact-time" href="${escape(staticHref)}" aria-label="Posted ${escape(date.toUTCString())}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a>
+        ${reactionSummary}${replyCount ? `<span class="git-compact-reactions">${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}</span>` : ''}
+      </div>
+      <div class="git-compact-line2">
+        ${head ? `<a class="git-compact-subject" href="${commitHref}" title="${escape(head.subject || 'View commit')}">${escape(head.subject || 'View commit')}</a>`
+          : '<span class="git-compact-subject">View repository</span>'}
+        ${post.gitPending ? '<span role="status" class="git-compact-pending">pending recovery</span>'
+          : git.count > 1 ? `<span class="git-compact-more">+${git.count - 1} ${git.count === 2 ? 'commit' : 'commits'}</span>` : ''}
+        ${head ? `<a class="git-compact-hash" href="${commitHref}" title="Open exact commit">${escape(head.hash.slice(0, 7))}</a><a class="git-compact-diff" href="${commitHref}" aria-label="View diff for commit ${escape(head.hash)}">Diff</a>` : ''}
+      </div>
+    </div>
+    <details class="git-compact-details">
+      <summary class="git-compact-expand" aria-label="Expand push details">${chevronRightIcon}</summary>
+      <div class="git-compact-expanded"><div class="body">${git.body}</div>${footer}</div>
+    </details>
+  </article>`
+  }
+  return `<article class="card"><header class="card-header">
+    <a class="avatar" href="/${webID(post.author)}" tabindex="-1" aria-hidden="true">${avatar}</a>
+    <div class="card-byline"><div class="${git?.byline ? 'git-push-byline' : ''}"><a class="author" href="/${webID(post.author)}">${escape(author)}</a>${git?.byline || ''}</div>
+    <span class="card-meta"><a class="date" href="${escape(staticHref)}" aria-label="Posted ${escape(date.toUTCString())}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a>${post.edited ? ' · <span class="edited" title="Edited">Edited</span>' : ''}${post.recipient ? ` · <a class="recipient" href="/${webID(post.recipient.id)}">To ${escape(post.recipient.name)}</a>` : ''}</span></div>
+    ${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-header') : ''}
+  </header>${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-below') : ''}<div class="body">${git ? git.body : markdownHTML(parseMessageBody(body), ctx)}${player}${quote}</div>
+  ${footer}</article>`
 }
 
 function threadItem(post, depth, ctx) {
@@ -371,6 +409,6 @@ ${post ? `<h1 class="sr-only">Thread</h1><ol aria-label="Thread" class="thread-r
       ${typeof profile.parsed.bio === 'string' ? '<div class="body profile-bio">' + markdownHTML(parseMessageBody(profile.parsed.bio), ctx) + '</div>' : ''}
       ${(profile.parsed.links || []).length ? `<ul class="profile-links" aria-label="Profile links">${profile.parsed.links.map(({ url, label }) =>
         `<li><a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(label)} ${arrowUpRightIcon}</a></li>`).join('')}</ul>` : ''}
-      </section><section class="card join-card"><div><div class="join-heading"><h2>Join the conversation</h2><span class="anproto-help"><button type="button" aria-label="About ANProto" aria-describedby="anproto-explanation">${helpIcon}</button><span id="anproto-explanation" role="tooltip">ANProto uses public keys and signatures to verify who created a post. Your private key lets you sign your own posts.</span></span></div><p>Follow ${escape(name)}, reply to posts, and share your own in the ANProto App.</p></div><a class="join-button" href="${escape(followHref)}">Open ANProto App ${appIcon}</a></section><div class="profile-posts" data-profile-posts>${items.map(item => card(item, ctx)).join('')}</div>${olderHref ? `<p class="load-older" data-profile-pagination><a class="join-button" href="${escape(olderHref)}">Load older posts</a><span role="status"></span></p>` : ''}`}
+      </section><section class="card join-card"><div><div class="join-heading"><h2>Join the conversation</h2><span class="anproto-help"><button type="button" aria-label="About ANProto" aria-describedby="anproto-explanation">${helpIcon}</button><span id="anproto-explanation" role="tooltip">ANProto uses public keys and signatures to verify who created a post. Your private key lets you sign your own posts.</span></span></div><p>Follow ${escape(name)}, reply to posts, and share your own in the ANProto App.</p></div><a class="join-button" href="${escape(followHref)}">Open ANProto App ${appIcon}</a></section><div class="profile-posts" data-profile-posts>${(() => { const groups = gitPushGroups(items); return items.map(item => card(item, ctx, null, groups.get(item.id))).join('') })()}</div>${olderHref ? `<p class="load-older" data-profile-pagination><a class="join-button" href="${escape(olderHref)}">Load older posts</a><span role="status"></span></p>` : ''}`}
 </main>${shareDialog()}</body></html>`
 }

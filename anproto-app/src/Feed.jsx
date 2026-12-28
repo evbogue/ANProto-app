@@ -38,7 +38,7 @@ import { VirtualPosts } from './VirtualPosts'
 import { useBootstrapTimeline } from './sync/use-bootstrap-timeline'
 import { bootstrapAuthor } from './bootstrap-author'
 import { isDeletedPost } from './deleted-posts'
-import { gitCardType, gitRepositoryId } from './git-records'
+import { gitCardType, gitPushGroups, gitRepositoryId } from './git-records'
 import { EditAuthorProfile } from './EditAuthorProfile'
 import { ProfileEditorPopover } from './ProfileEditorPopover'
 import { AuthorProfile } from './AuthorProfile'
@@ -311,6 +311,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   const { virtualPage, visibleIds, repliesByParent } = useVirtualPage({
     target, threadRows, visiblePage, blocked, sentReplies, searching, byId,
   })
+  const gitGroups = useMemo(() => gitPushGroups(virtualPage), [virtualPage])
   const statusTarget = pending?.postId || notice?.postId
   const inlineStatus = statusTarget && visibleIds.has(statusTarget)
 
@@ -422,7 +423,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     }
   }
 
-  function renderPost(post, { showParent = true, selected = false, includeSentReplies = true } = {}) {
+  function renderPost(post, { showParent = true, selected = false, includeSentReplies = true, gitGroup } = {}) {
     const replies = visibleReplies(post)
     const repository = messages.byId.get(gitRepositoryId(post))
     const repoName = gitCardType(repository?.parsed) === 'Repository' ? repository.parsed.name.trim() : undefined
@@ -448,7 +449,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           hidden={moderation.hidden?.includes(post.id)} muted={moderation.muted?.includes(post.author)}
           blocked={blocked(post.author)} onCompose={beginComposition} onModerate={toggleModeration}
           composeDisabled={Boolean(busy) || pending !== false || identity === undefined} readOnly={readOnly}
-          openReaction={selected && reactionTarget === post.id} onReactionOpened={onReactionOpened} onChooseReaction={onChooseReaction} />
+          openReaction={selected && reactionTarget === post.id} onReactionOpened={onReactionOpened} onChooseReaction={onChooseReaction} gitGroup={gitGroup} />
         {!readOnly && composition?.post?.id === post.id && renderInlineComposer(composition)}
         {inlineStatus && post.id === statusTarget && <div className="mt-2 space-y-2">{renderDeliveryStatus()}</div>}
         {includeSentReplies && repliesByParent.get(post.id)?.map(reply => (
@@ -1010,7 +1011,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
         </ol>
       )}
       {(!route || searching || (route.kind === 'author' && !blocked(route.id))) &&
-        <VirtualPosts posts={virtualPage} renderPost={renderPost} onVisible={bootstrapping ? bootstrap.onVisible : undefined} />}
+        <VirtualPosts posts={virtualPage}
+          renderPost={post => renderPost(post, { gitGroup: gitGroups.get(post.id) })}
+          gapFor={post => { const group = gitGroups.get(post.id); return group && !group.last && !concealedPost(post) ? 0 : undefined }}
+          onVisible={bootstrapping ? bootstrap.onVisible : undefined} />}
       {hasMore && (routeKind === 'author'
         ? <div ref={sentinel} className="min-h-px" aria-hidden="true" />
         : <div ref={sentinel} className="flex justify-center">

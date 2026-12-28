@@ -329,6 +329,22 @@ try {
     await partialPage.getByText('Make Git feed cards lightweight',{exact:true}).first().waitFor({timeout:15000})
     await partialPage.getByText('Recover a second subject from signed metadata',{exact:true}).first().waitFor({timeout:15000})
     assert.equal(await partialPage.getByText('Fixture Repo',{exact:true}).count(),2,'Repository name also comes from verified receipt dependencies')
+    // Feed/profile lists collapse pushes to two-line grouped rows: no
+    // social footer until a row expands in place.
+    const compactRows = partialPage.locator('.git-compact-row')
+    assert.equal(await compactRows.count(),2)
+    assert.equal(await partialPage.locator('.git-compact-row.git-group-first').count(),1)
+    assert.equal(await partialPage.locator('.git-compact-row.git-group-last').count(),1)
+    assert.equal(await compactRows.first().locator('.social-actions').count(),0)
+    assert.match(await compactRows.filter({hasText:'Make Git feed cards lightweight'}).innerText(),/\+4 commits/)
+    const firstRow = compactRows.first()
+    const firstBox = await firstRow.boundingBox(), secondBox = await compactRows.nth(1).boundingBox()
+    assert.ok(secondBox.y - (firstBox.y + firstBox.height) <= 1, 'grouped rows share one container')
+    await firstRow.getByRole('button',{name:'Expand push details',exact:true}).click()
+    assert.equal(await firstRow.locator('.social-actions').count(),1)
+    assert.equal(await firstRow.getByRole('button',{name:'Collapse push details',exact:true}).count(),1)
+    await firstRow.getByRole('button',{name:'Collapse push details',exact:true}).click()
+    assert.equal(await firstRow.locator('.social-actions').count(),0)
     assert.ok(publicBatches.some(ids=>ids.includes(staticID(push.id))&&ids.includes(staticID(push2.id))),
       'Missing historical push cards should batch a single lightweight signed-record request')
     const requestsBefore=publicBatches.length
