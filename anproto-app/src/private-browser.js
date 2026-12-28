@@ -1,10 +1,20 @@
 import { openDB } from 'idb'
 import { openIdentity, hostedPreview, publishPost, queuePrivateAdvertisement } from './social'
 import { newClient, newPackage, packageExpires, checkOffer, clientKey } from './private-mls'
-import { enrolled, refused } from './private-events'
+import { enrolled, refused, queuedIn } from './private-events'
 import { threadClient, verifyTicket, hash as sha256, lost } from './private-thread-client'
 import { privateInboxClient, claimPackage, depositTicket } from '../../shared/client/private-inbox.js'
 
+// Threads saved on 28 December 2026, before waiting messages were shared between devices.
+function upgrade(t) {
+  if (!t || t.model.queued) return t
+  Object.assign(t.model, { queued: {}, unqueued: {} })
+  if (t.start && t.peer) t.model.awaiting = { author: t.peer, name: t.peerName, inbox: t.start.inbox }
+  for (const { key, event } of t.outbox || [])
+    t.model.queued[key.replaceAll('-', '').repeat(2)] = { text: event.text, reply: event.reply || null, at: event.at }
+  delete t.outbox
+  return t
+}
 async function store(author) {
   const db = await openDB('anproto-private-workspaces-v2', 1, {
     upgrade(db) {
@@ -13,7 +23,10 @@ async function store(author) {
     },
   })
   return {
-    get: (table, key) => db.get(table, [author, key]),
+    get: async (table, key) => {
+      const value = await db.get(table, [author, key])
+      return table === 'threads' ? upgrade(value) : value
+    },
     put: (table, value, key) => db.put(table, value, [author, key]),
     delete: (table, key) => db.delete(table, [author, key]),
     keys: async () =>
@@ -29,6 +42,10 @@ export function othersIn(t, author) {
   others.delete(author)
   return [...others]
 }
+// Set until the first invitation is delivered. Another of our devices may have
+// invited them already, and then nothing is left to do here.
+export const startOf = (t) => (t.start && t.model.people[t.peer] &&
+  !Object.values(t.invites).some((invite) => invite.recipient === t.peer) ? undefined : t.start)
 export const isGroup = (t, author) => Boolean(t.model.isGroup) || othersIn(t, author).length > 1
 // Counts what others added since this device last showed the thread.
 function unreadIn(t, author) {
@@ -67,6 +84,7 @@ export async function syncPrivateThreads(author) {
         delete t.archived
         await db.put('threads', t, id)
       }
+      if (queuedIn(t.model).length) await api.sendQueued(id)
       await shareWithDevices(api, db, id, author, host)
     }).catch(() => {}) // One unreachable thread must not hide the others.
   }
@@ -246,6 +264,10 @@ async function deliver(api, db, id, peer, inboxOf) {
       thread = await api.sync(id) // Finishes sending an invite that was already saved.
       const invited = () => Object.values(thread.invites).find((invite) =>
         invite.recipient === peer && enrolled(thread.model, invite.key))
+      if (first(thread) && !startOf(thread)) { // Another of our devices got through.
+        await edit((_slot, t) => { delete t.start })
+        return await api.sendQueued(id)
+      }
       if (!invited()) {
         const name = first(thread) ? thread.peerName : slotOf(thread).name
         // An unused claim may have gone stale while we were away.
@@ -272,7 +294,7 @@ async function deliver(api, db, id, peer, inboxOf) {
       const ticket = await api.invitation(thread, invited().key)
       thread = await edit((slot) => { slot.ticket = ticket })
     }
-    if (first(thread)) await api.sendOutbox(id)
+    if (first(thread)) await api.sendQueued(id)
     await depositTicket(slotOf(thread).inbox, peer, slotOf(thread).ticket)
     return edit((_slot, t) => {
       if (first(t)) delete t.start
@@ -292,7 +314,7 @@ async function deliver(api, db, id, peer, inboxOf) {
 // can do this. Each step is saved, so an interruption does not spend another package.
 async function shareWithDevices(api, db, id, author, { client, inbox }) {
   let t = await db.get('threads', id)
-  if (!t?.ready || t.blockedEpoch || t.start) return
+  if (!t?.ready || t.blockedEpoch) return
   const siblings = (await db.get('local', 'siblings')) || []
   const slots = { ...t.siblings }
   const save = async (target, slot) => {
@@ -348,9 +370,10 @@ export async function retryStart(author, id, inboxOf) {
   return withThread(author, (api, db) => resumeAll(api, db, id, inboxOf))
 }
 
-const waiting = (t) => t.start && !t.start.ticket
+const waiting = (t) => Boolean(startOf(t)) && !t.start.ticket
+const queueKey = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('')
 // Before the recipient is in the group they could not decrypt a message, so it
-// waits on this device and follows the invitation.
+// waits, on all our own devices, and follows the invitation.
 export async function sendMessage(author, id, event) {
   return withThread(author, async (api, db) => {
     const t = await db.get('threads', id)
@@ -359,20 +382,14 @@ export async function sendMessage(author, id, event) {
       await db.put('threads', t, id)
     }
     if (waiting(t)) {
-      t.outbox = [...(t.outbox || []), { key: crypto.randomUUID(), event: { at: Math.max(Date.now(), (t.outbox?.at(-1)?.event.at || 0) + 1), ...event } }]
-      t.active = Date.now()
-      await db.put('threads', t, id)
-      return t
+      return api.send(id, { ...event, type: 'queue', key: queueKey() })
     }
-    if (t.outbox?.length) await api.sendOutbox(id)
+    if (queuedIn(t.model).length) await api.sendQueued(id)
     return api.send(id, event)
   })
 }
 export const unqueueMessage = (author, id, key) =>
-  updateThread(author, id, (t) => {
-    // Once sending starts, the front of the queue belongs to the relay receipt.
-    if (waiting(t)) t.outbox = (t.outbox || []).filter((item) => item.key !== key)
-  })
+  withThread(author, (api) => api.send(id, { type: 'unqueue', key }))
 
 // Profile Message: no keys are copied by either person; first
 // contact lands as a request on their side. The thread opens even while its
@@ -404,6 +421,7 @@ export async function startPrivateWith(author, { peer, peerName, ownerName, adve
     const thread = await api.create({
       peer, peerName, ownerName, seen: 0, active: Date.now(),
       start: { inbox: advertisement?.inbox || location.origin },
+      awaiting: { author: peer, name: peerName, inbox: advertisement?.inbox || location.origin },
     })
     return resumeStart(api, db, thread.id)
   })
@@ -491,9 +509,14 @@ export async function pollPrivateInbox(author, inboxOf, own) {
       // Another of our devices may hold the key. Leave it on the relay for that one.
       const keys = await heldPackage(db, data.offerHash)
       if (!keys) continue
-      if (data.sender === author) { // Signed by this identity, so one of our devices sent it.
+      const joined = await db.get('threads', data.id)
+      if (data.sender === author || (joined && !joined.blockedEpoch)) { // Signed by this identity, so one of our devices sent it.
         try {
-          await joinAsDevice(api, db, author, deposit.ticket, data, keys)
+          // Two of their devices may both have invited us.
+          if (joined && !joined.blockedEpoch) {
+            await api.join(deposit.ticket, keys, data.owner)
+            await dropPackage(db, keys.offer)
+          } else await joinAsDevice(api, db, author, deposit.ticket, data, keys)
         } catch (error) {
           if (lost(error)) continue // Still on the relay for the next check.
         }
@@ -522,6 +545,12 @@ async function joinAsDevice(api, db, author, ticket, data, keys) {
   const t = await db.get('threads', data.id)
   const others = othersIn(t, author)
   t.peer = !isGroup(t, author) && others.length ? others[0] : undefined
+  const { awaiting } = t.model
+  if (awaiting && !others.length) { // Not reached yet. This device can keep trying too.
+    t.peer = awaiting.author
+    t.peerName = awaiting.name
+    t.start = { inbox: awaiting.inbox || location.origin }
+  }
   t.seen ??= 0
   t.active = Date.now()
   await db.put('threads', t, data.id)
@@ -537,7 +566,12 @@ async function listRequests(db, author) {
       requests.push({ id: key.slice('request:'.length), ...request })
     } catch {} // Saved by an older client that did not check signatures.
   }
-  return requests.sort((a, b) => a.received - b.received)
+  // Two of their devices may both have invited us to the same conversation.
+  const seen = new Set()
+  return requests.sort((a, b) => a.received - b.received).filter(({ ticket }) => {
+    const { id } = JSON.parse(ticket).data
+    return !seen.has(id) && seen.add(id)
+  })
 }
 export async function privateRequests(author) {
   if (!author) return []
@@ -547,6 +581,10 @@ export async function privateRequests(author) {
   } finally {
     db.close()
   }
+}
+async function dropRequests(db, thread) {
+  for (const key of await db.localKeys()) if (key.startsWith('request:'))
+    if (JSON.parse((await db.get('local', key)).ticket).data.id === thread) await db.delete('local', key)
 }
 export async function acceptRequest(author, request, ownerName) {
   return withThread(author, async (api, db) => {
@@ -559,7 +597,7 @@ export async function acceptRequest(author, request, ownerName) {
     saved.active = Date.now()
     saved.peerName = ownerName || data.owner.slice(0, 8) + '…'
     await db.put('threads', saved, thread.id)
-    await db.delete('local', 'request:' + request.id)
+    await dropRequests(db, thread.id)
     await dropPackage(db, keys.offer)
     await announce(api, thread.id)
     return db.get('threads', thread.id)
@@ -572,6 +610,6 @@ export async function declineRequest(author, request) {
       const keys = await heldPackage(db, JSON.parse(request.ticket).data.offerHash)
       if (keys) await dropPackage(db, keys.offer)
     } catch {}
-    await db.delete('local', 'request:' + request.id)
+    await dropRequests(db, JSON.parse(request.ticket).data.id)
   })
 }

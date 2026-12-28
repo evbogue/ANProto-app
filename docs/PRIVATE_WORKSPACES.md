@@ -16,7 +16,7 @@ Private messages are on by default. Once someone has an identity, each of their 
 - An invitation goes to the device that checked in most recently. Other devices of the same identity do not see the request, but they get the conversation once it is accepted. A pending invitation expires from the relay after 30 days.
 - The relay accepts one deposit per claimed package. Clients verify the owner's signature before showing a request, and show the name from the owner's signed profile together with their key.
 - A thread opens even if its invitation has not been delivered. It says so and keeps retrying.
-- Messages to someone who has not opened an updated app yet, or who turned new conversations off, wait in the sender's browser and follow the invitation once they can be reached.
+- Messages to someone who has not opened an updated app yet, or who turned new conversations off, wait on all the sender's devices and follow the invitation once they can be reached. Whichever device gets through first delivers them, and each arrives once.
 - The app fetches new activity for every thread when it checks its inbox, and shows unread counts in Workspaces.
 - Archiving hides a thread on this device only and tells nobody. It returns when someone else writes, or when you write in it.
 - Members can join from a different site than the owner's: the thread stays on the relay where it was created.

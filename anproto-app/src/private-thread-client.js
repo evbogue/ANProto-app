@@ -1,6 +1,6 @@
 import { an } from '../../shared/vendor/anproto/an.js'
 import * as mls from './private-mls.js'
-import { newThread, applyEvent, enrolled, devicesOf, notice, snapshot } from './private-events.js'
+import { newThread, applyEvent, enrolled, devicesOf, notice, snapshot, queuedIn } from './private-events.js'
 
 const day = 86400000
 const renewAfter = day // A sender renews its keys before writing if they are older than this,
@@ -84,9 +84,11 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     const event = { at: tick(t), ...content }
     const id = await put(t, await mls.seal(structuredClone(t.send.group), event))
     t.send.count++
-    applyEvent(t.model, { author, key: clientKey, trusted: true }, event, id)
-    return id
+    applyEvent(t.model, { author, key: clientKey, trusted: true }, event, t.out.at(-1).shows = await eventId(author, event, id))
   }
+  // Two of my devices may both send a message that was waiting. It has one ID.
+  const eventId = async (who, event, id) =>
+    event.type === 'message' && typeof event.key === 'string' ? hash(who + '\n' + event.key) : id
   async function flush(t) {
     while (t.out.length) {
       const { log, secret, pos, id, envelope, welcome } = t.out[0]
@@ -246,7 +248,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       if (offer?.key !== log.key) return
     }
     const before = t.model.messages.length
-    if (!applyEvent(t.model, { author: log.author, key: log.key, trusted: log.author === author, first }, event, id)) return
+    if (!applyEvent(t.model, { author: log.author, key: log.key, trusted: log.author === author, first }, event, await eventId(log.author, event, id))) return
     t.clock = Math.max(t.clock || 0, event.at)
     if (t.model.messages.length > before) t.active = Date.now()
     if (event.type === 'update') await remember(log, log.group, event.at)
@@ -298,11 +300,12 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
 
   // Extra fields are saved with the thread from its first write, so an
   // interrupted start always knows whom it was for.
-  async function create(extra = {}) {
+  async function create({ awaiting, ...extra } = {}) {
     const token = random(), id = await hash(token), keys = await mls.newPackage(client)
     const t = blank({ ...extra, id, token, owner: author, seq: 0 })
     const at = tick(t)
     t.model.devices[clientKey] = { author, on: true, at, offer: keys.offer, fresh: at }
+    if (awaiting) t.model.awaiting = awaiting
     t.packages = [keys]
     t.ready = true
     await startSendGroup(t)
@@ -330,8 +333,10 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       const at = tick(t)
       content = { type: 'state', people: { [author]: { on: false, left: true, at, off: at } } }
     } else if (content.type === 'reaction' && !t.model.messages.some((message) => message.id === content.target)) throw denied()
-    else if (!['message', 'reaction', 'joined'].includes(content.type) ||
-        !applyEvent(structuredClone(t.model), { author, key: clientKey }, { at: Date.now(), ...content }, 'preview')) throw denied()
+    else if (!['message', 'reaction', 'joined', 'queue', 'unqueue'].includes(content.type) ||
+        !applyEvent(structuredClone(t.model), { author, key: clientKey, trusted: true }, { at: Date.now(), ...content }, 'preview')) throw denied()
+    // Someone else is here now, so nothing may wait where they could read it.
+    if (content.type === 'queue' && Object.keys(t.model.roles).length) content = { ...content, type: 'message' }
     await reconcile(t, true)
     if (members(t).length && (Date.now() - t.send.renewed > renewAfter || t.send.count >= renewCount)) await renew(t)
     await say(t, content)
@@ -341,13 +346,12 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     await flush(t).catch((error) => { if (!lost(error)) throw error })
     return t
   }
-  // Send messages written before the recipient could be invited. They leave the
-  // outbox in the same write that seals them, so none is sent twice.
-  async function sendOutbox(id) {
+  // Send messages written before the recipient could be invited.
+  async function sendQueued(id) {
     const t = await sync(id)
-    if (t.outbox?.length) {
-      for (const { event } of t.outbox) await say(t, event)
-      t.outbox = []
+    const waiting = queuedIn(t.model)
+    if (waiting.length && !t.blockedEpoch && Object.keys(t.model.roles).length) {
+      for (const item of waiting) await say(t, { ...item, type: 'message' })
       await save(id, t)
       await flush(t)
     }
@@ -432,5 +436,5 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     await flush(t)
     return t
   }
-  return { create, sync, send, sendOutbox, invite, invitation, join, remove }
+  return { create, sync, send, sendQueued, invite, invitation, join, remove }
 }

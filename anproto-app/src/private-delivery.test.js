@@ -217,7 +217,7 @@ for (const when of [null, 'before', 'after']) {
     await write(alice, thread.id, 'one')
     const queued = await write(alice, thread.id, 'oops')
     await write(alice, thread.id, 'two')
-    await as(alice, (author) => app.unqueueMessage(author, thread.id, queued.outbox[1].key))
+    await as(alice, (author) => app.unqueueMessage(author, thread.id, Object.entries(queued.model.queued).find(([, item]) => item.text === 'oops')[0]))
     for (let i = 0; i < 70; i++) await poll(alice) // Waiting must not use up Bob's hourly invitations.
     await enable(bob)
     if (when) {
@@ -528,6 +528,88 @@ test('my conversations reach my other device, whoever started them', async (t) =
   assert.ok(seq > 0)
   await check(friend, laptop, phone, friendPhone)
   assert.equal((await look(laptop, id)).seq, seq)
+})
+
+const queued = async (who, id) => Object.values((await look(who, id)).model.queued).sort((a, b) => a.at - b.at).map((item) => item.text)
+const cancel = async (who, id, text) => {
+  const [key] = Object.entries((await look(who, id)).model.queued).find(([, item]) => item.text === text)
+  return as(who, (author) => app.unqueueMessage(author, id, key))
+}
+
+test('a conversation with someone not reachable yet is on all my devices, and any of them delivers it', async (t) => {
+  relay(t)
+  const laptop = await device(), phone = await device(laptop.keypair), muse = await device()
+  await check(phone, laptop)
+  const { id } = await start(laptop, muse)
+  await write(laptop, id, 'one')
+  await write(laptop, id, 'never mind')
+  await check(laptop, phone)
+  const [mine] = await threadsOf(phone)
+  assert.deepEqual([mine.id, mine.peer], [id, muse.author])
+  assert.equal((await start(phone, muse)).id, id)
+  assert.ok(app.startOf(await look(phone, id)), 'the phone says it is waiting too')
+  await write(phone, id, 'two')
+  await cancel(phone, id, 'never mind')
+  await check(laptop, phone)
+  for (const who of [laptop, phone]) assert.deepEqual(await queued(who, id), ['one', 'two'])
+  // Muse opens the app while only the phone is around.
+  await poll(muse)
+  await check(phone)
+  const [request] = await poll(muse)
+  await accept(muse, request)
+  assert.deepEqual(await read(muse, id), ['one', 'two'])
+  assert.ok(![...muse.rows.values()].some((row) => inspect(row, { depth: null, maxStringLength: null }).includes('never mind')))
+  await check(laptop)
+  assert.equal(app.startOf(await look(laptop, id)), undefined)
+  assert.deepEqual(await queued(laptop, id), [])
+  await write(laptop, id, 'three')
+  await write(muse, id, 'hi')
+  for (const who of [laptop, phone, muse]) assert.deepEqual(await read(who, id), ['one', 'two', 'three', 'hi'])
+})
+
+test('two of my devices delivering at once still send each message once', async (t) => {
+  relay(t)
+  const laptop = await device(), phone = await device(laptop.keypair), muse = await device()
+  await check(phone, laptop)
+  const { id } = await start(laptop, muse)
+  await write(laptop, id, 'one')
+  await write(laptop, id, 'two')
+  await check(laptop, phone, laptop)
+  await poll(muse)
+  // Neither hears from the other while it invites Muse and sends.
+  const real = globalThis.fetch
+  globalThis.fetch = async (url, options) => options?.method === 'GET' ? Response.json([]) : real(url, options)
+  await poll(laptop)
+  await poll(phone)
+  globalThis.fetch = real
+  const requests = await poll(muse)
+  assert.equal(requests.length, 1, 'one conversation, one request')
+  await accept(muse, requests[0])
+  await check(laptop, phone, muse, laptop, phone, muse)
+  for (const who of [laptop, phone, muse]) assert.deepEqual(await read(who, id), ['one', 'two'])
+  const ids = []
+  for (const who of [laptop, phone, muse]) ids.push((await look(who, id)).model.messages.map((m) => m.id))
+  assert.deepEqual(ids[1], ids[0])
+  assert.deepEqual(ids[2], ids[0])
+  assert.equal((await as(muse, app.privateRequests)).length, 0)
+  for (const [who, text] of [[muse, 'm'], [phone, 'p'], [laptop, 'l']]) await write(who, id, text)
+  for (const who of [laptop, phone, muse]) assert.deepEqual((await read(who, id)).slice(-3), ['m', 'p', 'l'])
+})
+
+test('a waiting conversation saved by the first release keeps its messages', async (t) => {
+  relay(t)
+  const laptop = await device(), phone = await device(laptop.keypair), muse = await device()
+  await check(phone, laptop)
+  const { id } = await start(laptop, muse)
+  const row = laptop.rows.get('threads|' + JSON.stringify([laptop.author, id]))
+  for (const field of ['queued', 'unqueued', 'awaiting']) delete row.model[field]
+  row.outbox = [{ key: crypto.randomUUID(), event: { type: 'message', text: 'from before', at: Date.now() } }]
+  await check(laptop, phone)
+  assert.deepEqual(await queued(phone, id), ['from before'])
+  await poll(muse)
+  await check(phone)
+  await accept(muse, (await poll(muse))[0])
+  assert.deepEqual(await read(muse, id), ['from before'])
 })
 
 test('two of my devices adding a third at once settle on one', async (t) => {

@@ -438,7 +438,37 @@ try {
     await laptop.getByRole('button', { name: /^Members, 2/ }).click()
     assert.equal(await laptop.getByText('· 2 devices', { exact: false }).count(), 2)
     await shot(laptop, 'own-device-laptop')
-    mark('two devices each, exchanging keys by themselves')
+    await laptop.keyboard.press('Escape')
+
+    // Judy has not opened the app. What waits for her is on both devices, and the
+    // phone delivers it with the laptop closed.
+    const judy = await an.gen()
+    const saved = await fetch(here + '/api/application', { method: 'POST',
+      body: JSON.stringify(await createProtocol({ an, yaml }).compose(judy, 'I am Judy', { name: 'Judy' })) })
+    assert.ok(saved.ok)
+    await laptop.goto(here + '/#' + judy.slice(0, 44))
+    await laptop.reload()
+    await laptop.getByRole('button', { name: 'Message', exact: true }).click()
+    await laptop.getByText("can't be reached yet", { exact: false }).waitFor()
+    await say(laptop, 'waiting for Judy')
+    const waiting = new URL(laptop.url()).hash
+    await check(laptop)
+    await showWorkspaces(phone)
+    await laptop.waitForTimeout(500)
+    await thread(phone, waiting)
+    await phone.getByText("can't be reached yet", { exact: false }).waitFor()
+    await phone.getByText('Waiting to send').waitFor()
+    await say(phone, 'also from the phone')
+    await shot(phone, 'waiting-shared')
+    await laptop.close()
+    const judyPage = await open(here, judy)
+    await enable(judyPage)
+    await phone.getByRole('button', { name: 'Retry now' }).click()
+    await phone.getByText("can't be reached yet", { exact: false }).waitFor({ state: 'detached' })
+    await judyPage.goto(here + '/#private/requests')
+    await judyPage.getByRole('button', { name: 'Accept' }).click()
+    for (const text of ['waiting for Judy', 'also from the phone']) await sent(judyPage, text).waitFor()
+    mark('two devices each, exchanging keys and waiting messages by themselves')
   }
   await Promise.all([deliverAndArchive(), writeBeforeEnabled(), groups(), ownDevices()])
   console.log('Cross-site invitation, delivery retry and two-device routing, key exchange between own devices, archiving, waiting messages and groups passed.')
@@ -446,7 +476,7 @@ try {
   await browser?.close()
   for (const app of apps) if (app.exitCode === null && app.signalCode === null) {
     const exited = once(app, 'exit')
-    app.kill()
+    app.kill('SIGKILL') // Disposable. A graceful stop can take most of a minute.
     await exited
   }
   await relay?.stop()

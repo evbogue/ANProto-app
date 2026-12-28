@@ -29,6 +29,8 @@ M. Xue, J. W. Lukefahr and B. Hale, *Distributed MLS*, [draft-xue-distributed-ml
 
 **Rows that arrive early.** Each log is read in its own order. A row that needs another log's update, or whose sender nobody has vouched for yet, waits without holding up the others.
 
+**Waiting messages.** While someone cannot be reached, only the sender's own devices are in the conversation. Messages wait there as encrypted `queue` events. They are sent as ordinary messages after the person is added, so the drafts, and any that were cancelled, are never readable by them. Each has a fixed key. Its ID is derived from the author and that key, so two devices sending the same one produce one message.
+
 **Returning members.** The draft leaves this out (§5). Someone added back starts a new Send Group with a new KeyPackage.
 
 ## Limits

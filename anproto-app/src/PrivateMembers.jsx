@@ -10,6 +10,7 @@ import { AuthorAvatar } from './AuthorAvatar'
 import { ChoosePerson } from './ChoosePerson'
 import { permalinkHref, shortPublicKey } from './messages'
 import { PrivateTime } from './PrivateMessage'
+import { startOf } from './private-browser'
 
 // One line between messages for a change in who can read them.
 export function PrivateNotice({ entry, nameOf, owner, isGroup }) {
@@ -39,7 +40,7 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
   const [leaving, setLeaving] = useState(false)
   const { model } = thread
   const manage = Boolean(thread.manager) && !thread.blockedEpoch
-  const pending = { ...thread.adding, ...(thread.start && thread.peer ? { [thread.peer]: thread.start } : {}) }
+  const pending = { ...thread.adding, ...(startOf(thread) && thread.peer ? { [thread.peer]: thread.start } : {}) }
   const keys = [...new Set([model.owner, ...Object.keys(model.roles), ...Object.keys(pending)])]
   const earlier = model.messages.length
   // A one-to-one conversation never grows. Adding someone starts a group instead.

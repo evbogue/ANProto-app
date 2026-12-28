@@ -14,7 +14,7 @@ const validTime = (at) => Number.isSafeInteger(at) && at > 0 && at < Date.now() 
 export function newThread(owner) {
   return {
     owner, people: { [owner]: { on: true, at: 0, off: 0 } }, devices: {}, roles: {},
-    messages: [], reactions: [], unreacted: {}, notices: [], joined: {}, count: 0,
+    messages: [], reactions: [], unreacted: {}, notices: [], joined: {}, count: 0, queued: {}, unqueued: {},
   }
 }
 export function notice(thread, entry) {
@@ -81,6 +81,23 @@ function mergeDevices(thread, sender, devices, trusted) {
   }
 }
 
+// Messages written before the other person can be invited. Only my own devices hear
+// of them. Whichever device gets through sends them, so each has a key that stays
+// the same however many devices do.
+const queueKey = /^[a-f0-9]{64}$/
+export const queuedIn = (thread) =>
+  Object.entries(thread.queued).map(([key, item]) => ({ key, ...item })).sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1))
+function queue(thread, key, { text, reply, at }) {
+  if (!queueKey.test(key) || thread.unqueued[key] || !validTime(at)) return
+  if (typeof text !== 'string' || text.length > 16000 || !text.trim()) return
+  thread.queued[key] = { text, reply: typeof reply === 'string' ? reply : null, at }
+}
+function unqueue(thread, key) {
+  if (!queueKey.test(key)) return
+  thread.unqueued[key] = true
+  delete thread.queued[key]
+}
+
 // `from` is { author, key, trusted, first }. The sender is whoever owns the Send Group.
 export function applyEvent(thread, from, event, id) {
   const { author } = from
@@ -101,14 +118,26 @@ export function applyEvent(thread, from, event, id) {
       }
       thread.isGroup = true
     }
+    if (from.trusted) {
+      if (event.awaiting && publicKey.test(event.awaiting.author)) thread.awaiting = event.awaiting
+      for (const key of Object.keys(event.unqueued || {})) unqueue(thread, key)
+      for (const [key, item] of Object.entries(event.queued || {})) queue(thread, key, item)
+    }
     return true
   }
   if (event.type === 'update') {
     mergeDevices(thread, author, { [from.key]: { ...thread.devices[from.key], offer: event.offer, fresh: at } }, false)
     return true
   }
+  if (event.type === 'queue' || event.type === 'unqueue') {
+    if (!from.trusted) return false
+    if (event.type === 'queue') queue(thread, event.key, event)
+    else unqueue(thread, event.key)
+    return true
+  }
   if (event.type === 'message') {
     if (typeof event.text !== 'string' || event.text.length > 16000 || !event.text.trim()) return false
+    if (from.trusted && event.key) unqueue(thread, event.key)
     if (thread.messages.some((message) => message.id === id)) return false
     thread.messages.push({ id, author, text: event.text, reply: typeof event.reply === 'string' ? event.reply : null, at, n: ++thread.count })
     thread.messages.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
@@ -142,5 +171,7 @@ export function snapshot(thread) {
     devices: Object.fromEntries(Object.entries(thread.devices).map(([key, { offer, ...device }]) =>
       [key, enrolled(thread, key) ? { ...device, offer } : device])),
     ...(thread.isGroup ? { title: { text: thread.title || '', at: thread.titled } } : {}),
+    // Only while nobody but me is here to read it.
+    ...(Object.keys(thread.roles).length ? {} : { awaiting: thread.awaiting, queued: thread.queued, unqueued: thread.unqueued }),
   }
 }

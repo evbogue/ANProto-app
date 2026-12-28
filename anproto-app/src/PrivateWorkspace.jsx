@@ -11,15 +11,17 @@ import { permalinkHref, shortPublicKey } from './messages'
 import { peopleNames } from './private-names'
 import { PrivateMembers, PrivateNotice } from './PrivateMembers'
 import { PrivateBadge, PrivateMessage } from './PrivateMessage'
-import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, joinWithTicket, leaveThread, inviteByCode, isGroup, othersIn } from './private-browser'
-import { devicesOf, enrolled } from './private-events'
+import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, joinWithTicket, leaveThread, inviteByCode, isGroup, othersIn, startOf } from './private-browser'
+import { devicesOf, enrolled, queuedIn } from './private-events'
 
 const field = 'w-full rounded-md border bg-background p-2'
 const section = 'space-y-3 rounded-lg border p-4'
 export default function PrivateWorkspace({ id, author, profiles, choose }) {
   const [thread, setThread] = useState(null)
   const members = thread ? devicesOf(thread.model) : []
-  const unsent = new Set((thread?.out || []).map((row) => row.id))
+  const unsent = new Set((thread?.out || []).map((row) => row.shows || row.id))
+  const queued = thread ? queuedIn(thread.model) : []
+  const start = thread && startOf(thread)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const inputKey = 'wiredove-shadcn:private-input:' + author + ':' + id
@@ -47,7 +49,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
   const [sending, setSending] = useState(false)
   const composer = useRef(null)
   const composerCard = useRef(null)
-  const messageCount = (thread?.model.messages.length || 0) + (thread?.outbox?.length || 0)
+  const messageCount = (thread?.model.messages.length || 0) + queued.length
   const shown = useRef(0)
   useEffect(() => {
     // Open at the latest message. After that follow new ones only for a reader who
@@ -55,7 +57,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
     if (!messageCount || messageCount === shown.current || !composerCard.current?.offsetParent) return
     const page = document.documentElement
     const nearEnd = page.scrollHeight - window.innerHeight - window.scrollY < 480
-    const mine = thread.outbox?.length || thread.model.messages.at(-1)?.author === author
+    const mine = queuedIn(thread.model).length || thread.model.messages.at(-1)?.author === author
     if (!shown.current || nearEnd || mine) window.scrollTo({ top: page.scrollHeight, behavior: 'instant' })
     shown.current = messageCount
   }, [messageCount, thread, author])
@@ -162,7 +164,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
     return () => { current = false }
   }, [author, requesting])
   const inboxOf = (key) => profiles?.get(key)?.private?.value?.inbox
-  const uninvited = Boolean(thread?.start && !thread.start.ticket)
+  const uninvited = Boolean(start && !start.ticket)
   async function run(action, locked = true) {
     if (lock.current) return false
     lock.current = true
@@ -237,17 +239,17 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
       </header>
       {error && <p role="alert">{error}</p>}
       {thread?.blockedEpoch && <p role="status">{thread.left ? 'You left.' : 'You are no longer in this conversation.'} You can still read what you received before.</p>}
-      {thread?.start && (
+      {start && (
         <div role="status" className={section}>
           <p>
-            {thread.start.failed
+            {start.failed
               ? `This invitation can't be delivered. Start again from ${thread.peerName || 'their'}${thread.peerName ? '’s' : ''} profile.`
-              : thread.start.ticket
+              : start.ticket
                 ? `The invitation to ${thread.peerName || 'them'} hasn't been delivered yet. It will retry automatically.`
-                : `${thread.peerName || 'This person'} ${thread.start.code === 'closed' ? "isn't accepting new private conversations" : "can't be reached yet"}. Write now and it sends when they can be reached. Keep this browser’s data, and open the app now and then.`}
+                : `${thread.peerName || 'This person'} ${start.code === 'closed' ? "isn't accepting new private conversations" : "can't be reached yet"}. Write now and it sends when they can be reached. Any of your devices can deliver it, so open the app now and then.`}
           </p>
-          {thread.start.error && !['not-enabled', 'closed'].includes(thread.start.code) && <p className="text-sm text-muted-foreground">{thread.start.error}</p>}
-          {!thread.start.failed && (
+          {start.error && !['not-enabled', 'closed'].includes(start.code) && <p className="text-sm text-muted-foreground">{start.error}</p>}
+          {!start.failed && (
             <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => retryStart(author, id, inboxOf), false)}>
               Retry now
             </Button>
@@ -337,10 +339,10 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                     </li>,
                   ])}
                   {noticesAt(thread.model.messages.length)}
-                  {(thread.outbox || []).map(({ key, event }) => (
+                  {queued.map(({ key, text, reply, at }) => (
                     <li key={key}>
-                      <PrivateMessage waiting={uninvited} message={{ id: key, author, text: event.text, at: event.at }} name={publicName(author)}
-                        image={profileOf(author)?.image?.value} profiles={profiles} identity={author} disabled replyContext={replyContext(event.reply)}
+                      <PrivateMessage waiting={uninvited} message={{ id: key, author, text, at }} name={publicName(author)}
+                        image={profileOf(author)?.image?.value} profiles={profiles} identity={author} disabled replyContext={replyContext(reply)}
                         onRemove={() => run(() => unqueueMessage(author, id, key), false)} />
                     </li>
                   ))}
