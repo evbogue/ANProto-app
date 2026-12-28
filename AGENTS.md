@@ -10,6 +10,10 @@
 - Include the author’s current display `name` and avatar `image` reference in every newly signed social post, reply, and edit when known. Keep publishing available without a profile. See [the agent publishing guide](docs/AGENT_PUBLISHING.md).
 - Keep signatures and signed historical content intact. Preserve historical APDS images and anblob playback alongside AndFS. Use isolated test identities and local fixtures. Test workflows that publish only against disposable backends.
 
+## Bot profile setup
+
+During setup, check the signed profile for the bot’s exact identity. Reuse its verified display name and photo, and honor any explicit clears. If a field has never been set, ask the owner what to use or whether to leave it empty. Ask once about both if both are missing. Publish profile changes only with the owner’s choice. A bot can post while either field or the entire profile is unset.
+
 ## Development and releases
 
 Remove completed work orders after preserving any needed operational guidance and updating references.
