@@ -76,7 +76,7 @@ function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, 
               <SquarePen /> New message
             </SidebarMenuButton></SidebarMenuItem>
             {showMessageQr && <SidebarMenuItem><SidebarMenuButton onClick={() => { closeDrawer(); showMessageQr() }}>
-              <QrCode aria-hidden="true" /> My message QR code
+              <QrCode aria-hidden="true" /> Message me
             </SidebarMenuButton></SidebarMenuItem>}
             {requests > 0 && <SidebarMenuItem><SidebarMenuButton asChild><a href="#private/requests" onClick={closeDrawer}><Mail /> Requests ({requests})</a></SidebarMenuButton></SidebarMenuItem>}
             {threads.filter(thread => !thread.archived).map(row)}
@@ -509,11 +509,9 @@ export default function App() {
             </DialogContent>
           </Dialog>
           <Dialog open={Boolean(identity && messageQrOpen)} onOpenChange={setMessageQrOpen}>
-            {identity && messageQrOpen && <DialogContent aria-describedby={undefined} className="share-dialog">
-              <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 pr-5">
-                <DialogTitle>Message me</DialogTitle>
-                <ShareQr link={new URL((siteApp ? '/app' : '/') + '?interact=message' + authorHref(identity), location.origin).href} />
-              </div>
+            {identity && messageQrOpen && <DialogContent aria-describedby={undefined} className="share-dialog share-dialog-qr" showCloseButton={false}>
+              <DialogTitle className="sr-only">Message me</DialogTitle>
+              <ShareQr link={new URL((siteApp ? '/app' : '/') + '?interact=message' + authorHref(identity), location.origin).href} />
             </DialogContent>}
           </Dialog>
           <WorkspaceSidebar showMessageQr={identity ? () => setMessageQrOpen(true) : undefined} profile={profile} profiles={profiles} startPrivate={choosePerson} archiveThread={archiveThread} current={privateView ? hash.slice(8) : ''} threads={namedThreads}
