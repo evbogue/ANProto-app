@@ -68,13 +68,16 @@
    on the push permalink itself. Adjacent same-author/same-repo pushes
    join into one container with hairline separators. */
 .git-compact-row { position:relative; min-width:0; }
+/* Keep grouped pushes compact, but reserve comfortable space around each message. */
+.card.git-compact-row, [data-slot="card"].git-compact-row { padding-block:.875rem; }
 .git-compact-row.git-group-first { border-bottom-left-radius:0; border-bottom-right-radius:0; }
 .git-compact-row.git-group-middle { border-radius:0; }
 .git-compact-row.git-group-last { border-top-left-radius:0; border-top-right-radius:0; }
 .git-compact-row.git-group-middle, .git-compact-row.git-group-last { margin-top:-1px; }
-.git-compact-lines { display:grid; gap:.15rem; min-width:0; padding:.1rem 0; }
+.git-compact-lines { display:grid; gap:.375rem; min-width:0; }
+[data-slot="card"].git-compact-row > .git-compact-lines { padding-inline:.75rem; }
 .git-compact-line1 {
-  display:flex; align-items:center; gap:.45rem; min-width:0;
+  display:flex; align-items:center; gap:.45rem; min-width:0; min-height:1.75rem;
   font-size:.82rem; color:var(--muted-foreground); white-space:nowrap;
 }
 .git-compact-line1 .git-destination { font-size:.82rem; flex-wrap:nowrap; min-width:0; flex:1 1 auto; overflow:hidden; }
@@ -83,8 +86,8 @@
 .git-compact-line1 .git-destination > a { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .git-compact-author { font-weight:650; color:var(--foreground); text-decoration:none; flex:none; max-width:32%; overflow:hidden; text-overflow:ellipsis; }
 .git-compact-author:hover, .git-compact-author:focus-visible { text-decoration:underline; text-underline-offset:2px; }
-.git-compact-avatar { width:1.375rem; height:1.375rem; flex:0 0 1.375rem; font-size:.55rem; }
-.git-compact-avatar img { width:1.375rem; height:1.375rem; }
+.git-compact-avatar { width:1.75rem; height:1.75rem; flex:0 0 1.75rem; font-size:.55rem; }
+.git-compact-avatar img { width:1.75rem; height:1.75rem; }
 .git-compact-time { color:inherit; text-decoration:none; flex:none; }
 .git-compact-time:hover, .git-compact-time:focus-visible { text-decoration:underline; text-underline-offset:2px; }
 .git-compact-reactions { display:inline-flex; gap:.4rem; flex:none; font-size:.78rem; }
@@ -100,11 +103,12 @@
 .git-compact-expand[aria-expanded="true"] svg,
 details.git-compact-details[open] > .git-compact-expand svg { transform:rotate(90deg); }
 .git-compact-line2 {
-  display:flex; align-items:baseline; gap:.55rem; min-width:0;
-  margin-left:1.825rem; font-size:.9rem;
+  display:flex; align-items:center; gap:.55rem; min-width:0; min-height:1.5rem;
+  margin-left:2.2rem; font-size:.9rem;
 }
 .git-compact-subject {
-  min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  min-width:0; flex:1; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical;
+  -webkit-line-clamp:2; overflow-wrap:anywhere; line-height:1.35;
   color:inherit; font-weight:550; text-decoration:none; padding-block:.15rem;
 }
 .git-compact-subject:hover, .git-compact-subject:focus-visible { text-decoration:underline; text-underline-offset:2px; }
@@ -117,8 +121,8 @@ details.git-compact-details[open] > .git-compact-expand svg { transform:rotate(9
 .git-compact-diff { font-size:.8rem; }
 .git-compact-hash:hover, .git-compact-diff:hover,
 .git-compact-hash:focus-visible, .git-compact-diff:focus-visible { color:var(--foreground); }
-.git-compact-expanded { display:grid; gap:.35rem; min-width:0; margin-top:.45rem; }
-details.git-compact-details > .git-compact-expand { position:absolute; top:.55rem; right:.55rem; margin:0; }
+.git-compact-expanded { display:grid; gap:.35rem; min-width:0; margin-top:.65rem; }
+details.git-compact-details > .git-compact-expand { position:absolute; top:.75rem; right:.55rem; margin:0; }
 .git-compact-row:has(> details.git-compact-details) .git-compact-line1 { padding-right:2.1rem; }
 @media (prefers-reduced-motion: reduce) { .git-compact-expand svg { transition:none; } }
 .profile-posts > .git-compact-row.git-group-first,

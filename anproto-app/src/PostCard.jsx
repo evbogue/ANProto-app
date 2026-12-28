@@ -74,7 +74,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
   // Feed/profile lists show pushes as two-line rows; the permalink and
   // thread keep the full card. Expanding a row reveals the full card
   // body, reactions, and social footer in place.
-  const compactGit = Boolean(collapseBody && push && !selected && !replyContext
+  const compactGit = Boolean(collapseBody && visibleGit && !selected && !replyContext
     && !activity?.reposts?.length)
   const gitRows = compactGit ? gitFeedRows(displayGitPost, gitCardLinks(displayGitPost) || gitLinks) : null
   const gitHead = gitRows?.commits[0]
@@ -150,13 +150,13 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
   if (compactGit) {
     const commitHref = gitHead && gitHref({ repo: gitLinks.repo, kind: 'commit', rev: gitHead.hash })
     return (
-      <Card size="sm" className={'git-compact-row min-w-0 gap-0 py-2.5' + groupClass + (selected ? ' ring-muted-foreground/40' : '')}>
-        <div className="git-compact-lines px-3">
+      <Card size="sm" className={'git-compact-row min-w-0 gap-0' + groupClass + (selected ? ' ring-muted-foreground/40' : '')}>
+        <div className="git-compact-lines">
           <div className="git-compact-line1">
             <AuthorAvatar name={author} image={profile?.image?.value ?? post.parsed.image}
-              className="size-[1.375rem]" fallbackClassName="text-[9px]" />
+              className="git-compact-avatar" fallbackClassName="text-xs" />
             <a className="git-compact-author" href={permalinkHref(post.author)}>{author}</a>
-            <ArrowRight aria-label="pushed to" className="git-push-verb size-3.5 shrink-0" />
+            <ArrowRight aria-label={git === 'Repository' ? 'repository' : 'published to'} className="git-push-verb size-3.5 shrink-0" />
             {destination}
             <span aria-hidden="true">·</span>
             <a className="git-compact-time" href={permalinkHref(post.id)}>
@@ -164,7 +164,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
             </a>
             {reactions.length > 0 && <span className="git-compact-reactions" aria-label="Reactions">
               {reactions.slice(0, 3).map(([emoji, rows]) =>
-                <span key={emoji}>{emoji} {rows.length}</span>)}
+                <span key={emoji}>{emoji}{rows.length > 1 ? ' ' + rows.length : ''}</span>)}
             </span>}
             {replyCount > 0 && <span className="git-compact-reactions">{replyCount} {replyCount === 1 ? 'reply' : 'replies'}</span>}
             <button type="button" className="git-compact-expand" aria-expanded={gitExpanded}
@@ -176,8 +176,9 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
           <div className="git-compact-line2">
             {gitHead
               ? <a className="git-compact-subject" href={commitHref} title={gitHead.subject || 'View commit'}>{gitHead.subject || 'View commit'}</a>
-              : <span className="git-compact-subject">{displayGitPost.gitPending ? 'Revision pending recovery' : 'View repository'}</span>}
-            {displayGitPost.gitPending
+              : displayGitPost.gitPending ? <span role="status" className="git-compact-subject text-muted-foreground">Revision pending recovery</span>
+                : <a className="git-compact-subject" href={gitLinks.repository}>{(typeof post.parsed.description === 'string' && post.parsed.description.trim()) || 'View repository'}</a>}
+            {displayGitPost.gitPending && gitHead
               ? <span role="status" className="git-compact-pending">pending recovery</span>
               : gitRows.count > 1 && <span className="git-compact-more">+{gitRows.count - 1} {gitRows.count === 2 ? 'commit' : 'commits'}</span>}
             {gitHead && <>

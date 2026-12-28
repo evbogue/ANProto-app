@@ -161,15 +161,16 @@ function gitCard(post, ctx) {
       + '<button type="button" class="git-commit-action git-commit-hash" data-copy="' + escape(hash) + '" data-copy-label="Copy commit hash" title="Copy full commit hash" aria-label="Copy full commit hash ' + escape(hash) + '"><code>' + escape(hash.slice(0, 7)) + '</code>' + copyIcon + '</button>'
       + '<a class="git-commit-action" href="' + href + '" title="View commit diff" aria-label="View diff for commit ' + escape(hash) + '">' + gitDiffIcon + '<span>Diff</span></a></span></li>'
   }).join('') + '</ul>'
-  return {
-    push, destination, commits, count, links,
-    byline: push ? '<span class="git-byline-arrow" aria-label="pushed to">→</span>' + destination : '',
-    body: '<div class="git-feed-body">' + (push ? '' : destination)
+  const body = (includeDestination) => '<div class="git-feed-body">' + (includeDestination ? destination : '')
       + (commits.length ? '<div class="git-commit-list">' : '')
       + (count > 1 ? '<div class="git-batch-heading"><strong>' + count + ' commits</strong>'
         + (links.comparison ? '<a href="' + appLink(links.comparison) + '">Compare push</a>' : '') + '</div>' : '')
       + (commits.length ? rows(commits.slice(0, 3)) : '')
-      + (commits.length > 3 ? '<details class="git-more"><summary><span class="git-more-label">Show ' + (commits.length - 3) + ' more</span><span class="git-fewer-label">Show fewer commits</span></summary>' + rows(commits.slice(3)) + '</details>' : '') + (commits.length ? '</div>' : '') + '</div>',
+      + (commits.length > 3 ? '<details class="git-more"><summary><span class="git-more-label">Show ' + (commits.length - 3) + ' more</span><span class="git-fewer-label">Show fewer commits</span></summary>' + rows(commits.slice(3)) + '</details>' : '') + (commits.length ? '</div>' : '') + '</div>'
+  return {
+    push, destination, commits, count, links,
+    byline: push ? '<span class="git-byline-arrow" aria-label="pushed to">→</span>' + destination : '',
+    body: body(!push), compactBody: body(false),
     description: commits[0]?.subject || (commits.length ? 'View commit ' + commits[0].hash.slice(0, 7) : name),
   }
 }
@@ -247,35 +248,36 @@ function card(post, ctx, depth = null, gitGroup = null) {
   // Profile/feed lists show pushes as two-line rows (app parity); the
   // permalink thread keeps the full card. A no-JS details expander
   // reveals commits, reactions, and the social footer in place.
-  if (git?.push && depth === null) {
+  if (git && depth === null) {
     const head = git.commits[0]
     const commitHref = head && escape(ctx.appHref('git/' + git.links.repo + '/commit?rev=' + head.hash))
     const groupClass = gitGroup
       ? ' git-group-' + (gitGroup.first ? 'first' : gitGroup.last ? 'last' : 'middle') : ''
     const reactionSummary = reactions.length
       ? '<span class="git-compact-reactions" aria-label="Reactions">'
-        + reactions.slice(0, 3).map(([emoji, rows]) => '<span>' + escape(emoji) + ' ' + rows.length + '</span>').join('') + '</span>' : ''
+        + reactions.slice(0, 3).map(([emoji, rows]) => '<span>' + escape(emoji) + (rows.length > 1 ? ' ' + rows.length : '') + '</span>').join('') + '</span>' : ''
     return `<article class="card git-compact-row${groupClass}">
     <div class="git-compact-lines">
       <div class="git-compact-line1">
         <a class="avatar git-compact-avatar" href="/${webID(post.author)}" tabindex="-1" aria-hidden="true">${avatar}</a>
         <a class="git-compact-author" href="/${webID(post.author)}">${escape(author)}</a>
-        <span class="git-byline-arrow" aria-label="pushed to">→</span>${git.destination}
+        <span class="git-byline-arrow" aria-label="${post.parsed.type === 'git-repo' ? 'repository' : 'published to'}">→</span>${git.destination}
         <span aria-hidden="true">·</span>
         <a class="git-compact-time" href="${escape(staticHref)}" aria-label="Posted ${escape(date.toUTCString())}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a>
         ${reactionSummary}${replyCount ? `<span class="git-compact-reactions">${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}</span>` : ''}
       </div>
       <div class="git-compact-line2">
         ${head ? `<a class="git-compact-subject" href="${commitHref}" title="${escape(head.subject || 'View commit')}">${escape(head.subject || 'View commit')}</a>`
-          : '<span class="git-compact-subject">View repository</span>'}
-        ${post.gitPending ? '<span role="status" class="git-compact-pending">pending recovery</span>'
+          : post.gitPending ? '<span role="status" class="git-compact-subject">Revision pending recovery</span>'
+          : '<a class="git-compact-subject" href="' + escape(ctx.appHref(git.links.repository.slice(1))) + '">' + escape(typeof post.parsed.description === 'string' && post.parsed.description.trim() || 'View repository') + '</a>'}
+        ${post.gitPending && head ? '<span role="status" class="git-compact-pending">pending recovery</span>'
           : git.count > 1 ? `<span class="git-compact-more">+${git.count - 1} ${git.count === 2 ? 'commit' : 'commits'}</span>` : ''}
         ${head ? `<a class="git-compact-hash" href="${commitHref}" title="Open exact commit">${escape(head.hash.slice(0, 7))}</a><a class="git-compact-diff" href="${commitHref}" aria-label="View diff for commit ${escape(head.hash)}">Diff</a>` : ''}
       </div>
     </div>
     <details class="git-compact-details">
       <summary class="git-compact-expand" aria-label="Expand push details">${chevronRightIcon}</summary>
-      <div class="git-compact-expanded"><div class="body">${git.body}</div>${footer}</div>
+      <div class="git-compact-expanded"><div class="body">${git.compactBody}</div>${footer}</div>
     </details>
   </article>`
   }

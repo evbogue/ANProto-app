@@ -182,7 +182,12 @@ try {
   const receipt2 = await protocol.compose(gitOwner,'',{anbot:1,type:'git-push-receipt',repo:{format:'anproto',id:repo.id},
     announcement:{id:push2.id,signature:push2.signature,content:push2.content},count:1,commits:[{hash:commit2,subject:'Recover a second subject from signed metadata'}]})
   const update2 = await protocol.compose(gitOwner,'',{anbot:1,type:'git-update',repo:{format:'anproto',id:repo.id},ref,commit:commit2,pushId:receipt2.id,previous:update.id})
-  for (const row of [push, receipt, update, repo, fallback, push2, receipt2, update2]) await deliver(row)
+  const directOwner = await an.gen()
+  await publish(directOwner, '', {name:'Direct writer'})
+  const directRepo = await protocol.compose(directOwner, '', {anbot:1,type:'git-repo',name:'Direct Repo'})
+  const directRevision = await protocol.compose(directOwner, '', {anbot:1,type:'git-update',repo:{format:'anproto',id:directRepo.id},
+    ref, commit:'ab'.repeat(20), name:'Direct writer'})
+  for (const row of [push, receipt, update, repo, fallback, push2, receipt2, update2, directRepo, directRevision]) await deliver(row)
   async function checkGitCard(page, path, staticView) {
     const gitRequests = []
     const request = req => { if (/\/(?:api\/git|andfs\/blocks)\//.test(new URL(req.url()).pathname)) gitRequests.push(req.url()) }
@@ -261,6 +266,27 @@ try {
     assert.deepEqual(gitRequests,[])
     page.off('request',request)
   }
+  async function verifyCompactSpacing(page) {
+    for (const width of [320, 390, 1100]) {
+      await page.setViewportSize({ width, height: 844 })
+      const rows = page.locator('.git-compact-row')
+      await rows.first().waitFor()
+      const spacing = await rows.first().evaluate(row => {
+        const first = row.querySelector('.git-compact-line1').getBoundingClientRect()
+        const second = row.querySelector('.git-compact-line2').getBoundingClientRect()
+        const card = row.getBoundingClientRect()
+        return { top: first.top - card.top, gap: second.top - first.bottom,
+          bottom: card.bottom - second.bottom, height: card.height,
+          left: first.left - card.left, right: card.right - first.right,
+          overflow: document.documentElement.scrollWidth > innerWidth + 1 }
+      })
+      assert.ok(spacing.top >= 13 && spacing.bottom >= 13, JSON.stringify(spacing))
+      assert.ok(spacing.gap >= 5, JSON.stringify(spacing))
+      assert.ok(spacing.left >= 11 && spacing.right >= 11, JSON.stringify(spacing))
+      assert.ok(!spacing.overflow, JSON.stringify(spacing))
+    }
+    await page.setViewportSize({ width: 390, height: 844 })
+  }
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
   // Signed-out static profile uses the same reply card, before client sync.
   const staticContext = await browser.newContext({ viewport: { width: 390, height: 844 },
@@ -281,6 +307,12 @@ try {
   assert.equal(new URL(staticPage.url()).pathname, '/' + staticID(parent))
   await staticPage.getByText('Original parent text', { exact: true }).first().waitFor()
   await checkGitCard(staticPage, '/' + staticID(push.id), true)
+  await staticPage.goto(origin + '/' + staticID(gitWriter.slice(0, 44)))
+  await verifyCompactSpacing(staticPage)
+  await staticPage.goto(origin + '/' + staticID(directOwner.slice(0, 44)))
+  const staticDirect = staticPage.locator('.git-compact-row').filter({hasText:'Direct Repo'})
+  assert.equal(await staticDirect.count(),2,'Repository and direct revision share the compact renderer')
+  await verifyCompactSpacing(staticPage)
   await staticContext.close()
   const staticGitContext = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,colorScheme:'dark',serviceWorkers:'block'})
   await staticGitContext.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort())
@@ -337,6 +369,7 @@ try {
     assert.equal(await partialPage.locator('.git-compact-row.git-group-last').count(),1)
     assert.equal(await compactRows.first().locator('.social-actions').count(),0)
     assert.match(await compactRows.filter({hasText:'Make Git feed cards lightweight'}).innerText(),/\+4 commits/)
+    await verifyCompactSpacing(partialPage)
     const firstRow = compactRows.first()
     const firstBox = await firstRow.boundingBox(), secondBox = await compactRows.nth(1).boundingBox()
     assert.ok(secondBox.y - (firstBox.y + firstBox.height) <= 1, 'grouped rows share one container')
@@ -393,6 +426,11 @@ try {
   await gitPage.waitForURL(url=>url.hash==='#git/'+staticID(repo.id)+'/commit?rev='+commit)
   console.log('Copy full SHA works in app and static; the Diff button opens the exact pinned commit.')
   console.log('Git feed card receipts render on mobile and desktop, signed-out and signed-in, without Git or block requests.')
+  await gitPage.goto(origin+'/app#author/'+encodeURIComponent(directOwner.slice(0,44)))
+  const directRows = gitPage.locator('.git-compact-row').filter({hasText:'Direct Repo'})
+  await directRows.nth(1).waitFor({timeout:15000})
+  assert.equal(await directRows.count(),2,'Repository and direct revision share the compact renderer')
+  await verifyCompactSpacing(gitPage)
   await gitContext.close()
   for (const hidden of [false, true]) {
     const context = await signedInContext()
