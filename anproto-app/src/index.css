@@ -185,6 +185,8 @@
     .media-load:disabled { @apply cursor-progress opacity-70; }
     .media-load-video { @apply min-h-[200px] w-full bg-black; }
     .media-load-video:not(:has(img, video)) { @apply aspect-video; }
+    .media-load-video.media-fitted { aspect-ratio: var(--picture); width: min(100%, calc(70vh * var(--picture))); min-height: 0; margin-inline: auto; }
+    .media-load-video.media-fitted .media-load-poster { width: 100%; height: 100%; object-fit: cover; }
     .media-load-poster { pointer-events: none; @apply mx-auto block max-h-[70vh] w-full rounded-none object-contain; }
     .media-load-play { @apply grid size-14 place-items-center rounded-full bg-black/65; }
     .media-load-video .media-load-play { @apply absolute inset-0 m-auto; }

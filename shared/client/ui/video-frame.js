@@ -127,13 +127,34 @@ export async function trimBars(image, bars, doc = document) {
 
 // Shape a player to its picture. The file is untouched, fullscreen shows all of
 // it, and the crop is removed if a later frame uses the area behind the bars.
-export function fitPlayer(player, bars = null, dimensions = null) {
-  let current = null, checked = 0, stopped = false
+// A cropped still is already the visible picture. Its ratio is useful even
+// when a browser cannot copy decoded video pixels into a canvas (e.g. Android).
+export function fitPlayer(player, bars = null, dimensions = null, posterRatio = null) {
+  let current = null, checked = 0, stopped = false, picture = null
+  const size = () => ({ width: player.videoWidth, height: player.videoHeight })
+  const shape = ratio => {
+    if (!Number.isFinite(ratio) || ratio <= 0) return
+    picture = ratio
+    player.style.setProperty('--picture', String(ratio))
+    player.classList.add('media-fitted')
+  }
+  const inferBars = () => {
+    const { width, height } = size()
+    if (!width || !height || !picture) return null
+    const native = width / height
+    const next = { x: Math.max(0, (1 - picture / native) / 2), y: Math.max(0, (1 - native / picture) / 2) }
+    return next.x > 0.015 || next.y > 0.015 ? next : null
+  }
+  const setPosterRatio = ratio => {
+    if (!Number.isFinite(ratio) || ratio <= 0) return
+    shape(ratio)
+    current = inferBars()
+    stopped = false
+  }
   const apply = (next, width, height) => {
     if (!next?.x && !next?.y) return
     current = next
-    player.style.setProperty('--picture', String((width * (1 - 2 * next.x)) / (height * (1 - 2 * next.y))))
-    player.classList.add('media-fitted')
+    shape((width * (1 - 2 * next.x)) / (height * (1 - 2 * next.y)))
   }
   const check = () => {
     if (stopped || player.readyState < 2 || (current && Date.now() - checked < 500)) return
@@ -142,14 +163,29 @@ export function fitPlayer(player, bars = null, dimensions = null) {
     try { seen = measureBars(player, player.videoWidth, player.videoHeight, player.ownerDocument) } catch { stopped = true; return }
     if (!seen) return
     if (!current) { apply(seen, player.videoWidth, player.videoHeight); stopped = !current; return }
-    if (seen.x < current.x - 0.015 || seen.y < current.y - 0.015) {
+    // A later frame may use the bars. Only the real decoded picture, not
+    // missing or blank canvas pixels, can invalidate the initial crop.
+    if ((current.x > 0.015 || current.y > 0.015) &&
+        (seen.x < current.x - 0.015 || seen.y < current.y - 0.015)) {
       stopped = true
-      player.classList.remove('media-fitted')
+      current = null
+      shape(player.videoWidth / player.videoHeight)
     }
   }
-  if (bars && dimensions) apply(bars, dimensions.width, dimensions.height)
+  const metadata = () => {
+    if (picture) current ||= inferBars()
+    else if (player.videoWidth && player.videoHeight) {
+      // Even an untrimmed portrait video should use its intrinsic shape.
+      shape(player.videoWidth / player.videoHeight)
+      // Leave current null so a later frame can still reveal baked-in bars.
+    }
+    check()
+  }
+  if (posterRatio) setPosterRatio(posterRatio)
+  else if (bars && dimensions) apply(bars, dimensions.width, dimensions.height)
+  if (player.readyState >= 1) metadata()
+  player.addEventListener('loadedmetadata', metadata)
   for (const event of ['loadeddata', 'canplay', 'seeked', 'timeupdate']) player.addEventListener(event, check)
-  // The first frame may already be loaded, or not yet available to a canvas.
-  check()
-  if (!current) for (const wait of [300, 1500]) setTimeout(() => { if (player.isConnected) check() }, wait)
+  for (const wait of [300, 1500]) setTimeout(() => { if (player.isConnected) check() }, wait)
+  return setPosterRatio
 }

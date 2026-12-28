@@ -37,7 +37,7 @@ function renderPlayable(yaml, container, options) {
   container.append(wrap);
   const controller = new AbortController();
   const { signal } = controller;
-  let observer, objectURL, player, posterURL, bars, dimensions, nativeStill;
+  let observer, objectURL, player, posterURL, bars, dimensions, nativeStill, pictureRatio, updatePlayerRatio;
   disposers.set(wrap, () => {
     controller.abort(); observer?.disconnect();
     player?.removeAttribute('src'); player?.load();
@@ -83,6 +83,14 @@ function renderPlayable(yaml, container, options) {
     await showNext();
   }
 
+  function rememberPicture(poster) {
+    if (!poster.naturalWidth || !poster.naturalHeight) return;
+    pictureRatio = poster.naturalWidth / poster.naturalHeight;
+    load.style.setProperty('--picture', String(pictureRatio));
+    load.classList.add('media-fitted');
+    updatePlayerRatio?.(pictureRatio);
+  }
+
   if (video) {
     const showPoster = async () => {
       observer?.disconnect();
@@ -94,7 +102,7 @@ function renderPlayable(yaml, container, options) {
       let usable = false;
       if (signed) {
         poster.src = signed;
-        usable = await poster.decode().then(() => !isBlankImage(poster, poster.naturalWidth, poster.naturalHeight, doc), () => false);
+        usable = await poster.decode().then(() => !isBlankImage(poster, poster.naturalWidth, poster.naturalHeight, doc)).catch(() => false);
       }
       if (!usable) {
         // The site's own still is small and needs neither a worker nor a canvas.
@@ -104,7 +112,7 @@ function renderPlayable(yaml, container, options) {
           poster.src = still;
           const loaded = await poster.decode().then(() => true, () => false);
           if (signal.aborted) return;
-          if (loaded) { load.prepend(poster); return; }
+          if (loaded) { rememberPicture(poster); load.prepend(poster); return; }
         }
         await showNativeStill();
         return;
@@ -116,7 +124,9 @@ function renderPlayable(yaml, container, options) {
       if (trimmed) {
         if (posterURL) URL.revokeObjectURL(posterURL);
         poster.src = posterURL = URL.createObjectURL(trimmed);
+        await poster.decode().catch(() => {});
       }
+      rememberPicture(poster);
       load.prepend(poster);
     };
     if (typeof IntersectionObserver === 'undefined') void showPoster();
@@ -191,7 +201,7 @@ function renderPlayable(yaml, container, options) {
     next.setAttribute('aria-label', name);
     const poster = load.querySelector('img');
     if (poster) next.poster = poster.src;
-    if (video) fitPlayer(next, bars, dimensions);
+    if (video) updatePlayerRatio = fitPlayer(next, bars, dimensions, pictureRatio || Number(nativeStill?.style.getPropertyValue('--picture')));
     next.addEventListener('error', () => {
       if (signal.aborted || next !== player) return;
       if (source.local && sources.length) {
