@@ -2,7 +2,7 @@
 
 ## Outcome
 
-Add **New conversation** and **New shared draft** to the Workspaces sidebar. Both create the same kind of private thread. A conversation opens on messages with an **Add draft** action. A shared draft opens on the editor with the conversation alongside it. Start with one draft per thread. On mobile, let people switch between the conversation and editor.
+Add **New conversation** and **New shared draft** to the existing Workspaces sidebar that the navbar’s **Workspaces** button opens and closes. Put both actions in `WorkspaceSidebar` in `anproto-app/src/App.jsx`, including its mobile drawer. Both create the same kind of private thread. A conversation opens on messages with an **Add draft** action. A shared draft opens on the editor with the conversation alongside it. Start with one draft per thread. On mobile, let people switch between the conversation and editor.
 
 ## Membership and permissions
 
@@ -36,6 +36,7 @@ The owner assigns roles to ANProto public keys. Additional clients for an allowl
 
 Use disposable identities and local relay fixtures.
 
+- On desktop and mobile, open Workspaces from the navbar, confirm both creation actions are visible, close it with the same control, and reopen it. Launch each action from there and check that it opens the intended conversation or editor view.
 - Either entry point opens the same thread model. A person and an agent can exchange replies, add a draft, and submit suggestions. The owner can grant and revoke editing without changing thread membership.
 - An invitee who receives a snapshot sees the current draft and subsequent events. Earlier messages, revisions, and suggestions stay inaccessible. An invite without snapshot sharing admits the member to new activity only.
 - Two clients under one allowlisted identity inherit the same role with distinct MLS credentials. A forged binding, revoked credential, or unlisted identity is rejected. Removing one client preserves the other's membership.
