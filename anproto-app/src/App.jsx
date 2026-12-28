@@ -2,10 +2,12 @@ import { gitHref } from './git-route.js'
 import { AnprotoMark } from './AnprotoMark'
 import { About } from './About'
 import { AuthorAvatar } from './AuthorAvatar'
+import { ShareQr } from './ShareQr'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, ArrowLeft, FolderGit2, Info, Mail, Menu, MessagesSquare, Radio, Users, Search, Settings as SettingsIcon, SquarePen } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeft, FolderGit2, Info, Mail, Menu, MessagesSquare, QrCode, Radio, Users, Search, Settings as SettingsIcon, SquarePen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider } from '@/components/ui/sidebar'
@@ -16,9 +18,9 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { Feed } from './Feed'
 import { ChoosePerson } from './ChoosePerson'
 import { peopleNames } from './private-names'
-import { searchQuery, shortPublicKey, socialHref, socialTarget } from './messages'
+import { authorHref, searchQuery, shortPublicKey, socialHref, socialTarget } from './messages'
 import { useHash, usePreference } from './hooks/use-preview-state'
-import { readPublicIdentity, remotePreviewFeed } from './social'
+import { hostedPreview, publishProfile, readPublicIdentity, remotePreviewFeed } from './social'
 import { interactionIntent } from './interaction-intent'
 import { adoptGuestFollows } from './hooks/use-follows'
 import { Profile } from './Profile'
@@ -33,7 +35,7 @@ const Peers = lazy(() => import('./Peers'))
 const Repository = lazy(() => import('./Workspace').then(module => ({ default: module.Repository })))
 
 const PrivateWorkspace = lazy(() => import('./PrivateWorkspace'))
-function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, archiveThread, current }) {
+function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, showMessageQr, archiveThread, current }) {
   const { setOpenMobile } = useSidebar()
   const closeDrawer = () => setOpenMobile(false)
   const [showArchived, setShowArchived] = useState(false)
@@ -63,8 +65,8 @@ function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, 
   }
   return (
     <Sidebar side="left" className="top-12 h-[calc(100svh-3rem)]">
-      <SidebarHeader className="flex-row items-center justify-between">
-        <h2 className="px-2 py-1 text-sm font-semibold">Messages</h2>
+      <SidebarHeader className="flex-row items-center justify-end md:sr-only">
+        <h2 className="sr-only">Messages</h2>
         <span className="md:hidden"><WorkspaceToggle /></span>
       </SidebarHeader>
       <SidebarContent>
@@ -73,6 +75,9 @@ function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, 
             <SidebarMenuItem><SidebarMenuButton onClick={() => { closeDrawer(); startPrivate() }}>
               <SquarePen /> New message
             </SidebarMenuButton></SidebarMenuItem>
+            {showMessageQr && <SidebarMenuItem><SidebarMenuButton onClick={() => { closeDrawer(); showMessageQr() }}>
+              <QrCode aria-hidden="true" /> My message QR code
+            </SidebarMenuButton></SidebarMenuItem>}
             {requests > 0 && <SidebarMenuItem><SidebarMenuButton asChild><a href="#private/requests" onClick={closeDrawer}><Mail /> Requests ({requests})</a></SidebarMenuButton></SidebarMenuItem>}
             {threads.filter(thread => !thread.archived).map(row)}
             {archived.length > 0 && <SidebarMenuItem><SidebarMenuButton aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>
@@ -151,6 +156,7 @@ export default function App() {
   const latestProfiles = useRef(null)
   useEffect(() => { latestProfiles.current = profiles }, [profiles])
   const [choosingPerson, setChoosingPerson] = useState(null)
+  const [messageQrOpen, setMessageQrOpen] = useState(false)
   useEffect(() => {
     let current = true
     async function refresh() {
@@ -220,17 +226,19 @@ export default function App() {
   const namedThreads = (threadList?.identity === identity ? threadList?.threads || [] : []).map(thread => thread.others
     ? { ...thread, title: thread.name || peopleNames(thread.others.map(key => profiles?.get(key)?.name?.value || shortPublicKey(key))) || 'Private group' }
     : thread.unnamed && thread.peer ? { ...thread, title: profiles?.get(thread.peer)?.name?.value || shortPublicKey(thread.peer) } : thread)
-  async function startPrivate(peer, peerName) {
+  async function startPrivate(peer, peerName, onOpened) {
     try {
       const { withThread, startPrivateWith } = await import('./private-browser')
       const t = peer
         ? await startPrivateWith(identity, { peer, peerName, ownerName: ownProfile?.name || name.trim(),
           advertisement: profiles?.get(peer)?.private?.value })
         : await withThread(identity, api => api.create({ seen: 0, active: Date.now() }))
+      onOpened?.()
       window.dispatchEvent(new Event('private-threads-changed'))
       window.location.assign('#private/' + t.id)
       setChoosingPerson(null)
-    } catch (error) { toast.error(error.message) }
+      return true
+    } catch (error) { toast.error(error.message); return false }
   }
   const readOnly = remotePreviewFeed && !identity
   const [identityError, setIdentityError] = useState(false)
@@ -243,19 +251,23 @@ export default function App() {
       url.pathname = '/'
       url.searchParams.delete('home')
     }
-    if (identity && interactionIntent(url.search, hash)) url.searchParams.delete('interact')
+    if (identity && interactionIntent(url.search, hash) && interaction?.action !== 'message') url.searchParams.delete('interact')
     if (url.href !== location.href) history.replaceState(history.state, '', url)
-  }, [identity, siteApp, hash])
+  }, [identity, siteApp, hash, interaction])
   const joining = Boolean(interaction?.id)
   const [choosingKey, setChoosingKey] = useState(Boolean(interaction))
   useEffect(() => {
     if (!identity) return
     setChoosingKey(false)
-    if (interaction && (interaction.action !== 'react' || socialTarget(hash)?.id !== interaction.id)) setInteraction(null)
+    if (interaction && interaction.action !== 'message' && (interaction.action !== 'react' || socialTarget(hash)?.id !== interaction.id)) setInteraction(null)
   }, [hash, identity, interaction])
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [profileSetup, setProfileSetup] = useState(null)
+  const [messageName, setMessageName] = useState(null)
+  const [messageEntryError, setMessageEntryError] = useState('')
+  const [savingMessageName, setSavingMessageName] = useState(false)
+  const messageEntryAttempt = useRef(null)
   useEffect(() => {
     let active = true
     readPublicIdentity().then(key => { if (active) setIdentity(key || null) })
@@ -296,6 +308,7 @@ export default function App() {
 
   function finishInteractionSetup(key) {
     setIdentity(key)
+    if (interaction?.action === 'message') return
     setChoosingKey(false)
     // Keep the signed target, including after restoring a backup. Remove only
     // the entry action; unrelated URL parameters still belong to the visitor.
@@ -303,6 +316,51 @@ export default function App() {
     url.searchParams.delete('interact')
     history.replaceState(history.state, '', url)
     if (interaction?.action !== 'react') setInteraction(null)
+  }
+
+  function clearMessageEntry() {
+    const url = new URL(location.href)
+    url.searchParams.delete('interact')
+    history.replaceState(history.state, '', url)
+    setInteraction(null)
+    setMessageName(null)
+    setMessageEntryError('')
+  }
+
+  async function openMessageEntry() {
+    const peer = interaction.id
+    if (peer === identity) {
+      clearMessageEntry()
+      toast.info('This QR code opens your own profile for other people to message you.')
+      return
+    }
+    setMessageEntryError('')
+    const opened = await startPrivate(peer, profiles?.get(peer)?.name?.value, clearMessageEntry)
+    if (!opened) setMessageEntryError('Couldn’t open this conversation. Try again.')
+  }
+
+  useEffect(() => {
+    if (interaction?.action !== 'message' || !identity || messageName !== null ||
+        messageEntryAttempt.current === interaction.id) return
+    messageEntryAttempt.current = interaction.id
+    void openMessageEntry()
+  }, [interaction, identity, messageName])
+
+  async function saveMessageName(event) {
+    event.preventDefault()
+    const displayName = messageName.trim()
+    if (!displayName || savingMessageName) return
+    setSavingMessageName(true)
+    setMessageEntryError('')
+    try {
+      await publishProfile(hostedPreview, identity, { name: displayName })
+      setName(displayName)
+      setMessageName(null)
+    } catch (error) {
+      setMessageEntryError(error.message)
+    } finally {
+      setSavingMessageName(false)
+    }
   }
 
   function chooseReaction(post) {
@@ -324,6 +382,7 @@ export default function App() {
   async function finishKeySetup(key) {
     await adoptGuestFollows(key)
     if (joining) {
+      if (interaction?.action === 'message') setMessageName('')
       finishInteractionSetup(key)
       return
     }
@@ -434,7 +493,31 @@ export default function App() {
           </div>
         </header>
         <div className="flex min-h-[calc(100svh-3rem)] w-full">
-          <WorkspaceSidebar profile={profile} profiles={profiles} startPrivate={choosePerson} archiveThread={archiveThread} current={privateView ? hash.slice(8) : ''} threads={namedThreads}
+          <Dialog open={Boolean(identity && interaction?.action === 'message' && (messageName !== null || messageEntryError))}
+            onOpenChange={open => { if (!open && !savingMessageName) clearMessageEntry() }}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>{messageName !== null ? 'Choose your display name' : 'Open private conversation'}</DialogTitle>
+                <DialogDescription>{messageName !== null ? 'This name appears on your public profile. Continue to open the private conversation.' : 'You can retry opening this conversation.'}</DialogDescription>
+              </DialogHeader>
+              {messageEntryError && <p role="alert">{messageEntryError}</p>}
+              {messageName !== null ? <form className="space-y-3" onSubmit={saveMessageName}>
+                <Input aria-label="Display name" autoComplete="nickname" maxLength={80} required
+                  value={messageName} onChange={event => setMessageName(event.target.value)} />
+                <Button type="submit" disabled={savingMessageName || !messageName.trim()}>Save name and continue</Button>
+              </form> : <Button onClick={openMessageEntry}>Try again</Button>}
+            </DialogContent>
+          </Dialog>
+          <Dialog open={Boolean(identity && messageQrOpen)} onOpenChange={setMessageQrOpen}>
+            {identity && messageQrOpen && <DialogContent className="share-dialog share-dialog-qr">
+              <DialogHeader className="pr-8">
+                <DialogTitle>My message QR code</DialogTitle>
+                <DialogDescription>Scan with your phone’s camera to open a private conversation with me. New users can create a key and add their name first.</DialogDescription>
+              </DialogHeader>
+              <ShareQr link={'https://anproto.com/?interact=message' + authorHref(identity)} />
+            </DialogContent>}
+          </Dialog>
+          <WorkspaceSidebar showMessageQr={identity ? () => setMessageQrOpen(true) : undefined} profile={profile} profiles={profiles} startPrivate={choosePerson} archiveThread={archiveThread} current={privateView ? hash.slice(8) : ''} threads={namedThreads}
             requests={threadList?.identity === identity ? threadList?.requests || 0 : 0} />
           <SidebarInset className="min-w-0">
             {!privateView && !readOnly && <DeleteRequest />}

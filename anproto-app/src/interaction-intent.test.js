@@ -15,3 +15,9 @@ test('only sign-in may lack a target; unknown actions do not start identity setu
   assert.equal(interactionIntent('?interact=whatever', id), null)
   assert.deepEqual(interactionIntent('?interact=signin', ''), { action: 'signin', id: null })
 })
+
+test('message QR links require an explicit author target', () => {
+  assert.deepEqual(interactionIntent('?interact=message', 'author/' + encodeURIComponent(id)), { action: 'message', id })
+  assert.equal(interactionIntent('?interact=message', 'message/' + encodeURIComponent(id)), null)
+  assert.equal(interactionIntent('?interact=message', id), null)
+})
