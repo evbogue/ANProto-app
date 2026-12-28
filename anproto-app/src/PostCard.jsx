@@ -24,7 +24,7 @@ import { SocialActions } from './SocialActions'
 const actionClass = 'max-sm:px-1.5 text-muted-foreground hover:bg-accent focus-visible:bg-accent dark:hover:bg-accent'
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, openReaction, onReactionOpened, onChooseReaction, collapseBody = false, gitGroup }) {
+export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, openReaction, onReactionClosed, onChooseReaction, collapseBody = false, gitGroup }) {
   const [dialog, setDialog] = useState(null)
   const [gitExpanded, setGitExpanded] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -82,7 +82,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
     ? ' git-group-' + (gitGroup.first ? 'first' : gitGroup.last ? 'last' : 'middle') : ''
   const footer = (
       <CardFooter className="social-actions flex justify-between bg-transparent px-2 py-0">
-        {!concealed && <SocialActions onDetails={event => showActivity(event.currentTarget)} {...{ post, selected, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, branchExpanded, onToggleBranch, openReaction, onReactionOpened, onChooseReaction }} />}
+        {!concealed && <SocialActions onDetails={event => showActivity(event.currentTarget)} {...{ post, selected, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, branchExpanded, onToggleBranch, openReaction, onReactionClosed, onChooseReaction }} />}
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger asChild onPointerDown={menuPointerDown} onPointerMove={menuPointerMove}
             onPointerCancel={() => { menuTouch.current = null }} onKeyDown={() => { menuTouch.current = null }} onClick={menuClick}>

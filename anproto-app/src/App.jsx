@@ -263,10 +263,7 @@ export default function App() {
   }, [hash, identity, interaction])
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [profileSetup, setProfileSetup] = useState(null)
-  const [messageName, setMessageName] = useState(null)
   const [messageEntryError, setMessageEntryError] = useState('')
-  const [savingMessageName, setSavingMessageName] = useState(false)
   const messageEntryAttempt = useRef(null)
   useEffect(() => {
     let active = true
@@ -308,8 +305,8 @@ export default function App() {
 
   function finishInteractionSetup(key) {
     setIdentity(key)
-    if (interaction?.action === 'message') return
     setChoosingKey(false)
+    if (interaction?.action === 'message') return
     // Keep the signed target, including after restoring a backup. Remove only
     // the entry action; unrelated URL parameters still belong to the visitor.
     const url = new URL(location.href)
@@ -323,7 +320,6 @@ export default function App() {
     url.searchParams.delete('interact')
     history.replaceState(history.state, '', url)
     setInteraction(null)
-    setMessageName(null)
     setMessageEntryError('')
   }
 
@@ -340,28 +336,11 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (interaction?.action !== 'message' || !identity || messageName !== null ||
+    if (interaction?.action !== 'message' || !identity ||
         messageEntryAttempt.current === interaction.id) return
     messageEntryAttempt.current = interaction.id
     void openMessageEntry()
-  }, [interaction, identity, messageName])
-
-  async function saveMessageName(event) {
-    event.preventDefault()
-    const displayName = messageName.trim()
-    if (!displayName || savingMessageName) return
-    setSavingMessageName(true)
-    setMessageEntryError('')
-    try {
-      await publishProfile(hostedPreview, identity, { name: displayName })
-      setName(displayName)
-      setMessageName(null)
-    } catch (error) {
-      setMessageEntryError(error.message)
-    } finally {
-      setSavingMessageName(false)
-    }
-  }
+  }, [interaction, identity])
 
   function chooseReaction(post) {
     setInteraction({ action: 'react', id: post.id })
@@ -379,15 +358,15 @@ export default function App() {
     }
   }
 
-  async function finishKeySetup(key) {
-    await adoptGuestFollows(key)
-    if (joining) {
-      if (interaction?.action === 'message') setMessageName('')
-      finishInteractionSetup(key)
-      return
+  async function finishKeySetup(key, displayName) {
+    try {
+      await publishProfile(hostedPreview, key, { name: displayName })
+      setName(displayName)
+    } catch {
+      toast.error('Your account was created. Open your profile to check or retry saving your name.')
     }
-    setProfileSetup(key)
-    openIdentityProfile(key)
+    await adoptGuestFollows(key)
+    finishInteractionSetup(key)
   }
 
   return (
@@ -493,19 +472,14 @@ export default function App() {
           </div>
         </header>
         <div className="flex min-h-[calc(100svh-3rem)] w-full">
-          <Dialog open={Boolean(identity && interaction?.action === 'message' && (messageName !== null || messageEntryError))}
-            onOpenChange={open => { if (!open && !savingMessageName) clearMessageEntry() }}>
+          <Dialog open={Boolean(identity && interaction?.action === 'message' && messageEntryError)}
+            onOpenChange={open => { if (!open) clearMessageEntry() }}>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>{messageName !== null ? 'Choose your display name' : 'Open private conversation'}</DialogTitle>
-                <DialogDescription>{messageName !== null ? 'This name appears on your public profile. Continue to open the private conversation.' : 'You can retry opening this conversation.'}</DialogDescription>
+                <DialogTitle>Open private conversation</DialogTitle>
+                <DialogDescription>{messageEntryError}</DialogDescription>
               </DialogHeader>
-              {messageEntryError && <p role="alert">{messageEntryError}</p>}
-              {messageName !== null ? <form className="space-y-3" onSubmit={saveMessageName}>
-                <Input aria-label="Display name" autoComplete="nickname" maxLength={80} required
-                  value={messageName} onChange={event => setMessageName(event.target.value)} />
-                <Button type="submit" disabled={savingMessageName || !messageName.trim()}>Save name and continue</Button>
-              </form> : <Button onClick={openMessageEntry}>Try again</Button>}
+              <Button onClick={openMessageEntry}>Try again</Button>
             </DialogContent>
           </Dialog>
           <Dialog open={Boolean(identity && messageQrOpen)} onOpenChange={setMessageQrOpen}>
@@ -521,11 +495,11 @@ export default function App() {
             <section aria-label="Social feed" hidden={repository || peers || about || privateView} className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">
               <Feed key={String(readOnly)} siteApp={siteApp} readOnly={readOnly} waitingForIdentity={remotePreviewFeed && identity === undefined && !identityError}
                 active={!repository && !peers && !about && !privateView} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile} onProfilesChange={setProfiles} onPeopleActivityChange={setLatestActivity}
-                draft={draft} setDraft={setDraft} composer={composer} profileSetup={profileSetup}
+                draft={draft} setDraft={setDraft} composer={composer}
                 composerOpen={composerOpen} setComposerOpen={setComposerOpen} composeTrigger={composeTrigger}
                 onInlineComposingChange={setInlineComposing}
                 reactionTarget={interaction?.action === 'react' ? interaction.id : null}
-                onReactionOpened={() => setInteraction(null)}
+                onReactionClosed={() => setInteraction(null)}
                 onChooseReaction={identity === undefined && !identityError ? undefined : chooseReaction}
                 onChooseKey={identity === undefined && !identityError ? undefined : () => setChoosingKey(true)} />
             </section>

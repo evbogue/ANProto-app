@@ -127,7 +127,7 @@ function useVirtualPage({ target, threadRows, visiblePage, blocked, sentReplies,
   }, [target, threadRows, visiblePage, blocked, sentReplies, searching, byId])
 }
 
-export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, onPeopleActivityChange, draft, setDraft, composer, profileSetup, onChooseKey, reactionTarget, onReactionOpened, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange }) {
+export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, onPeopleActivityChange, draft, setDraft, composer, onChooseKey, reactionTarget, onReactionClosed, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange }) {
   const [draftAttachments, setDraftAttachments] = useState([])
   const draftMediaInput = useRef(null)
   const actionMediaInput = useRef(null)
@@ -155,7 +155,6 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     const timer = setTimeout(() => setProfileSaveStatus(null), 6000)
     return () => clearTimeout(timer)
   }, [profileSaveStatus])
-  const [openedProfileSetup, setOpenedProfileSetup] = useState(null)
   const [review, setReview] = useState(null)
   const reviewHeading = useRef(null)
   const [openComposition, setComposition] = useState(null)
@@ -459,7 +458,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           hidden={moderation.hidden?.includes(post.id)} muted={moderation.muted?.includes(post.author)}
           blocked={blocked(post.author)} onCompose={beginComposition} onModerate={toggleModeration}
           composeDisabled={Boolean(busy) || pending !== false || identity === undefined} readOnly={readOnly}
-          openReaction={selected && reactionTarget === post.id} onReactionOpened={onReactionOpened} onChooseReaction={onChooseReaction} gitGroup={gitGroup} />
+          openReaction={selected && reactionTarget === post.id} onReactionClosed={onReactionClosed} onChooseReaction={onChooseReaction} gitGroup={gitGroup} />
         {!readOnly && composition?.post?.id === post.id && renderInlineComposer(composition)}
         {inlineStatus && post.id === statusTarget && <div className="mt-2 space-y-2">{renderDeliveryStatus()}</div>}
         {includeSentReplies && repliesByParent.get(post.id)?.map(reply => (
@@ -501,7 +500,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
       if (active) setNotice({ message: error.message })
     })
     return () => { active = false }
-  }, [readOnly, rememberPublication])
+  }, [identity, readOnly, rememberPublication])
 
   useEffect(() => {
     if (waitingForIdentity) return
@@ -580,11 +579,6 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   }
 
   if (profileEdit && !ownProfilePage) setProfileEdit(null)
-
-  if (ownProfilePage && profileSetup === identity && openedProfileSetup !== profileSetup) {
-    setOpenedProfileSetup(profileSetup)
-    openProfileEditor()
-  }
 
   function discardProfileDraft(author) {
     profileDrafts.current.delete(author)

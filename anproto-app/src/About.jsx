@@ -18,7 +18,7 @@ export function About({ identity, onChooseKey }) {
         </p>
         <div className="flex flex-wrap gap-2">
           {!identity && onChooseKey && (
-            <Button onClick={onChooseKey}><KeyRound aria-hidden="true" /> Choose a key</Button>
+            <Button onClick={onChooseKey}><KeyRound aria-hidden="true" /> Create account</Button>
           )}
           <Button asChild variant="outline"><a href="#"><MessagesSquare aria-hidden="true" /> Explore the feed</a></Button>
           <TryAnproto />
@@ -58,7 +58,7 @@ export function About({ identity, onChooseKey }) {
         </CardContent>
       </Card>
       <p className="text-sm text-muted-foreground">
-        You can browse without creating an identity. Choose a key when you're ready to post.
+        You can browse without creating an identity. Create an account when you're ready to post.
         Posts are public and can be copied, so keep private information out of them.
       </p>
     </article>

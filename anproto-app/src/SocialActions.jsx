@@ -10,11 +10,12 @@ import './social-actions.css'
 const EmojiPicker = lazy(() => import('./EmojiPicker'))
 const count = n => n ? (n > 99 ? '99+' : n) : null
 
-function Panel({ label, trigger, children, open, onOpenChange }) {
+function Panel({ label, trigger, children, open, onOpenChange, keepOpenOnFocusChange }) {
   return <Popover.Root open={open} onOpenChange={onOpenChange}>
     <Popover.Trigger asChild>{trigger}</Popover.Trigger>
     <Popover.Portal>
       <Popover.Content aria-label={label} side="top" sideOffset={6} collisionPadding={10}
+        onFocusOutside={event => { if (keepOpenOnFocusChange) event.preventDefault() }}
         className="z-50 max-h-[min(60dvh,24rem)] w-72 max-w-[94vw] overflow-auto rounded-xl border bg-popover p-3 text-sm text-popover-foreground shadow-lg">
         {children}
       </Popover.Content>
@@ -22,8 +23,8 @@ function Panel({ label, trigger, children, open, onOpenChange }) {
   </Popover.Root>
 }
 
-export function ReactButton({ open, onOpenChange, ...picker }) {
-  return <Panel label="Reactions" open={open} onOpenChange={onOpenChange} trigger={
+export function ReactButton({ open, onOpenChange, keepOpenOnFocusChange, ...picker }) {
+  return <Panel label="Reactions" keepOpenOnFocusChange={keepOpenOnFocusChange} open={open} onOpenChange={onOpenChange} trigger={
     <Button size="icon" variant="ghost" aria-label="React" title="React" disabled={open === undefined && picker.disabled}>
       <SmilePlus/>
     </Button>}>
@@ -33,7 +34,7 @@ export function ReactButton({ open, onOpenChange, ...picker }) {
   </Panel>
 }
 
-export function SocialActions({ onDetails, post, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, selected, branchExpanded, onToggleBranch, openReaction, onReactionOpened, onChooseReaction }) {
+export function SocialActions({ onDetails, post, identity, activity, onInteract, onCompose, composeDisabled, readOnly, replyCount, selected, branchExpanded, onToggleBranch, openReaction, onReactionClosed, onChooseReaction }) {
   const { reactions = [], reposts = [] } = activity || {}
   const reposted = reposts.some(row => row.author === identity)
   const disabled = composeDisabled || !identity
@@ -43,9 +44,8 @@ export function SocialActions({ onDetails, post, identity, activity, onInteract,
   useEffect(() => {
     if (openReaction && identity && !readOnly && !composeDisabled) {
       setReactionOpen(true)
-      onReactionOpened?.()
     }
-  }, [openReaction, identity, readOnly, composeDisabled, onReactionOpened])
+  }, [openReaction, identity, readOnly, composeDisabled])
   function quote() {
     openingQuote.current = true
     onCompose('quote', post, '', { currentTarget: menuTrigger.current })
@@ -62,7 +62,10 @@ export function SocialActions({ onDetails, post, identity, activity, onInteract,
     {readOnly ? <Button size="icon" variant="ghost" aria-label="View post activity" title="View post activity" onClick={onDetails}><SmilePlus/></Button> :
     !identity ? <Button size="icon" variant="ghost" aria-label="React — create a keypair" title="React — create a keypair"
       disabled={!onChooseReaction} onClick={() => onChooseReaction(post)}><SmilePlus/></Button> :
-    <ReactButton open={reactionOpen} onOpenChange={setReactionOpen} {...{ post, reactions, identity, disabled, onInteract }}/>}
+    <ReactButton open={reactionOpen} keepOpenOnFocusChange={openReaction} onOpenChange={open => {
+      setReactionOpen(open)
+      if (!open && openReaction) onReactionClosed?.()
+    }} {...{ post, reactions, identity, disabled, onInteract }}/>}
     {!readOnly && <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild ref={menuTrigger}><Button size="icon" variant="ghost" title="Repost or quote" aria-label="Repost or quote" aria-pressed={reposted}><Repeat2/></Button></DropdownMenuTrigger>
       <DropdownMenuContent align="center" side="top" className="min-w-44 data-closed:animate-none" onCloseAutoFocus={event => {
