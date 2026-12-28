@@ -86,6 +86,9 @@ Run `npm --prefix anproto-app test` for disposable-identity checks covering memb
 
 ## Rejoin from a saved conversation
 
-If an enrolled device can’t help you reconnect, open **Request to rejoin** in the saved conversation. Generate a code and send it privately to the conversation owner. The owner opens **Members → Invite with a code**, pastes the request, and chooses **Approve rejoin request** after confirming who sent it. Paste the approval back into the same conversation on the device that generated the request.
+If an enrolled device can’t help you reconnect, open **Request to rejoin** in the saved conversation. Generate a code and send it privately to the conversation owner. The owner opens **Members → Invite with a code**, pastes the request, and chooses **Review rejoin request**. ANProto shows the saved device name and short device identifier. Confirm who sent it, then choose **Approve rejoin request**. Paste the approval back into the same conversation on the device that generated the request.
 
 Rejoining keeps the messages already saved on the device. The fresh invitation grants access from rejoining onward. Any unsent text from the prior session stays available under **Recover unsent messages** so you can choose what to resend. The code exchange requires a conversation owner with access to the conversation.
+
+
+Name your current device under **Members → Name this device**. Names apply within the conversation and are visible to its members. You can rename the device or clear its name. Rejoin reviews and removal confirmations show a short device identifier alongside the name so you can distinguish devices with similar names.

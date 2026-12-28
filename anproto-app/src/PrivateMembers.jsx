@@ -11,6 +11,7 @@ import { ChoosePerson } from './ChoosePerson'
 import { permalinkHref, shortPublicKey } from './messages'
 import { PrivateTime } from './PrivateMessage'
 import { startOf } from './private-browser'
+import { deviceLabel, deviceNameLimit, enrolled } from './private-events'
 
 // One line between messages for a change in who can read them.
 export function PrivateNotice({ entry, nameOf, owner, isGroup }) {
@@ -33,10 +34,11 @@ export function PrivateNotice({ entry, nameOf, owner, isGroup }) {
   </p>
 }
 
-export function PrivateMembers({ thread, author, profiles, devices, nameOf, group, busy, onAdd, onStartGroup, onRemove, onRemoveDevice, onRename, onLeave, children }) {
+export function PrivateMembers({ thread, author, profiles, devices, nameOf, group, busy, onAdd, onStartGroup, onRemove, onRemoveDevice, onRenameDevice, onRename, onLeave, children }) {
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState(null)
   const [name, setName] = useState(null)
+  const [deviceName, setDeviceName] = useState(null)
   const [leaving, setLeaving] = useState(false)
   const { model } = thread
   const manage = Boolean(thread.manager) && !thread.blockedEpoch
@@ -92,7 +94,7 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
           const own = key === author
           const state = status(key)
           const others = mine.filter((device) => device.key !== thread.clientKey)
-          const deviceLabel = (device) => device.key === thread.clientKey ? 'This device' : 'Device ' + device.key.slice(0, 6)
+          const labelDevice = (device) => deviceLabel(model, device.key) + (device.key === thread.clientKey ? ' (this device)' : '')
           const removable = manage && !own
           return <li key={key} className="flex items-center gap-3 border-b py-3 last:border-b-0">
             <AuthorAvatar name={label} image={profiles?.get(key)?.image?.value} />
@@ -107,11 +109,19 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
                 : <p className="truncate text-xs text-muted-foreground">{shortPublicKey(key)}</p>}
               {own && mine.length > 0 && <ul aria-label="Your devices" className="mt-1 space-y-0.5 text-xs text-muted-foreground">
                 {mine.map((device) => <li key={device.key}>
-                  {deviceLabel(device)}{device.key !== thread.clientKey && model.devices[device.key]?.fresh
+                  {labelDevice(device)}{device.key !== thread.clientKey && model.devices[device.key]?.fresh
                     ? ` · Keys updated ${new Date(model.devices[device.key].fresh).toLocaleDateString(undefined, { dateStyle: 'medium' })}`
                     : ''}
                 </li>)}
               </ul>}
+              {own && enrolled(model, thread.clientKey) && !thread.blockedEpoch && <form className="mt-2 flex flex-wrap gap-2" onSubmit={async (event) => {
+                event.preventDefault()
+                if (await onRenameDevice(deviceName.trim())) setDeviceName(null)
+              }}>
+                <Input aria-label="Name this device" placeholder="Name this device" maxLength={deviceNameLimit}
+                  value={deviceName ?? (model.devices[thread.clientKey]?.name || '')} onChange={(event) => setDeviceName(event.target.value)} />
+                {deviceName !== null && <Button type="submit" size="sm" disabled={busy}>Save device name</Button>}
+              </form>}
             </div>
             {(removable || (own && !thread.blockedEpoch && others.length > 0)) && <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -119,8 +129,8 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-52">
                 {removable && pending[key]?.failed && <DropdownMenuItem onSelect={() => onAdd([{ key, name: label, inbox: pending[key].inbox }])}><UserPlus />Invite again</DropdownMenuItem>}
-                {(manage || own) && others.map((device) => <DropdownMenuItem key={device.key} onSelect={() => setRemoving({ key, label, device: device.key })}>
-                  <UserMinus />Remove {deviceLabel(device).toLowerCase()}
+                {(manage || own) && others.map((device) => <DropdownMenuItem key={device.key} onSelect={() => setRemoving({ key, label, device: device.key, deviceLabel: labelDevice(device) })}>
+                  <UserMinus />Remove {labelDevice(device)}
                 </DropdownMenuItem>)}
                 {removable && <>
                   <DropdownMenuSeparator />
@@ -161,7 +171,7 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
       <Dialog open={removing !== null} onOpenChange={(open) => { if (!open) setRemoving(null) }}>
         {removing && <DialogContent>
           <DialogHeader>
-            <DialogTitle>Remove {removing.device ? `a device of ${removing.label}` : removing.label}?</DialogTitle>
+            <DialogTitle>Remove {removing.device ? `${removing.deviceLabel} for ${removing.label}` : removing.label}?</DialogTitle>
             <DialogDescription>{removing.device
               ? 'That device keeps saved messages. It stops receiving new messages as senders sync. Other devices stay connected.'
               : 'They keep what they already received, and cannot read anything new. Everyone here will see that you removed them.'}</DialogDescription>

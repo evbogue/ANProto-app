@@ -1,7 +1,7 @@
 import { openDB } from 'idb'
 import { openIdentity, hostedPreview, publishPost, queuePrivateAdvertisement } from './social'
 import { newClient, newPackage, packageExpires, checkOffer, clientKey, readOffer } from './private-mls'
-import { enrolled, refused, queuedIn } from './private-events'
+import { enrolled, refused, queuedIn, deviceLabel } from './private-events'
 import { threadClient, verifyTicket, hash as sha256, lost } from './private-thread-client'
 import { privateInboxClient, claimPackage, depositTicket } from '../../shared/client/private-inbox.js'
 
@@ -459,12 +459,31 @@ export async function requestRejoin(author, id) {
   })
 }
 
-export async function approveRejoin(author, id, code) {
-  const request = JSON.parse(code)
+async function readRejoinRequest(id, code) {
+  let request
+  try { request = JSON.parse(code) } catch { throw Error('Paste the complete rejoin code.') }
   if (request?.rejoin !== 1 || request.id !== id) throw Error('This rejoin request is for a different conversation.')
+  const { author, key, usable } = await readOffer(request.offer)
+  if (!usable) throw Error('This rejoin code expired. Ask the person to create a new one.')
+  return { ...request, author, key }
+}
+
+export async function reviewRejoin(author, id, code) {
+  return withThread(author, async (api, db) => {
+    if (!(await db.get('threads', id))?.manager) throw Error('Only the owner can review rejoin requests.')
+    const t = await api.sync(id)
+    if (!t.manager || t.blockedEpoch) throw Error('Only the owner can review rejoin requests.')
+    const request = await readRejoinRequest(id, code)
+    if (request.key === t.clientKey || t.model.devices[request.key]?.author !== request.author)
+      throw Error('This request is not from an existing device in this conversation.')
+    return { author: request.author, label: deviceLabel(t.model, request.key) }
+  })
+}
+
+export async function approveRejoin(author, id, code) {
   return withThread(author, async (api) => {
-    const { author: recipient } = await readOffer(request.offer)
-    return api.invite(id, request.offer, recipient, true, true)
+    const { author: recipient, offer } = await readRejoinRequest(id, code)
+    return api.invite(id, offer, recipient, true, true)
   })
 }
 

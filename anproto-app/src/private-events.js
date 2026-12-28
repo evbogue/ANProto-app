@@ -11,6 +11,23 @@ const day = 86400000
 export const publicKey = /^[A-Za-z0-9+/]{43}=$/
 const validTime = (at) => Number.isSafeInteger(at) && at > 0 && at < Date.now() + day
 
+export const deviceNameLimit = 40
+const validDeviceName = (name) => typeof name === 'string' && name.length <= deviceNameLimit &&
+  !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(name)
+
+export function deviceLabel(thread, key) {
+  const fingerprint = 'Device ' + key.slice(0, 6)
+  const name = thread.devices[key]?.name
+  return name ? name + ' · ' + fingerprint : fingerprint
+}
+
+function updateDeviceName(device, name, at) {
+  if (validDeviceName(name) && validTime(at) && at > (device.named || 0)) {
+    device.name = name.trim()
+    device.named = at
+  }
+}
+
 export function newThread(owner) {
   return {
     owner, people: { [owner]: { on: true, at: 0, off: 0 } }, devices: {}, roles: {},
@@ -79,6 +96,7 @@ function mergeDevices(thread, sender, devices, trusted) {
       device.offer = next.offer
       device.fresh = next.fresh
     }
+    if (sender === next.author || sender === thread.owner) updateDeviceName(device, next.name, next.named)
     thread.devices[key] = device
   }
 }
@@ -108,6 +126,12 @@ export function applyEvent(thread, from, event, id) {
   if (!event || typeof event !== 'object' || !validTime(event.at)) return false
   if (!thread.people[author]?.on && !from.first) return false
   const { at } = event
+  if (event.type === 'device-name') {
+    const device = thread.devices[from.key]
+    if (device?.author !== author || !enrolled(thread, from.key) || !validDeviceName(event.name)) return false
+    updateDeviceName(device, event.name, at)
+    return true
+  }
   if (event.type === 'state') {
     if (event.people && typeof event.people === 'object') mergePeople(thread, author, event.people, from.trusted, from.first ? null : id)
     if (event.devices && typeof event.devices === 'object') mergeDevices(thread, author, event.devices, from.trusted)
