@@ -24,6 +24,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
   const start = thread && startOf(thread)
   const [error, setError] = useState('')
   const [syncIssue, setSyncIssue] = useState(null)
+  const [copied, setCopied] = useState(null)
   const [busy, setBusy] = useState(false)
   const inputKey = 'wiredove-shadcn:private-input:' + author + ':' + id
   const [saved] = useState(() => {
@@ -142,7 +143,11 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
         setSyncIssue(null)
         return t
       } catch (error) {
-        setSyncIssue({ missing: error.status === 404, pending: Boolean(cached?.out?.length) })
+        setSyncIssue({
+          missing: error.status === 404,
+          rejected: [400, 403, 409, 413, 422].includes(error.status),
+          pending: Boolean(cached?.out?.length),
+        })
         return null
       }
     }).then(async (t) => {
@@ -207,6 +212,13 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
       <textarea className={field} value={value} onChange={(e) => set(e.target.value)} />
     </label>
   )
+  const recoverable = [
+    ...(thread?.model.messages || []).filter((item) => item.author === author && unsent.has(item.id)),
+    ...queued,
+  ]
+  const recoveryNeeded = Boolean(recoverable.length && (syncIssue?.missing || syncIssue?.rejected ||
+    thread?.deliveryError === 'rejected' || thread?.blockedEpoch || start?.failed))
+
   return (
     <section className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 pt-4 sm:px-6 sm:pt-6">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -259,11 +271,33 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
       {(syncIssue || thread?.deliveryError) && <div className="space-y-2">
         <p role="status">{syncIssue?.missing
           ? 'The server no longer has this conversation. Your saved messages are still here. Start a new conversation to keep talking.'
+          : syncIssue?.rejected && syncIssue.pending
+            ? 'The server rejected a send. Your message is still saved here. If retrying fails, recover the text below.'
           : syncIssue?.pending || thread?.deliveryError
             ? 'Your message is saved on this device and still waiting to send. ANProto retries while the conversation is open.'
             : 'Couldn’t check for new messages. Check your connection and try again.'}</p>
         {!syncIssue?.missing && <Button variant="outline" size="sm" disabled={busy} onClick={() => run()}>Retry now</Button>}
       </div>}
+      {recoveryNeeded && <details className={section}>
+        <summary className="cursor-pointer font-medium">Recover unsent messages</summary>
+        <p className="text-sm text-muted-foreground">Copy this text into a new private message. The original stays here. Check the conversation before resending in case a previous attempt went through.</p>
+        {recoverable.map((item) => {
+          const key = item.id || item.key
+          return <div key={key} className="space-y-2">
+            <Textarea readOnly value={item.text} aria-label="Unsent message text" rows={4} />
+            <Button variant="outline" size="sm" onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(item.text)
+                setCopied(key)
+              } catch {
+                setCopied(null)
+                setError('Clipboard access was blocked. Select and copy the unsent message text.')
+              }
+            }}>Copy unsent text</Button>
+            {copied === key && <p role="status">Copied to clipboard.</p>}
+          </div>
+        })}
+      </details>}
       {!syncIssue && thread?.held?.some((row) => thread.logs[row.log]) && <p role="status">
         Some messages are still catching up. If this continues after reconnecting, open Messages and choose New message to keep talking. Your saved history stays here.
       </p>}
