@@ -29,12 +29,12 @@ export function applyEvent(thread, author, event, id) {
     if (event.base !== (thread.draft?.id ?? thread.base ?? null)) {
       thread.conflicts.push({ id, author, text: event.text })
     } else {
-      thread.draft = { id, text: event.text }
+      thread.draft = { id, author, text: event.text }
       thread.suggestions = thread.suggestions.filter((item) => item.id !== event.suggestion)
       thread.conflicts = thread.conflicts.filter((item) => item.id !== event.conflict)
     }
   } else if (event.type === 'snapshot' && owner && validText && typeof event.revision === 'string') {
-    if (!thread.draft) thread.draft = { id: event.revision, text: event.text }
+    if (!thread.draft) thread.draft = { id: event.revision, author, text: event.text }
   } else return false
   return true
 }

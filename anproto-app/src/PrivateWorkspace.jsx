@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart } from './private-browser'
+import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead } from './private-browser'
 import { roster } from './private-mls'
 import { hostedPreview, publishPost, retryPost } from './social'
 
@@ -56,6 +56,11 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
       const t = await api.sync(id)
       setThread(t)
       setMembers(await roster(t.group))
+      return t
+    }).then(async (t) => {
+      if (document.hidden || (t.seen === t.model.messages.length && t.seenDraft === t.model.draft?.id)) return
+      await markThreadRead(author, id)
+      window.dispatchEvent(new Event('private-threads-list'))
     })
   }, [author, id, joining, requesting])
   useEffect(() => {
@@ -88,7 +93,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
     })()
     return () => { current = false }
   }, [author, requesting])
-  // Messages sent before the invite is committed would be unreadable to the invitee.
+  const inboxOf = (key) => profiles?.get(key)?.private?.value?.inbox
   const uninvited = Boolean(thread?.start && !thread.start.ticket)
   async function run(action, locked = true) {
     if (lock.current) return
@@ -132,11 +137,11 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
               ? `This invitation can't be delivered. Start again from ${thread.peerName || 'their'}${thread.peerName ? '’s' : ''} profile.`
               : thread.start.ticket
                 ? `The invitation to ${thread.peerName || 'them'} hasn't been delivered yet. It will retry automatically.`
-                : `${thread.peerName || 'They'} can't be reached yet. You can write here once the invitation is ready. It will retry automatically.`}
+                : `${thread.peerName || 'This person'} ${thread.start.code === 'not-enabled' ? "hasn't turned on private messages yet" : "can't be reached yet"}. ${thread.kind === 'draft' ? 'Start writing now and they can join' : 'Write now and it sends'} when they can be reached. Keep this browser’s data, and open the app now and then.`}
           </p>
-          {thread.start.error && <p className="text-sm text-muted-foreground">{thread.start.error}</p>}
+          {thread.start.error && thread.start.code !== 'not-enabled' && <p className="text-sm text-muted-foreground">{thread.start.error}</p>}
           {!thread.start.failed && (
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => retryStart(author, id), false)}>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => retryStart(author, id, inboxOf), false)}>
               Retry now
             </Button>
           )}
@@ -233,7 +238,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                 </Button>
               )}
             </div>
-            <fieldset disabled={busy || thread.blockedEpoch || uninvited} className="grid gap-4 md:grid-cols-2">
+            <fieldset disabled={busy || thread.blockedEpoch} className="grid gap-4 md:grid-cols-2">
               <div className={section + (pane === 'conversation' ? '' : ' hidden md:block')}>
                 <h2 className="font-semibold">Messages</h2>
                 {thread.model.messages.map((m) => (
@@ -248,6 +253,15 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                     </Button>
                   </article>
                 ))}
+                {(thread.outbox || []).map(({ key, event }) => (
+                  <article key={key} className="break-words text-muted-foreground">
+                    <small>You · waiting to send</small>
+                    <p className="whitespace-pre-wrap">{event.text}</p>
+                    {uninvited && (
+                      <Button variant="link" onClick={() => run(() => unqueueMessage(author, id, key), false)}>Remove</Button>
+                    )}
+                  </article>
+                ))}
                 {reply && (
                   <button onClick={() => setReply(null)}>
                     Replying to {nameOf(reply.author)} · Cancel
@@ -257,11 +271,11 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                 <Button
                   disabled={!message.trim()}
                   onClick={() =>
-                    run(async (api) => {
-                      await api.send(id, { type: 'message', text: message, reply: reply?.id })
+                    run(async () => {
+                      await sendMessage(author, id, { type: 'message', text: message, reply: reply?.id })
                       setMessage('')
                       setReply(null)
-                    })
+                    }, false)
                   }
                 >
                   Send message

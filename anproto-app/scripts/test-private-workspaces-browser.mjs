@@ -101,6 +101,7 @@ try {
     await toggle.click()
     await toggle.click()
     await page.getByRole('button', { name: 'New conversation', exact: true }).click()
+    await page.getByRole('button', { name: 'Start empty and invite by hand' }).click()
     await page.getByRole('heading', { name: 'Private conversation' }).waitFor()
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('local private reply')
     await page.getByRole('button', { name: 'Send message' }).click()
@@ -125,6 +126,7 @@ try {
     }
     if (width < 768) await toggle.click()
     await page.getByRole('button', { name: 'New shared draft', exact: true }).click()
+    await page.getByRole('button', { name: 'Start empty and invite by hand' }).click()
     await page.getByRole('heading', { name: 'Shared draft' }).waitFor()
     await page.getByLabel('Draft text').fill('selected text only')
     await page.getByRole('button', { name: 'Save revision' }).click()

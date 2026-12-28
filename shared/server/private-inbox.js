@@ -124,7 +124,7 @@ export function privateInbox(directory) {
           .get(author, now + claimMargin)
         if (!pkg) {
           const known = sql.prepare('SELECT author FROM inboxes WHERE author=?').get(author)
-          sql.exec('COMMIT')
+          sql.exec('ROLLBACK') // Nothing was handed out, so a waiting sender costs nothing.
           return reply({ error: known ? 'exhausted' : 'not-enabled' }, 404)
         }
         sql.prepare('DELETE FROM packages WHERE author=? AND offer=?').run(author, pkg.offer)

@@ -37,11 +37,11 @@ export function AuthorProfile({ id, name, profile, blocked, onUnblock, onMessage
             : <div className="profile-controls">
                 {followControl}
                 {onPrivate && <>
-                  <Button variant="outline" size="sm" disabled={!profile?.private?.value}
-                    title={profile?.private?.value ? 'Private conversation. Their device keys are fetched automatically.' : `${name} hasn't enabled private messages yet`}
+                  <Button variant="outline" size="sm"
+                    title={profile?.private?.value ? `Private conversation with ${name}` : `Write to ${name} now. It sends once they turn on private messages.`}
                     onClick={() => onPrivate('conversation')}><Mail /> Message</Button>
-                  <Button variant="outline" size="sm" disabled={!profile?.private?.value}
-                    title={profile?.private?.value ? `Shared draft with ${name}. They can edit.` : `${name} hasn't enabled private messages yet`}
+                  <Button variant="outline" size="sm"
+                    title={profile?.private?.value ? `Shared draft with ${name}. They can edit.` : `Start a draft with ${name}. They can join once they turn on private messages.`}
                     onClick={() => onPrivate('draft')}><SquarePen /> Draft</Button>
                 </>}
                 {profileEditControl}

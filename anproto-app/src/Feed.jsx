@@ -944,7 +944,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
             onMessage={!readOnly && route.id !== identity
               ? event => beginComposition('message', null, '', event, route.id) : undefined}
             onPrivate={!readOnly && route.id !== identity ? async kind => {
-              if (!identity) { toast.error('Choose your ANProto identity first.'); return }
+              if (!identity) { onChooseKey?.(); return }
               try {
                 const { startPrivateWith } = await import('./private-browser')
                 const thread = await startPrivateWith(identity, {

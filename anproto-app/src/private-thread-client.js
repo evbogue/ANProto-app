@@ -88,7 +88,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
         if (e.status !== 409) throw e
         if (p.rejectedState) t.group = p.rejectedState
         t.pending = null
-        if (p.event && !p.control) t.retryEvent = p.event
+        if (p.event && !p.control && !p.outbox) t.retryEvent = p.event
         await save(id, t)
         if (!p.event)
           throw Error('Membership changed concurrently. Review the current roster before retrying.')
@@ -99,6 +99,8 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
         t.group = p.next
         t.pos = receipt.pos
         if (p.control) t.controls.shift()
+        if (p.outbox) t.outbox.shift()
+        t.active = Date.now()
         if (p.controls) t.controls = p.controls
         if (p.event) applyEvent(t.model, author, p.event, receipt.id)
         if (p.invite) t.invites[p.invite.key] = { ...p.invite, pos: t.pos }
@@ -123,7 +125,10 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
         }
         t.pos = row.pos
       }
-      if (rows.length) await save(id, t)
+      if (rows.length) {
+        t.active = Date.now()
+        await save(id, t)
+      }
       if (rows.length < 16) break
     }
     if (t.retryEvent) {
@@ -164,6 +169,18 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       throw Error('This action is unavailable for your role.')
     const sealed = await mls.seal(structuredClone(t.group), event)
     return stage(t, { next: sealed.state, rejectedState: sealed.state, envelope: sealed.envelope, event })
+  }
+  // Send messages written before the recipient could be invited. Each leaves the
+  // outbox in the same write that records its receipt, so none is sent twice.
+  async function flush(id) {
+    let t = await sync(id)
+    while (t.outbox?.length) {
+      if (t.blockedEpoch) throw Error('This device is no longer enrolled in the current epoch.')
+      const { event } = t.outbox[0]
+      const sealed = await mls.seal(structuredClone(t.group), event)
+      t = await stage(t, { next: sealed.state, rejectedState: sealed.state, envelope: sealed.envelope, event, outbox: true })
+    }
+    return t
   }
   async function invite(id, offer, recipient, role, share, approveReplacement = false) {
     let t = await sync(id)
@@ -250,5 +267,5 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     })
     return t
   }
-  return { create, sync, send, invite, invitation, join, remove }
+  return { create, sync, send, flush, invite, invitation, join, remove }
 }

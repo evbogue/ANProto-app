@@ -156,7 +156,7 @@ test('people stay reachable after a long break, and expired packages are replace
   const [request] = await poll(bob)
   await accept(bob, request)
   state.later(160)
-  await assert.rejects(start(await device(), bob), /until they next open the app/)
+  assert.equal((await start(await device(), bob)).start.code, 'exhausted')
   await poll(bob)
   assert.equal((await start(await device(), bob)).start, undefined)
   assert.equal((await poll(bob)).length, 1)
@@ -165,12 +165,11 @@ test('people stay reachable after a long break, and expired packages are replace
 test('an empty pool is not reported as disabled', async (t) => {
   relay(t)
   const bob = await device()
-  await assert.rejects(start(await device(), bob), /hasn't enabled/)
+  assert.equal((await start(await device(), bob)).start.code, 'not-enabled')
   await enable(bob)
   for (let i = 0; i < 20; i++) await start(await device(), bob)
   const alice = await device()
-  await assert.rejects(start(alice, bob), /until they next open the app/)
-  assert.deepEqual(await as(alice, app.privateThreads), [])
+  assert.equal((await start(alice, bob)).start.code, 'exhausted')
 })
 
 test('forged invitations are never shown', async (t) => {
@@ -202,4 +201,72 @@ test('another site may use a thread through its capability headers', async (t) =
   assert.equal(response.headers.get('access-control-allow-origin'), '*')
   for (const name of ['authorization', 'if-match', 'x-thread-writer', 'x-thread-manager', 'x-next-writer-hash'])
     assert.ok(response.headers.get('access-control-allow-headers').toLowerCase().includes(name), name)
+})
+
+const write = (who, id, text) => as(who, (author) => app.sendMessage(author, id, { type: 'message', text }))
+const list = (who) => as(who, app.privateThreads)
+const sweep = (who) => as(who, app.syncPrivateThreads)
+
+for (const when of [null, 'before', 'after']) {
+  test(`messages written before someone can be reached arrive once, in order (${when || 'no'} interruption)`, async (t) => {
+    const state = relay(t), alice = await device(), bob = await device()
+    const thread = await start(alice, bob)
+    await write(alice, thread.id, 'one')
+    const queued = await write(alice, thread.id, 'oops')
+    await write(alice, thread.id, 'two')
+    await as(alice, (author) => app.unqueueMessage(author, thread.id, queued.outbox[1].key))
+    for (let i = 0; i < 70; i++) await poll(alice) // Waiting must not use up Bob's hourly invitations.
+    await enable(bob)
+    if (when) {
+      let posts = 0 // The invite commit is the first write, message "one" the second.
+      state.drop = (path, options) => path.includes('private-threads') && options.method === 'POST' &&
+        (when === 'before' ? ++posts > 1 : ++posts > 3) && when
+      await poll(alice)
+      state.drop = null
+    }
+    await poll(alice)
+    const [request] = await poll(bob)
+    await accept(bob, request)
+    assert.deepEqual(await read(bob, thread.id), ['one', 'two'])
+    await write(alice, thread.id, 'three')
+    assert.deepEqual(await read(bob, thread.id), ['one', 'two', 'three'])
+  })
+}
+
+test('a draft written before someone can be reached is shared with them', async (t) => {
+  relay(t)
+  const alice = await device(), bob = await device()
+  const { id } = await start(alice, bob, 'draft')
+  await as(alice, (author) => app.withThread(author, (api) => api.send(id, { type: 'save', text: 'first words', base: null })))
+  await enable(bob)
+  await poll(alice)
+  await accept(bob, (await poll(bob))[0])
+  const seen = await as(bob, (author) => app.withThread(author, (api) => api.sync(id)))
+  assert.equal(seen.model.draft.text, 'first words')
+  await as(bob, (author) => app.withThread(author, (api) => api.send(id, { type: 'save', text: 'better words', base: seen.model.draft.id })))
+  await sweep(alice)
+  assert.equal((await list(alice))[0].unread, 1)
+})
+
+test('archived threads leave the list and return when someone writes', async (t) => {
+  relay(t)
+  const alice = await device(), bob = await device()
+  await enable(bob)
+  const { id } = await start(alice, bob)
+  await accept(bob, (await poll(bob))[0])
+  await write(bob, id, 'hi')
+  await sweep(alice)
+  assert.deepEqual((await list(alice)).map(({ unread, archived }) => [unread, archived]), [[1, false]])
+  await as(alice, (author) => app.archiveThread(author, id, true))
+  await sweep(alice)
+  assert.deepEqual((await list(alice)).map(({ unread, archived }) => [unread, archived]), [[0, true]])
+  assert.equal((await list(bob))[0].archived, false)
+  await write(bob, id, 'still there?')
+  await sweep(alice)
+  assert.deepEqual((await list(alice)).map(({ unread, archived }) => [unread, archived]), [[1, false]])
+  await as(alice, (author) => app.markThreadRead(author, id))
+  assert.equal((await list(alice))[0].unread, 0)
+  await as(alice, (author) => app.archiveThread(author, id, true))
+  assert.equal((await start(alice, bob)).id, id) // Message on their profile reopens it.
+  assert.equal((await list(alice))[0].archived, false)
 })

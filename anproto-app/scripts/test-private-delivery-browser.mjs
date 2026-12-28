@@ -9,8 +9,12 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { chromium } from './isolated-browser.mjs'
 import { launchAPDS } from '../../shared/tests/fixtures/apds.mjs'
+import { createProtocol } from '../../shared/client/protocol.js'
 import { an } from '../../shared/vendor/anproto/an.js'
+import { yaml } from '../../shared/vendor/apds/yaml.js'
+import nacl from '../../shared/vendor/anproto/lib/nacl-fast-es.js'
 
+nacl.setPRNG(bytes => crypto.getRandomValues(bytes))
 process.env.APDS_TEST_CHECKOUT ||= resolve('../apds')
 const dir = await mkdtemp(join(tmpdir(), 'anproto-private-delivery-'))
 const apps = []
@@ -49,8 +53,10 @@ try {
   relay = await launchAPDS(join(dir, 'apds'))
   const here = await launchApp(), there = await launchApp()
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
-  async function open(origin, keypair) {
-    const context = await browser.newContext({ viewport: { width: 1200, height: 880 }, serviceWorkers: 'block' })
+  const shot = async (page, name) => process.env.SCREENSHOT_DIR &&
+    page.screenshot({ path: join(process.env.SCREENSHOT_DIR, 'private-' + name + '.png') })
+  async function open(origin, keypair, width = 1200) {
+    const context = await browser.newContext({ viewport: { width, height: 880 }, serviceWorkers: 'block' })
     await context.route('**/*', route =>
       [here, there].includes(new URL(route.request().url()).origin) ? route.continue() : route.abort())
     await context.routeWebSocket('**/*', route => route.close())
@@ -71,6 +77,8 @@ try {
     await page.reload()
     return page
   }
+  // The compose box holds the same text until it is sent, so look for the message itself.
+  const sent = (page, text) => page.getByRole('article').filter({ hasText: text })
   const showWorkspaces = async page => {
     const toggle = page.getByRole('button', { name: 'Workspaces', exact: true })
     await toggle.waitFor()
@@ -82,42 +90,102 @@ try {
     await page.getByText('Private messages enabled.', { exact: false }).waitFor()
   }
   const bobKey = await an.gen(), aliceKey = await an.gen()
-  const laptop = await open(there, bobKey)
-  await enable(laptop)
-  const phone = await open(there, bobKey)
-  await enable(phone)
+  const started = Date.now()
+  const mark = label => console.log(((Date.now() - started) / 1000).toFixed(1) + 's ' + label)
 
-  // Alice uses the other site and has never enabled messages herself. Her first
-  // delivery attempt fails.
-  const alice = await open(here, aliceKey)
-  let blockDeposit = true
-  await alice.route('**/api/private-inbox/*/deposit', route => blockDeposit ? route.abort() : route.fallback())
-  await alice.goto(here + '/#' + bobKey.slice(0, 44))
-  await alice.getByRole('button', { name: 'Message', exact: true }).click()
-  await alice.getByText("hasn't been delivered yet", { exact: false }).waitFor()
-  await alice.getByRole('textbox', { name: 'Message', exact: true }).fill('hello across sites')
-  await alice.getByRole('button', { name: 'Send message' }).click()
-  await alice.getByText('hello across sites', { exact: true }).waitFor()
-  blockDeposit = false
-  await alice.getByRole('button', { name: 'Retry now' }).click()
-  await alice.getByText("hasn't been delivered yet", { exact: false }).waitFor({ state: 'detached' })
+  async function deliverAndArchive() {
+    const laptop = await open(there, bobKey)
+    await enable(laptop)
+    // An invitation goes to the device that checked in last. Keep the laptop's
+    // inbox out of reach until Alice has invited, so that is always the phone.
+    let laptopOffline = true
+    await laptop.route('**/api/private-inbox/**', route => laptopOffline ? route.abort() : route.fallback())
+    const phone = await open(there, bobKey)
+    await enable(phone)
 
-  // The laptop checks first and must leave the phone's invitation alone.
-  await laptop.goto(there + '/#private/requests')
-  await laptop.getByText('No requests.').waitFor()
-  await laptop.reload()
-  await laptop.getByText('No requests.').waitFor()
-  await laptop.waitForTimeout(1500)
-  assert.equal(await laptop.getByRole('button', { name: 'Accept' }).count(), 0)
+    // Alice uses the other site and has never enabled messages herself. Her first
+    // delivery attempt fails.
+    const alice = await open(here, aliceKey)
+    let blockDeposit = true
+    await alice.route('**/api/private-inbox/*/deposit', route => blockDeposit ? route.abort() : route.fallback())
+    await alice.goto(here + '/#' + bobKey.slice(0, 44))
+    await alice.getByRole('button', { name: 'Message', exact: true }).click()
+    await alice.getByText("hasn't been delivered yet", { exact: false }).waitFor()
+    await alice.getByRole('textbox', { name: 'Message', exact: true }).fill('hello across sites')
+    await alice.getByRole('button', { name: 'Send message' }).click()
+    await sent(alice, 'hello across sites').waitFor()
+    blockDeposit = false
+    await alice.getByRole('button', { name: 'Retry now' }).click()
+    await alice.getByText("hasn't been delivered yet", { exact: false }).waitFor({ state: 'detached' })
 
-  await phone.goto(there + '/#private/requests')
-  await phone.getByRole('button', { name: 'Accept' }).click()
-  await phone.getByText('hello across sites', { exact: true }).waitFor()
-  await phone.getByRole('textbox', { name: 'Message', exact: true }).fill('hello back')
-  await phone.getByRole('button', { name: 'Send message' }).click()
-  await alice.getByText('hello back', { exact: true }).waitFor()
-  if (process.env.SCREENSHOT_DIR) await phone.screenshot({ path: join(process.env.SCREENSHOT_DIR, 'private-delivery.png') })
-  console.log('Cross-site invitation, delivery retry and two-device routing passed.')
+    // The laptop checks first and must leave the phone's invitation alone.
+    laptopOffline = false
+    const checked = laptop.waitForResponse(response => response.url().endsWith('/poll') && response.ok())
+    await laptop.goto(there + '/#private/requests')
+    await checked
+    await laptop.getByText('No requests.').waitFor()
+    await laptop.reload()
+    await laptop.getByText('No requests.').waitFor()
+    await laptop.waitForTimeout(1500)
+    assert.equal(await laptop.getByRole('button', { name: 'Accept' }).count(), 0)
+
+    await phone.goto(there + '/#private/requests')
+    await phone.getByRole('button', { name: 'Accept' }).click()
+    await sent(phone, 'hello across sites').waitFor()
+    await phone.getByRole('textbox', { name: 'Message', exact: true }).fill('hello back')
+    await phone.getByRole('button', { name: 'Send message' }).click()
+    await sent(alice, 'hello back').waitFor()
+
+    // Alice archives the thread. Bob writing again brings it back, marked unread.
+    await alice.goto(here + '/#')
+    await showWorkspaces(alice)
+    const archive = alice.getByRole('button', { name: /^Archive / })
+    await archive.click()
+    await archive.waitFor({ state: 'detached' })
+    await shot(alice, 'archived')
+    await alice.getByRole('button', { name: 'Archived (1)' }).click()
+    await alice.getByRole('button', { name: /^Restore / }).waitFor()
+    await phone.getByRole('textbox', { name: 'Message', exact: true }).fill('one more thing')
+    await phone.getByRole('button', { name: 'Send message' }).click()
+    await sent(phone, 'one more thing').waitFor()
+    await alice.evaluate(() => window.dispatchEvent(new Event('online')))
+    await archive.waitFor()
+    await alice.getByRole('link', { name: /1 new$/ }).waitFor()
+    mark('delivery and archiving')
+  }
+
+  async function writeBeforeEnabled() {
+    // Carol has not turned on messages. Dave writes from her profile on a phone-sized
+    // screen anyway, and it arrives once she does.
+    const carolKey = await an.gen()
+    const hello = await createProtocol({ an, yaml }).compose(carolKey, 'Hello from Carol', { name: 'Carol' })
+    const saved = await fetch(here + '/api/application', { method: 'POST', body: JSON.stringify(hello) })
+    assert.ok(saved.ok, await saved.text())
+    const dave = await open(here, await an.gen(), 390)
+    await dave.goto(here + '/#' + carolKey.slice(0, 44))
+    await dave.getByRole('button', { name: 'Message', exact: true }).click()
+    await dave.getByText("hasn't turned on private messages yet", { exact: false }).waitFor()
+    await dave.getByRole('textbox', { name: 'Message', exact: true }).fill('for when you are around')
+    await dave.getByRole('button', { name: 'Send message' }).click()
+    await dave.getByText('You · waiting to send').waitFor()
+    await shot(dave, 'waiting')
+    const carol = await open(here, carolKey)
+    await enable(carol)
+    await dave.getByRole('button', { name: 'Retry now' }).click()
+    await dave.getByText('You · waiting to send').waitFor({ state: 'detached' })
+    await carol.goto(here + '/#private/requests')
+    await carol.getByRole('button', { name: 'Accept' }).click()
+    await sent(carol, 'for when you are around').waitFor()
+    await carol.getByRole('button', { name: 'New conversation' }).click()
+    await carol.getByRole('textbox', { name: 'Search people' }).fill(bobKey.slice(0, 44))
+    await carol.waitForTimeout(400)
+    await shot(carol, 'picker')
+    await carol.getByRole('list', { name: 'People' }).getByRole('button').click()
+    await carol.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
+    mark('waiting messages and people picker')
+  }
+  await Promise.all([deliverAndArchive(), writeBeforeEnabled()])
+  console.log('Cross-site invitation, delivery retry and two-device routing, archiving and waiting messages passed.')
 } finally {
   await browser?.close()
   for (const app of apps) if (app.exitCode === null && app.signalCode === null) {

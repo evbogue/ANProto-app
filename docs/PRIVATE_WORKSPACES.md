@@ -1,17 +1,20 @@
 # Private Workspaces
 
-Open **Workspaces** in the navbar and choose **New conversation** or **New shared draft**. Both use one MLS group. The owner can add a draft to a conversation, invite people or agents, grant editing, and publish a selected draft through Social.
+Open **Workspaces** in the navbar and choose **New conversation** or **New shared draft**. Pick a person by name or public key, or start empty and invite by hand. Both use one MLS group. The owner can add a draft to a conversation, invite people or agents, grant editing, and publish a selected draft through Social.
 
 ## Messaging from a profile
 
-Choose **Enable private messages** in Workspaces once. Your device uploads a pool of one-time MLS KeyPackages to this relay's inbox and publishes a signed profile advertisement (`private: {v: 1, accepts: "request", inbox: <origin>}`) — capability only, never raw keys. Your profile then shows **Message** and **Draft** buttons (the public mention button is separate, so Message only ever means private). Someone clicking Message claims one of your device KeyPackages, creates the thread, and deposits the Welcome ticket in your inbox; it arrives under **Requests** in Workspaces. Accepting joins with this device; declining sends nothing back. Nobody copies keys. Tickets are signed but readable by the relay, so it can learn who invited whom, as well as timing and sizes. It cannot read thread content. Private threads stay undiscoverable: there is no directory of conversations to join, only invitations and requests.
+Choose **Enable private messages** in Workspaces once. Your device uploads a pool of one-time MLS KeyPackages to this relay's inbox and publishes a signed profile advertisement (`private: {v: 1, accepts: "request", inbox: <origin>}`) — capability only, never raw keys. Every profile shows **Message** and **Draft** buttons (the public mention button is separate, so Message only ever means private). Someone clicking Message claims one of your device KeyPackages, creates the thread, and deposits the Welcome ticket in your inbox; it arrives under **Requests** in Workspaces. Accepting joins with this device; declining sends nothing back. Nobody copies keys. Tickets are signed but readable by the relay, so it can learn who invited whom, as well as timing and sizes. It cannot read thread content. Private threads stay undiscoverable: there is no directory of conversations to join, only invitations and requests.
 
 ### Delivery
 
 - Each device keeps 20 packages in the pool, valid for 90 days, and tops them up whenever the app checks its inbox (on load, every minute while visible, and on reconnect). The relay hands out each package once and refuses to take a claimed one back.
 - An invitation goes to the device that checked in most recently. Other devices of the same identity do not see it. A pending invitation expires from the relay after 30 days.
 - The relay accepts one deposit per claimed package. Clients verify the owner's signature before showing a request, and show the name from the owner's signed profile together with their key.
-- A thread opens even if its invitation has not been delivered. It says so, keeps retrying, and holds the composer until the invitation is ready.
+- A thread opens even if its invitation has not been delivered. It says so and keeps retrying.
+- Messages to someone who has not enabled private messages wait in the sender's browser and follow the invitation once they do. A draft saved meanwhile is shared with them when they join.
+- The app fetches new activity for every thread when it checks its inbox, and shows unread counts in Workspaces.
+- Archiving hides a thread on this device only and tells nobody. It returns when someone else writes, or when you write in it.
 - Members can join from a different site than the owner's: the thread stays on the relay where it was created.
 
 ## Joining and editing
