@@ -4,7 +4,15 @@ Open **Workspaces** in the navbar and choose **New conversation** or **New share
 
 ## Messaging from a profile
 
-Choose **Enable private messages** in Workspaces once. Your device uploads a pool of one-time MLS KeyPackages to this relay's inbox and publishes a signed profile advertisement (`private: {v: 1, accepts: "request", inbox: <origin>}`) — capability only, never raw keys. Your profile then shows **Message** and **Draft** buttons (the public mention button is separate, so Message only ever means private). Someone clicking Message claims one of your device KeyPackages, creates the thread, and deposits the Welcome ticket in your inbox; it arrives under **Requests** in Workspaces. Accepting joins with this device; declining sends nothing back. Nobody copies keys. The relay sees inbox deposits, timing, and sizes, but deposits are unauthenticated and tickets are signed invitations, so it need not learn who messaged whom. Private threads stay undiscoverable: there is no directory of conversations to join, only invitations and requests.
+Choose **Enable private messages** in Workspaces once. Your device uploads a pool of one-time MLS KeyPackages to this relay's inbox and publishes a signed profile advertisement (`private: {v: 1, accepts: "request", inbox: <origin>}`) — capability only, never raw keys. Your profile then shows **Message** and **Draft** buttons (the public mention button is separate, so Message only ever means private). Someone clicking Message claims one of your device KeyPackages, creates the thread, and deposits the Welcome ticket in your inbox; it arrives under **Requests** in Workspaces. Accepting joins with this device; declining sends nothing back. Nobody copies keys. Tickets are signed but readable by the relay, so it can learn who invited whom, as well as timing and sizes. It cannot read thread content. Private threads stay undiscoverable: there is no directory of conversations to join, only invitations and requests.
+
+### Delivery
+
+- Each device keeps 20 packages in the pool, valid for 90 days, and tops them up whenever the app checks its inbox (on load, every minute while visible, and on reconnect). The relay hands out each package once and refuses to take a claimed one back.
+- An invitation goes to the device that checked in most recently. Other devices of the same identity do not see it. A pending invitation expires from the relay after 30 days.
+- The relay accepts one deposit per claimed package. Clients verify the owner's signature before showing a request, and show the name from the owner's signed profile together with their key.
+- A thread opens even if its invitation has not been delivered. It says so, keeps retrying, and holds the composer until the invitation is ready.
+- Members can join from a different site than the owner's: the thread stays on the relay where it was created.
 
 ## Joining and editing
 
@@ -32,4 +40,4 @@ node anproto-app/scripts/private-workspace-agent.mjs "$RELAY_ORIGIN" "$PRIVATE_S
 
 ## Verification
 
-Run `npm --prefix anproto-app test` for disposable-identity checks covering membership changes, snapshots, interrupted writes, and conflicting saves. Build with `npm --prefix anproto-app run build`, then run `node anproto-app/scripts/test-private-workspaces-browser.mjs` from the checkout. The browser fixture uses a local ordering service and disposable Social backend. It exercises the navbar panel at desktop and mobile widths, a separate agent process, and an interrupted public post delivery.
+Run `npm --prefix anproto-app test` for disposable-identity checks covering membership changes, snapshots, interrupted writes, and conflicting saves. Build with `npm --prefix anproto-app run build`, then run `node anproto-app/scripts/test-private-workspaces-browser.mjs` from the checkout. Run `node anproto-app/scripts/test-private-delivery-browser.mjs` as well: it covers two sites, two devices for one identity, and an interrupted delivery against disposable servers. The browser fixture uses a local ordering service and disposable Social backend. It exercises the navbar panel at desktop and mobile widths, a separate agent process, and an interrupted public post delivery.

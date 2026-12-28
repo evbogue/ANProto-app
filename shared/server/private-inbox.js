@@ -8,7 +8,18 @@ import { inboxPayload } from '../client/private-inbox.js'
 // MLS delivery service: KeyPackage pool + Welcome deposit inbox, per author.
 // The relay sees deposits, timing and sizes. It never sees message content:
 // tickets are signed invitations whose payload is an MLS Welcome, and the
-// sender identity is signed inside the ticket, so deposits are unauthenticated.
+// sender identity is signed inside the ticket, which this relay can read.
+//
+// Packages belong to one device. A claim remembers which device's package was
+// handed out, so the matching deposit is shown only to the device that can open
+// it, a claimed package can never return to the pool, and a deposit without a
+// claim is refused.
+const day = 86400000
+const poolSize = 100
+const claimMargin = 2 * day // Leave a sender time to finish an interrupted start.
+const legacyLifetime = 14 * day // Uploads without an expiry, from older clients.
+const maxLifetime = 100 * day
+const depositLifetime = 30 * day
 const authorId = /^[A-Za-z0-9+/]{43}=$/
 const digest = (value) => createHash('sha256').update(value).digest('hex')
 const headers = {
@@ -40,21 +51,46 @@ export function privateInbox(directory) {
       CREATE TABLE IF NOT EXISTS inboxes(author TEXT PRIMARY KEY, created INTEGER);
       CREATE TABLE IF NOT EXISTS packages(author TEXT, offer TEXT, created INTEGER, PRIMARY KEY(author,offer));
       CREATE TABLE IF NOT EXISTS deposits(id TEXT PRIMARY KEY, author TEXT, ticket TEXT, created INTEGER);
-      CREATE TABLE IF NOT EXISTS claims(author TEXT, hour INTEGER, count INTEGER, PRIMARY KEY(author,hour));`)
+      CREATE TABLE IF NOT EXISTS claims(author TEXT, hour INTEGER, count INTEGER, PRIMARY KEY(author,hour));
+      CREATE TABLE IF NOT EXISTS offers(author TEXT, hash TEXT, offer TEXT, device TEXT, expires INTEGER, claimed INTEGER, ticket TEXT, deposit TEXT, PRIMARY KEY(author,hash));
+      CREATE INDEX IF NOT EXISTS offer_text ON offers(author,offer);
+      CREATE INDEX IF NOT EXISTS offer_deposit ON offers(deposit);
+      CREATE TABLE IF NOT EXISTS devices(author TEXT, device TEXT, seen INTEGER, PRIMARY KEY(author,device));`)
     return db
+  }
+  const expiry = `COALESCE(o.expires, p.created+${legacyLifetime})`
+  const pool = 'FROM packages p LEFT JOIN offers o ON o.author=p.author AND o.offer=p.offer'
+  const claimable = (sql, author, device) => {
+    const where = `${pool} WHERE p.author=? AND ${expiry}>?`
+    const args = [author, Date.now() + claimMargin]
+    return (device
+      ? sql.prepare(`SELECT COUNT(*) n ${where} AND o.device=?`).get(...args, device)
+      : sql.prepare(`SELECT COUNT(*) n ${where}`).get(...args)).n
+  }
+  function prune(sql, author) {
+    const now = Date.now()
+    sql.prepare('DELETE FROM deposits WHERE author=? AND created<?').run(author, now - depositLifetime)
+    sql.prepare(`DELETE FROM packages WHERE author=? AND offer IN (SELECT p.offer ${pool} WHERE p.author=? AND ${expiry}<?)`)
+      .run(author, author, now)
+    // Outlive the package itself, so a late upload cannot revive a claimed one.
+    sql.prepare('DELETE FROM offers WHERE author=? AND expires<?').run(author, now - maxLifetime)
   }
   return async (request) => {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers })
     const url = new URL(request.url)
     const parts = url.pathname.split('/').filter(Boolean)
-    const author = decodeURIComponent(parts.at(-2) || '')
+    let author
+    try {
+      author = decodeURIComponent(parts.at(-2) || '')
+    } catch {
+      return reply({}, 400)
+    }
     const action = parts.at(-1)
     if (!authorId.test(author)) return reply({}, 400)
     const sql = database()
     if (request.method === 'GET' && action === 'status') {
       const known = sql.prepare('SELECT author FROM inboxes WHERE author=?').get(author)
-      const { n } = sql.prepare('SELECT COUNT(*) n FROM packages WHERE author=?').get(author)
-      return reply({ enabled: Boolean(known), packages: n })
+      return reply({ enabled: Boolean(known), packages: claimable(sql, author) })
     }
     if (request.method !== 'POST') return reply({}, 405)
     const body = await request.text()
@@ -65,6 +101,7 @@ export function privateInbox(directory) {
     } catch {
       return reply({}, 400)
     }
+    if (!data || typeof data !== 'object') return reply({}, 400)
     if (action === 'claim') {
       // Claiming burns a one-time package, so bound how fast a pool drains.
       const hour = Math.floor(Date.now() / 3600000)
@@ -77,12 +114,23 @@ export function privateInbox(directory) {
           sql.exec('ROLLBACK')
           return reply({ error: 'rate-limited' }, 429)
         }
-        const pkg = sql.prepare('SELECT offer FROM packages WHERE author=? ORDER BY created LIMIT 1').get(author)
+        // Prefer the device that checked in last, so an abandoned one cannot absorb invitations.
+        const now = Date.now()
+        const pkg = sql
+          .prepare(
+            `SELECT p.offer, ${expiry} expires ${pool} LEFT JOIN devices d ON d.author=p.author AND d.device=o.device
+            WHERE p.author=? AND ${expiry}>? ORDER BY COALESCE(d.seen,0) DESC, p.created LIMIT 1`,
+          )
+          .get(author, now + claimMargin)
         if (!pkg) {
+          const known = sql.prepare('SELECT author FROM inboxes WHERE author=?').get(author)
           sql.exec('COMMIT')
-          return reply({ error: 'not-enabled' }, 404)
+          return reply({ error: known ? 'exhausted' : 'not-enabled' }, 404)
         }
         sql.prepare('DELETE FROM packages WHERE author=? AND offer=?').run(author, pkg.offer)
+        sql
+          .prepare('INSERT INTO offers(author,hash,offer,expires,claimed) VALUES(?,?,?,?,?) ON CONFLICT(author,hash) DO UPDATE SET claimed=excluded.claimed')
+          .run(author, digest(pkg.offer), pkg.offer, pkg.expires, now)
         sql.exec('COMMIT')
         return reply({ offer: pkg.offer })
       } catch (error) {
@@ -92,32 +140,81 @@ export function privateInbox(directory) {
     }
     if (action === 'deposit') {
       if (typeof data.ticket !== 'string' || data.ticket.length > 65536) return reply({}, 400)
+      let hash
+      try {
+        hash = JSON.parse(data.ticket).data.offerHash
+      } catch {}
+      if (typeof hash !== 'string') return reply({}, 400)
+      prune(sql, author)
+      const offer = sql.prepare('SELECT * FROM offers WHERE author=? AND hash=? AND claimed IS NOT NULL').get(author, hash)
+      if (!offer) return reply({ error: 'unclaimed' }, 403)
+      // A retry after a lost response is the same delivery, even once acknowledged.
+      if (offer.ticket)
+        return offer.ticket === digest(data.ticket) ? reply({ id: offer.deposit }) : reply({ error: 'already-used' }, 409)
+      if (offer.expires < Date.now()) return reply({ error: 'expired' }, 410)
       const { n } = sql.prepare('SELECT COUNT(*) n FROM deposits WHERE author=?').get(author)
       if (n >= 100) return reply({ error: 'inbox-full' }, 429)
       const id = randomUUID()
-      sql.prepare('INSERT INTO deposits VALUES(?,?,?,?)').run(id, author, data.ticket, Date.now())
+      sql.exec('BEGIN IMMEDIATE')
+      try {
+        sql.prepare('INSERT INTO deposits VALUES(?,?,?,?)').run(id, author, data.ticket, Date.now())
+        sql.prepare('UPDATE offers SET ticket=?, deposit=? WHERE author=? AND hash=?').run(digest(data.ticket), id, author, hash)
+        sql.exec('COMMIT')
+      } catch (error) {
+        sql.exec('ROLLBACK')
+        throw error
+      }
       return reply({ id })
     }
     if (!['packages', 'poll', 'ack'].includes(action)) return reply({}, 404)
     // The proof signs the body without the proof itself.
     const { proof, timestamp, ...unsigned } = data
     if (!(await authorized(action, author, JSON.stringify(unsigned), proof, timestamp))) return reply({}, 403)
+    const device = data.device ?? null
+    if (device !== null && !/^[a-f0-9]{64}$/.test(device)) return reply({}, 400)
+    if (action !== 'ack') {
+      prune(sql, author)
+      if (device)
+        sql.prepare('INSERT INTO devices VALUES(?,?,?) ON CONFLICT(author,device) DO UPDATE SET seen=excluded.seen').run(author, device, Date.now())
+    }
     if (action === 'packages') {
-      const offers = Array.isArray(data.packages) ? data.packages : []
+      const now = Date.now()
+      const offers = (Array.isArray(data.packages) ? data.packages : []).map((item) =>
+        typeof item === 'string' ? { offer: item, expires: now + legacyLifetime } : item)
       if (!offers.length || offers.length > 40) return reply({}, 400)
-      if (offers.some((offer) => typeof offer !== 'string' || offer.length > 8192 || !/^[A-Za-z0-9+/]+=*$/.test(offer)))
+      if (offers.some((item) => typeof item?.offer !== 'string' || item.offer.length > 8192 ||
+          !/^[A-Za-z0-9+/]+=*$/.test(item.offer) || !Number.isSafeInteger(item.expires)))
         return reply({}, 400)
-      sql.prepare('INSERT OR IGNORE INTO inboxes VALUES(?,?)').run(author, Date.now())
-      const insert = sql.prepare('INSERT OR IGNORE INTO packages VALUES(?,?,?)')
-      for (const offer of offers) insert.run(author, offer, Date.now())
-      const { n } = sql.prepare('SELECT COUNT(*) n FROM packages WHERE author=?').get(author)
-      return reply({ packages: n })
+      sql.exec('BEGIN IMMEDIATE')
+      try {
+        sql.prepare('INSERT OR IGNORE INTO inboxes VALUES(?,?)').run(author, now)
+        const known = sql.prepare('SELECT hash FROM offers WHERE author=? AND hash=?')
+        const insert = sql.prepare('INSERT OR IGNORE INTO packages VALUES(?,?,?)')
+        const describe = sql.prepare('INSERT INTO offers(author,hash,offer,device,expires) VALUES(?,?,?,?,?)')
+        let room = poolSize - claimable(sql, author, device)
+        for (const { offer, expires } of offers) {
+          const hash = digest(offer)
+          if (room <= 0 || known.get(author, hash)) continue
+          insert.run(author, offer, now)
+          describe.run(author, hash, offer, device, Math.min(expires, now + maxLifetime))
+          room--
+        }
+        sql.exec('COMMIT')
+      } catch (error) {
+        sql.exec('ROLLBACK')
+        throw error
+      }
+      return reply({ packages: claimable(sql, author), available: claimable(sql, author, device) })
     }
     if (action === 'poll') {
       return reply({
+        available: device ? claimable(sql, author, device) : 0,
         deposits: sql
-          .prepare('SELECT id,ticket,created FROM deposits WHERE author=? ORDER BY created LIMIT 32')
-          .all(author),
+          .prepare(
+            `SELECT d.id, d.ticket, d.created FROM deposits d LEFT JOIN offers o ON o.author=d.author AND o.deposit=d.id
+            WHERE d.author=? AND (o.device IS NULL OR o.device=?) ORDER BY d.created LIMIT 100`,
+          )
+          .all(author, device),
       })
     }
     const ids = Array.isArray(data.ids) ? data.ids.filter((id) => typeof id === 'string').slice(0, 64) : []

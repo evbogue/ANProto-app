@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox } from './private-browser'
+import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart } from './private-browser'
 import { roster } from './private-mls'
 import { hostedPreview, publishPost, retryPost } from './social'
 
 const field = 'w-full rounded-md border bg-background p-2'
 const section = 'space-y-3 rounded-lg border p-4'
-export default function PrivateWorkspace({ id, author, choose }) {
+export default function PrivateWorkspace({ id, author, profiles, choose }) {
   const [thread, setThread] = useState(null)
   const [members, setMembers] = useState([])
   const [error, setError] = useState('')
@@ -88,13 +88,15 @@ export default function PrivateWorkspace({ id, author, choose }) {
     })()
     return () => { current = false }
   }, [author, requesting])
-  async function run(action) {
+  // Messages sent before the invite is committed would be unreadable to the invitee.
+  const uninvited = Boolean(thread?.start && !thread.start.ticket)
+  async function run(action, locked = true) {
     if (lock.current) return
     lock.current = true
     setBusy(true)
     setError('')
     try {
-      await withThread(author, action)
+      await (locked ? withThread(author, action) : action())
       await refresh()
     } catch (e) {
       setError(e.message)
@@ -123,6 +125,23 @@ export default function PrivateWorkspace({ id, author, choose }) {
       </h1>
       {error && <p role="alert">{error}</p>}
       {thread?.blockedEpoch && <p role="status">This device no longer has access to new activity.</p>}
+      {thread?.start && (
+        <div role="status" className={section}>
+          <p>
+            {thread.start.failed
+              ? `This invitation can't be delivered. Start again from ${thread.peerName || 'their'}${thread.peerName ? '’s' : ''} profile.`
+              : thread.start.ticket
+                ? `The invitation to ${thread.peerName || 'them'} hasn't been delivered yet. It will retry automatically.`
+                : `${thread.peerName || 'They'} can't be reached yet. You can write here once the invitation is ready. It will retry automatically.`}
+          </p>
+          {thread.start.error && <p className="text-sm text-muted-foreground">{thread.start.error}</p>}
+          {!thread.start.failed && (
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => retryStart(author, id), false)}>
+              Retry now
+            </Button>
+          )}
+        </div>
+      )}
       {thread?.unsent?.text && (
         <div>
           <h2>Unsent edit</h2>
@@ -136,16 +155,17 @@ export default function PrivateWorkspace({ id, author, choose }) {
           <p className="text-sm text-muted-foreground">People who started a conversation or draft with you from your profile. Accepting joins with this device; declining sends nothing back.</p>
           {!requests.length && <p>No requests.</p>}
           {requests.map((request) => {
-            let ownerName = request.owner.slice(0, 8) + '…'
-            try { ownerName = JSON.parse(request.ticket).data.ownerName || ownerName } catch {}
+            // The name in the invitation is only a claim. Use their signed profile and show the key.
+            const shortKey = request.owner.slice(0, 8) + '…'
+            const profileName = profiles?.get(request.owner)?.name?.value
             return (
               <div key={request.id} className={section}>
-                <p><strong>{ownerName}</strong> wants to {request.kind === 'draft' ? 'draft with you' : 'message you'}</p>
+                <p><strong>{profileName || shortKey}</strong>{profileName && <small className="text-muted-foreground" title={request.owner}> {shortKey}</small>} wants to {request.kind === 'draft' ? 'draft with you' : 'message you'}</p>
                 <div className="flex gap-2">
                   <Button disabled={busy} onClick={async () => {
                     setBusy(true); setError('')
                     try {
-                      const t = await acceptRequest(author, request)
+                      const t = await acceptRequest(author, request, profileName)
                       window.dispatchEvent(new Event('private-threads-changed'))
                       location.hash = 'private/' + t.id
                     } catch (e) { setError(e.message) } finally { setBusy(false) }
@@ -213,7 +233,7 @@ export default function PrivateWorkspace({ id, author, choose }) {
                 </Button>
               )}
             </div>
-            <fieldset disabled={busy || thread.blockedEpoch} className="grid gap-4 md:grid-cols-2">
+            <fieldset disabled={busy || thread.blockedEpoch || uninvited} className="grid gap-4 md:grid-cols-2">
               <div className={section + (pane === 'conversation' ? '' : ' hidden md:block')}>
                 <h2 className="font-semibold">Messages</h2>
                 {thread.model.messages.map((m) => (

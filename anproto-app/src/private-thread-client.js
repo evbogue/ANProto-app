@@ -11,6 +11,24 @@ const hash = async (input) =>
 const roomFrom = (group, id) => new TextDecoder().decode(group.groupContext.groupId) === id
 const welcomePayload = (data) => 'ANProto private workspace welcome v1\n' + JSON.stringify(data)
 
+// Throws unless the named owner signed this exact invitation for this recipient.
+export async function verifyTicket(ticket, recipient) {
+  const { data, proof } = JSON.parse(ticket)
+  if (
+    typeof proof !== 'string' ||
+    data.owner !== proof.slice(0, 44) ||
+    data.recipient !== recipient ||
+    (await an.open(proof)).slice(13) !== (await an.hash(welcomePayload(data))) ||
+    (await hash(data.token)) !== data.id
+  )
+    throw Error('Invalid owner invitation')
+  const origin = new URL(data.origin)
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)
+  if (origin.origin !== data.origin || (origin.protocol !== 'https:' && !(origin.protocol === 'http:' && loopback)))
+    throw Error('Invalid owner invitation')
+  return data
+}
+
 // Browser and agent hosts supply durable per-identity storage and serialize calls per thread.
 export function threadClient({ origin, author, keypair, load, save, client, request = fetch }) {
   async function api(thread, method, body) {
@@ -36,10 +54,13 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       throw Object.assign(Error('Private sync returned ' + response.status), { status: response.status })
     return response.json()
   }
-  async function create(kind) {
+  // Extra fields are saved with the thread from its first write, so an
+  // interrupted start always knows whom it was for.
+  async function create(kind, extra = {}) {
     const token = random(),
       id = await hash(token)
     const thread = {
+      ...extra,
       id,
       token,
       manager: random(),
@@ -183,15 +204,8 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     return JSON.stringify({ data, proof: await an.sign(await an.hash(welcomePayload(data)), keypair) })
   }
   async function join(ticket, keys, expectedOwner) {
-    const { data, proof } = JSON.parse(ticket)
-    if (
-      proof.slice(0, 44) !== expectedOwner ||
-      data.owner !== expectedOwner ||
-      data.recipient !== author ||
-      (await an.open(proof)).slice(13) !== (await an.hash(welcomePayload(data))) ||
-      (await hash(data.token)) !== data.id
-    )
-      throw Error('Invalid owner invitation')
+    const data = await verifyTicket(ticket, author)
+    if (data.owner !== expectedOwner) throw Error('Invalid owner invitation')
     const existing = await load(data.id)
     if (existing?.clientKey === data.key && existing.model.owner === expectedOwner) return sync(data.id)
     if (existing) throw Error('Already joined on this device')

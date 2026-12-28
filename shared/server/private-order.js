@@ -5,8 +5,17 @@ import { DatabaseSync } from 'node:sqlite'
 
 const roomId = /^[a-f0-9]{64}$/
 const digest = (value) => createHash('sha256').update(value).digest('hex')
-const reply = (data, status = 200) =>
-  Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
+// Members may use the app from another site than the thread's owner. Access rests
+// on the capability headers alone (no cookies), so any origin may ask.
+const headers = {
+  'Cache-Control': 'no-store',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+  'Access-Control-Allow-Headers':
+    'Authorization, Content-Type, If-Match, X-Thread-Writer, X-Thread-Manager, X-Next-Writer-Hash',
+  'Access-Control-Max-Age': '7200',
+}
+const reply = (data, status = 200) => Response.json(data, { status, headers })
 
 // This service knows routing IDs, envelope sizes, epochs, positions and timing.
 // One SQLite writer assigns the order. Only clients hold MLS credentials.
@@ -22,6 +31,7 @@ export function privateOrder(directory) {
     return db
   }
   return async (request) => {
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers })
     const url = new URL(request.url)
     const id = url.pathname.split('/').pop()
     const token = request.headers.get('authorization')?.replace(/^Bearer /, '') || ''

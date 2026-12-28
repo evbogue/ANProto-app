@@ -70,8 +70,13 @@ export async function newClient(keypair) {
     credential: { credentialType: defaultCredentialTypes.basic, identity: utf8.encode(proof) },
   }
 }
+// The library default is about two weeks, which made anyone who took a break
+// unreachable. ts-mls accepts at most 120 days in total.
+const packageDays = 90
 export async function newPackage(client) {
-  const keys = await generateKeyPackageWithKey({ ...client, cipherSuite: await suite })
+  const now = Math.floor(Date.now() / 1000)
+  const lifetime = { notBefore: BigInt(now - 86400), notAfter: BigInt(now + packageDays * 86400) }
+  const keys = await generateKeyPackageWithKey({ ...client, lifetime, cipherSuite: await suite })
   return {
     ...keys,
     offer: pack({
@@ -80,6 +85,14 @@ export async function newPackage(client) {
       keyPackage: keys.publicPackage,
     }),
   }
+}
+export const packageExpires = (keys) => Number(keys.publicPackage.leafNode.lifetime.notAfter) * 1000
+// Check a claimed package before building a thread around it.
+export async function checkOffer(offer, expectedAuthor) {
+  const { leafNode } = unpack(offer, wireformats.mls_key_package).keyPackage
+  if ((await credentialAuthor(leafNode)) !== expectedAuthor)
+    throw Error('Key package belongs to a different identity')
+  return Number(leafNode.lifetime.notAfter) * 1000 > Date.now()
 }
 export async function startGroup(client, id) {
   const keys = await newPackage(client)

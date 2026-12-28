@@ -127,7 +127,7 @@ function useVirtualPage({ target, threadRows, visiblePage, blocked, sentReplies,
   }, [target, threadRows, visiblePage, blocked, sentReplies, searching, byId])
 }
 
-export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, draft, setDraft, composer, profileSetup, onChooseKey, reactionTarget, onReactionOpened, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange }) {
+export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, draft, setDraft, composer, profileSetup, onChooseKey, reactionTarget, onReactionOpened, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange }) {
   const [draftAttachments, setDraftAttachments] = useState([])
   const draftMediaInput = useRef(null)
   const actionMediaInput = useRef(null)
@@ -230,6 +230,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   useEffect(() => {
     onOwnProfileChange({ identity, photo: ownPhoto, name: ownName })
   }, [identity, ownPhoto, ownName, onOwnProfileChange])
+  useEffect(() => { onProfilesChange?.(profiles) }, [profiles, onProfilesChange])
   const route = socialRoute(hash, messages, authors, identity)
   const target = route?.kind === 'message' ? messages.byId.get(route.id) : null
   const tipAuthors = useRef([])

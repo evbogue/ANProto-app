@@ -3,7 +3,8 @@ import { an } from '../vendor/anproto/an.js'
 // Client for the MLS delivery service (shared/server/private-inbox.js).
 // Owner actions are authorized by a signed, timestamped statement over the
 // exact request body; claiming a KeyPackage and depositing a Welcome ticket
-// are unauthenticated, so the relay need not learn who messaged whom.
+// need no account. A deposit must match a claimed package. The ticket is signed by
+// its sender and readable by the relay, so the relay can learn who invited whom.
 export const inboxPayload = (action, author, timestamp, bodyDigest) =>
   `ANProto private inbox v1\n${action}\n${author}\n${timestamp}\n${bodyDigest}`
 
@@ -39,8 +40,8 @@ export function privateInboxClient({ inbox, author, keypair, request = fetch }) 
     return result
   }
   return {
-    uploadPackages: (packages) => call('packages', { packages }, true),
-    poll: () => call('poll', {}, true),
+    uploadPackages: (packages, device) => call('packages', { packages, device }, true),
+    poll: (device) => call('poll', { device }, true),
     ack: (ids) => call('ack', { ids }, true),
     claim: () => call('claim', {}),
     deposit: (ticket) => call('deposit', { ticket }),

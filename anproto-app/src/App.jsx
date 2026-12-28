@@ -127,16 +127,33 @@ export default function App() {
         browser.privateThreads(identity), browser.privateRequests(identity), browser.privateEnabled(identity),
       ])
       if (current) setThreadList({ identity, threads, requests: requests.length, enabled })
-      if (enabled) {
-        const fresh = await browser.pollPrivateInbox(identity)
-        if (current && fresh.length !== requests.length)
-          setThreadList(list => list && { ...list, requests: fresh.length })
-      }
     }
-    const update = () => { refresh().catch(error => toast.error(error.message)) }
+    // Also finishes interrupted invitations, so it runs for people who only send.
+    let polling = false
+    async function poll() {
+      if (!identity || polling || !navigator.onLine) return
+      polling = true
+      try {
+        const browser = await import('./private-browser')
+        const fresh = await browser.pollPrivateInbox(identity)
+        if (current) setThreadList(list => list && list.requests !== fresh.length ? { ...list, requests: fresh.length } : list)
+      } catch {} // Offline or relay trouble. The next poll retries.
+      finally { polling = false }
+    }
+    const update = () => { refresh().then(poll).catch(error => toast.error(error.message)) }
+    const visible = () => { if (!document.hidden) poll() }
     update()
+    const timer = setInterval(visible, 60000)
     window.addEventListener('private-threads-changed',update)
-    return () => { current = false; window.removeEventListener('private-threads-changed',update) }
+    window.addEventListener('online', poll)
+    document.addEventListener('visibilitychange', visible)
+    return () => {
+      current = false
+      clearInterval(timer)
+      window.removeEventListener('private-threads-changed',update)
+      window.removeEventListener('online', poll)
+      document.removeEventListener('visibilitychange', visible)
+    }
   }, [identity])
   async function enablePrivate() {
     if (!identity) { setChoosingKey(true); return }
@@ -193,6 +210,7 @@ export default function App() {
     if (!identity && location.pathname === '/') location.reload()
   }, [identity, siteApp])
   const [ownProfile, setOwnProfile] = useState(null)
+  const [profiles, setProfiles] = useState(null)
   const profile = { name, identity,
     publicProfile: ownProfile?.identity === identity ? ownProfile : null }
   useEffect(() => {
@@ -359,7 +377,7 @@ export default function App() {
             {!privateView && !readOnly && <DeleteRequest />}
             <section aria-label="Social feed" hidden={repository || peers || about || privateView} className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">
               <Feed key={String(readOnly)} siteApp={siteApp} readOnly={readOnly} waitingForIdentity={remotePreviewFeed && identity === undefined && !identityError}
-                active={!repository && !peers && !about && !privateView} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile}
+                active={!repository && !peers && !about && !privateView} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile} onProfilesChange={setProfiles}
                 draft={draft} setDraft={setDraft} composer={composer} profileSetup={profileSetup}
                 composerOpen={composerOpen} setComposerOpen={setComposerOpen} composeTrigger={composeTrigger}
                 onInlineComposingChange={setInlineComposing}
@@ -369,7 +387,7 @@ export default function App() {
                 onChooseKey={identity === undefined && !identityError ? undefined : () => setChoosingKey(true)} />
             </section>
             {privateView && <Suspense fallback={<p role="status">Opening private workspace…</p>}>
-              <PrivateWorkspace key={identity + hash} id={hash.slice(8)} author={identity} choose={() => setChoosingKey(true)} />
+              <PrivateWorkspace key={identity + hash} id={hash.slice(8)} author={identity} profiles={profiles} choose={() => setChoosingKey(true)} />
             </Suspense>}
             {about && (
               <section className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">
