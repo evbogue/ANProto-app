@@ -1,18 +1,19 @@
 import { normalizeProfileLinks } from './profile-links.js'
+import { normalizePrivateAdvertisement } from './private-advertisement.js'
 
 export function mergeAuthorProfile(profiles, { author, id, timestamp, parsed }) {
   if (!parsed || parsed.edit || parsed.reply || parsed.replyHash || parsed.replyto || parsed.replyTo
       || String(parsed.type || '').startsWith('git-')) return
   let profile = profiles.get(author)
-  for (const field of ['name', 'image', 'bio', 'links']) {
+  for (const field of ['name', 'image', 'bio', 'links', 'private']) {
     const value = parsed[field]
-    if (field === 'links' ? !Array.isArray(value) : typeof value !== 'string') continue
+    if (field === 'links' ? !Array.isArray(value) : field === 'private' ? !normalizePrivateAdvertisement(value) : typeof value !== 'string') continue
     if (field === 'name' && !value.trim()) continue
     const current = profile?.[field]
     if (current && (current.timestamp > timestamp || (current.timestamp === timestamp && current.id <= id))) continue
     profile = {
       ...profile,
-      [field]: { id, timestamp, value: field === 'links' ? normalizeProfileLinks(value) : value.trim() },
+      [field]: { id, timestamp, value: field === 'links' ? normalizeProfileLinks(value) : field === 'private' ? normalizePrivateAdvertisement(value) : value.trim() },
     }
   }
   if (profile?.image?.id === id) {

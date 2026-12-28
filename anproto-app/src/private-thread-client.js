@@ -1,0 +1,240 @@
+import { an } from '../../shared/vendor/anproto/an.js'
+import * as mls from './private-mls.js'
+import { newThread, applyEvent } from './private-events.js'
+
+const random = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('')
+const hash = async (input) =>
+  Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('')
+const roomFrom = (group, id) => new TextDecoder().decode(group.groupContext.groupId) === id
+const welcomePayload = (data) => 'ANProto private workspace welcome v1\n' + JSON.stringify(data)
+
+// Browser and agent hosts supply durable per-identity storage and serialize calls per thread.
+export function threadClient({ origin, author, keypair, load, save, client, request = fetch }) {
+  async function api(thread, method, body) {
+    const headers = { Authorization: 'Bearer ' + thread.token, 'If-Match': String(thread.pos) }
+    if (method !== 'GET') {
+      headers['X-Thread-Writer'] = await mls.writerToken(thread.group)
+      if (thread.manager) headers['X-Thread-Manager'] = thread.manager
+      if (thread.pending?.next.groupContext.epoch > thread.group.groupContext.epoch) {
+        headers['X-Next-Writer-Hash'] = await hash(await mls.writerToken(thread.pending.next))
+      }
+    }
+    const url = new URL('/api/private-threads/' + thread.id, thread.origin || origin)
+    url.searchParams.set('after', thread.pos)
+    const response = await request(url, {
+      method,
+      headers,
+      body,
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(12000),
+    })
+    if (!response.ok)
+      throw Object.assign(Error('Private sync returned ' + response.status), { status: response.status })
+    return response.json()
+  }
+  async function create(kind) {
+    const token = random(),
+      id = await hash(token)
+    const thread = {
+      id,
+      token,
+      manager: random(),
+      pos: 0,
+      model: newThread(author),
+      group: await mls.startGroup(client, id),
+      kind,
+      invites: {},
+      revoked: [],
+    }
+    thread.clientKey = (await mls.roster(thread.group))[0].key
+    await api(thread, 'PUT')
+    await save(id, thread)
+    return thread
+  }
+  async function sync(id) {
+    const t = await load(id)
+    if (!t) throw Error('This thread is unavailable for this identity on this device.')
+    if (t.pending) {
+      const p = t.pending
+      let receipt
+      try {
+        receipt = await api(t, 'POST', p.envelope)
+      } catch (e) {
+        if (e.status !== 409) throw e
+        if (p.rejectedState) t.group = p.rejectedState
+        t.pending = null
+        if (p.event && !p.control) t.retryEvent = p.event
+        await save(id, t)
+        if (!p.event)
+          throw Error('Membership changed concurrently. Review the current roster before retrying.')
+      }
+      if (receipt) {
+        if (receipt.pos !== t.pos + 1 || receipt.id !== (await hash(p.envelope)))
+          throw Error('Invalid ordering receipt')
+        t.group = p.next
+        t.pos = receipt.pos
+        if (p.control) t.controls.shift()
+        if (p.controls) t.controls = p.controls
+        if (p.event) applyEvent(t.model, author, p.event, receipt.id)
+        if (p.invite) t.invites[p.invite.key] = { ...p.invite, pos: t.pos }
+        if (p.revoked) t.revoked.push(...p.revoked)
+        t.pending = null
+        await save(id, t)
+      }
+    }
+    for (;;) {
+      const rows = await api(t, 'GET')
+      for (const row of rows) {
+        if (row.pos !== t.pos + 1 || row.id !== (await hash(row.envelope)))
+          throw Error('Invalid private event order')
+        try {
+          const result = await mls.receive(structuredClone(t.group), row.envelope, t.model.owner)
+          t.group = result.state
+          if (result.event) applyEvent(t.model, result.author, result.event, row.id)
+        } catch {
+          // Only the manager can submit a commit to the ordering service. A removed
+          // client cannot open it. Never retry writes against that obsolete epoch.
+          if (row.commit) t.blockedEpoch = true
+        }
+        t.pos = row.pos
+      }
+      if (rows.length) await save(id, t)
+      if (rows.length < 16) break
+    }
+    if (t.retryEvent) {
+      const event = t.retryEvent
+      const active = (await mls.roster(t.group)).some((member) => member.key === t.clientKey)
+      if (t.blockedEpoch || !active || !applyEvent(structuredClone(t.model), author, event, 'retry')) {
+        t.unsent = event
+        delete t.retryEvent
+        await save(id, t)
+        throw Error('Membership or permissions changed. Your unsent edit is saved on this device.')
+      }
+      const sealed = await mls.seal(structuredClone(t.group), event)
+      delete t.retryEvent
+      return stage(t, { next: sealed.state, rejectedState: sealed.state, envelope: sealed.envelope, event })
+    }
+    if (t.controls?.length) {
+      const event = t.controls[0]
+      const sealed = await mls.seal(structuredClone(t.group), event)
+      return stage(t, {
+        next: sealed.state,
+        rejectedState: sealed.state,
+        envelope: sealed.envelope,
+        event,
+        control: true,
+      })
+    }
+    return t
+  }
+  async function stage(t, p) {
+    t.pending = p
+    await save(t.id, t)
+    return sync(t.id)
+  }
+  async function send(id, event) {
+    const t = await sync(id)
+    if (t.blockedEpoch) throw Error('This device is no longer enrolled in the current epoch.')
+    if (!applyEvent(structuredClone(t.model), author, event, 'preview'))
+      throw Error('This action is unavailable for your role.')
+    const sealed = await mls.seal(structuredClone(t.group), event)
+    return stage(t, { next: sealed.state, rejectedState: sealed.state, envelope: sealed.envelope, event })
+  }
+  async function invite(id, offer, recipient, role, share, approveReplacement = false) {
+    let t = await sync(id)
+    if (!t.manager || t.model.owner !== author) throw Error('Only the owner can invite clients')
+    if (share && (share.id !== t.model.draft?.id || share.text !== t.model.draft.text))
+      throw Error('The draft changed. Review the snapshot again.')
+    if (!['editor', 'member'].includes(role)) throw Error('Invalid invitation role')
+    const change = await mls.addClient(structuredClone(t.group), offer, recipient)
+    const prior = await mls.roster(t.group)
+    const added = (await mls.roster(change.newState)).find(
+      (person) => !prior.some((p) => p.key === person.key),
+    )
+    if (!added || added.author !== recipient || t.revoked.some((p) => p.key === added.key))
+      throw Error('Revoked or duplicate client')
+    if (!approveReplacement && t.revoked.some((p) => p.author === recipient))
+      throw Error('Explicitly approve this replacement client')
+    const roles = {
+      ...t.model.roles,
+      [recipient]: recipient === author ? 'owner' : t.model.roles[recipient] || role,
+    }
+    const welcome = mls.pack(change.welcome)
+    const controls = []
+    if (recipient !== author) controls.push({ type: 'role', author: recipient, role: roles[recipient] })
+    if (share) controls.push({ type: 'snapshot', text: share.text, revision: share.id })
+    t = await stage(t, {
+      next: change.newState,
+      rejectedState: change.newStateOnReject,
+      envelope: mls.pack(change.commit),
+      controls,
+      invite: { key: added.key, welcome, recipient, roles, base: t.model.draft?.id ?? null, offerHash: await hash(offer) },
+    })
+    return invitation(t, added.key)
+  }
+  async function invitation(t, key) {
+    const saved = t.invites?.[key]
+    if (!saved || !t.manager || t.revoked.some((p) => p.key === key)) throw Error('Invitation unavailable')
+    const data = { id: t.id, token: t.token, owner: author, ownerName: t.ownerName, origin: t.origin || origin, kind: t.kind, ...saved }
+    return JSON.stringify({ data, proof: await an.sign(await an.hash(welcomePayload(data)), keypair) })
+  }
+  async function join(ticket, keys, expectedOwner) {
+    const { data, proof } = JSON.parse(ticket)
+    if (
+      proof.slice(0, 44) !== expectedOwner ||
+      data.owner !== expectedOwner ||
+      data.recipient !== author ||
+      (await an.open(proof)).slice(13) !== (await an.hash(welcomePayload(data))) ||
+      (await hash(data.token)) !== data.id
+    )
+      throw Error('Invalid owner invitation')
+    const existing = await load(data.id)
+    if (existing?.clientKey === data.key && existing.model.owner === expectedOwner) return sync(data.id)
+    if (existing) throw Error('Already joined on this device')
+    const group = await mls.enterGroup(keys, data.welcome)
+    if (!roomFrom(group, data.id)) throw Error('Unexpected group')
+    const model = newThread(expectedOwner)
+    model.roles = data.roles
+    model.base = data.base
+    const t = {
+      id: data.id,
+      token: data.token,
+      group,
+      pos: data.pos,
+      model,
+      kind: data.kind === 'draft' ? 'draft' : 'conversation',
+      origin: data.origin,
+      peer: expectedOwner,
+      clientKey: data.key,
+    }
+    await save(t.id, t)
+    return sync(t.id)
+  }
+  async function remove(id, recipient, key) {
+    let t = await sync(id)
+    if (!t.manager || (recipient === author && !key)) throw Error('Only the owner can remove another member')
+    const members = (await mls.roster(t.group)).filter(
+      (p) => p.author === recipient && (!key || p.key === key),
+    )
+    if (!members.length) throw Error('No matching client')
+    if (members.some((m) => m.index === t.group.privatePath.leafIndex))
+      throw Error('The active owner client must remain enrolled')
+    const change = await mls.removeClients(
+      structuredClone(t.group),
+      members.map((p) => p.index),
+    )
+    t = await stage(t, {
+      next: change.newState,
+      rejectedState: change.newStateOnReject,
+      envelope: mls.pack(change.commit),
+      revoked: members,
+      controls: key ? [] : [{ type: 'role', author: recipient, role: null }],
+    })
+    return t
+  }
+  return { create, sync, send, invite, invitation, join, remove }
+}

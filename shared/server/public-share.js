@@ -471,7 +471,7 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
       [item.id, await photo(profileOf(item).image?.value) || await photo(item.parsed.image)])))
     const profileAvatar = profile ? await resolveAvatarPath(profile.parsed.image) : null
     const authorProfilesPlain = Object.fromEntries([...authorProfiles].map(([author, profile]) => [author, {
-      name: profile.name?.value, image: profile.image?.value,
+      name: profile.name?.value, image: profile.image?.value, private: profile.private?.value,
     }]))
     // Keep canonical/permalink URLs stable for crawlers and thread navigation.
     // The copied URLs and profile QR use the exact same aliases as the app.

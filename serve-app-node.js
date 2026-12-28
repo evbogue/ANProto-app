@@ -1,3 +1,5 @@
+import { privateOrder } from './shared/server/private-order.js'
+import { privateInbox } from './shared/server/private-inbox.js'
 import { releaseFrontend } from './shared/server/release-frontend.js'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -105,8 +107,12 @@ if (process.env.ANPROTO_GIT_REPOSITORIES) {
 // override that reader for repositories served by a dedicated upstream.
 const defaultGitGateway = workspaceGateway || sourceGateway || repositoryGateways.values().next().value
 
+const orderPrivate = privateOrder(resolve(DATA_DIR, 'private-workspaces'))
+const inboxPrivate = privateInbox(resolve(DATA_DIR, 'private-workspaces'))
 const server = createNodeServer(async request => {
   const { pathname, search } = new URL(request.url)
+  if (pathname.startsWith('/api/private-threads/')) return orderPrivate(request)
+  if (pathname.startsWith('/api/private-inbox/')) return inboxPrivate(request)
   const read = request.method === 'GET' || request.method === 'HEAD'
   const returning = (request.headers.get('cookie') || '').split(';').some(part => part.trim() === 'anproto-app=1')
   if (read && pathname === '/about') {

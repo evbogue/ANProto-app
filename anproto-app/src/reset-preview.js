@@ -5,6 +5,7 @@ const resetKey = 'wiredove-shadcn:reset-requested'
 const modes = ['archive', 'hosted']
 const prefixes = modes.map(mode => 'wiredove-shadcn-preview-' + mode)
 const databases = [
+  'anproto-private-workspaces-v1',
   ...modes.flatMap(mode => [
     'wiredove-shadcn-preview-' + mode,
     'wiredove-shadcn-preview-' + mode + '-private-v1',

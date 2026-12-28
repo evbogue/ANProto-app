@@ -1,0 +1,54 @@
+import { an } from '../vendor/anproto/an.js'
+
+// Client for the MLS delivery service (shared/server/private-inbox.js).
+// Owner actions are authorized by a signed, timestamped statement over the
+// exact request body; claiming a KeyPackage and depositing a Welcome ticket
+// are unauthenticated, so the relay need not learn who messaged whom.
+export const inboxPayload = (action, author, timestamp, bodyDigest) =>
+  `ANProto private inbox v1\n${action}\n${author}\n${timestamp}\n${bodyDigest}`
+
+const digest = async (value) =>
+  Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('')
+
+export function privateInboxClient({ inbox, author, keypair, request = fetch }) {
+  async function call(action, data, signed = false) {
+    let body = data
+    if (signed) {
+      const timestamp = Date.now()
+      const proof = await an.sign(
+        await an.hash(inboxPayload(action, author, timestamp, await digest(JSON.stringify(data)))),
+        keypair,
+      )
+      body = { ...data, timestamp, proof }
+    }
+    const response = await request(new URL(`/api/private-inbox/${encodeURIComponent(author)}/${action}`, inbox), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(12000),
+    })
+    const result = await response.json().catch(() => ({}))
+    if (!response.ok)
+      throw Object.assign(Error(result.error || 'Private inbox returned ' + response.status), {
+        status: response.status,
+        code: result.error,
+      })
+    return result
+  }
+  return {
+    uploadPackages: (packages) => call('packages', { packages }, true),
+    poll: () => call('poll', {}, true),
+    ack: (ids) => call('ack', { ids }, true),
+    claim: () => call('claim', {}),
+    deposit: (ticket) => call('deposit', { ticket }),
+  }
+}
+
+// Claim/deposit target the recipient's advertised inbox, not our own.
+export const claimPackage = (inbox, author, request) =>
+  privateInboxClient({ inbox, author, request }).claim()
+export const depositTicket = (inbox, author, ticket, request) =>
+  privateInboxClient({ inbox, author, request }).deposit(ticket)

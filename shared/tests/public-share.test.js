@@ -26,7 +26,7 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   // the deterministic record-ID tie-break, not composition order.
   let timestamp = Date.now() - 1000
   const clock = t.mock.method(Date, 'now', () => timestamp++)
-  const parent = await protocol.compose(key, "Parent post: I'm here & safe <script>alert(1)</script>", { name: 'Author <name>', bio: "I'm here & well", links: [{ label: 'My site', url: 'https://example.org/' }, { label: 'bad', url: 'javascript:alert(1)' }] })
+  const parent = await protocol.compose(key, "Parent post: I'm here & safe <script>alert(1)</script>", { name: 'Author <name>', bio: "I'm here & well", private: { v: 1, accepts: 'request', inbox: 'https://share.example' }, links: [{ label: 'My site', url: 'https://example.org/' }, { label: 'bad', url: 'javascript:alert(1)' }] })
   const image = 'B'.repeat(43)
   const reply = await protocol.compose(key, '[Link](https://example.org) <script>alert(0)</script>\n\n![Verified &#91;photo&#93; &#38; caption](/#' + image + ')\n\n![Unavailable photo](/#' + 'C'.repeat(43) + ')\n\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ', { reply: parent.id })
   const audioID = 'D'.repeat(43)
@@ -196,6 +196,8 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert(profileHTML.includes('I&#39;m here &amp; well'))
   assert(profileHTML.includes('My site'))
   assert(profileHTML.includes('Join the conversation'))
+  assert(profileHTML.includes('>Message</a>'))
+  assert(profileHTML.includes('>Draft</a>'))
   assert(profileHTML.includes('href="/?enter=shared&amp;interact=follow#' + reply.author + '"'))
   assert(profileHTML.includes('/anproto-app-512.png?v=2'))
   assert(!profileHTML.includes('/wiredove-share-bird.png'))
