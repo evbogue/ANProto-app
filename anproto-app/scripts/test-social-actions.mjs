@@ -1,4 +1,4 @@
-import { chromium } from '../../shared/node_modules/playwright/index.mjs'
+import { chromium } from './isolated-browser.mjs'
 import { createServer } from 'vite'
 import assert from 'node:assert/strict'
 

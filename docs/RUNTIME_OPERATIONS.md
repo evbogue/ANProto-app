@@ -102,6 +102,9 @@ after building to check upload, resume, playback and the public page. Use
 installed Chrome through `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to test an MP4 or MOV
 file passed as an argument.
 
+Browser tests take `chromium` from `anproto-app/scripts/isolated-browser.mjs`, which
+makes public relays unreachable so test posts stay on this machine.
+
 ## ANProto App runtime
 
 From the repository root, install the backend and frontend dependencies, build

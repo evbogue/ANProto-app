@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { chromium } from '../../shared/node_modules/playwright/index.mjs'
+import { chromium } from './isolated-browser.mjs'
 
 const prefix = 'wiredove-shadcn-preview-archive'
 const resetKey = 'wiredove-shadcn:reset-requested'

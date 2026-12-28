@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createProtocol } from '../../shared/client/protocol.js'
 import { createArchiveSync } from '../src/sync/archive-sync.js'
-import { chromium } from '../../shared/node_modules/playwright/index.mjs'
+import { chromium } from './isolated-browser.mjs'
 import { waitInPage } from './wait-in-page.mjs'
 
 const apds = resolve(process.argv[2] ?? '../apds')

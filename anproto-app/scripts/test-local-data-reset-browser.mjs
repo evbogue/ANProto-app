@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { chromium } from '../../shared/node_modules/playwright/index.mjs'
+import { chromium } from './isolated-browser.mjs'
 
 const dist = new URL('../dist/', import.meta.url)
 const html = await readFile(new URL('index.html', dist), 'utf8')

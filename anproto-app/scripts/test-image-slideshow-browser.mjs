@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
-import { chromium } from '../../shared/node_modules/playwright/index.mjs'
+import { chromium } from './isolated-browser.mjs'
 
 import { createAndFS } from '../../shared/vendor/andfs/andfs.js'
 import { memoryStore } from '../../shared/vendor/andfs/stores.js'

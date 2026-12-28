@@ -184,8 +184,8 @@
     .media-load:focus-visible { @apply outline-2 outline-offset-2 outline-ring; }
     .media-load:disabled { @apply cursor-progress opacity-70; }
     .media-load-video { @apply min-h-[200px] w-full bg-black; }
-    .media-load-video:not(:has(img)) { @apply aspect-video; }
-    .media-load-poster { @apply mx-auto block max-h-[70vh] w-full rounded-none object-contain; }
+    .media-load-video:not(:has(img, video)) { @apply aspect-video; }
+    .media-load-poster { pointer-events: none; @apply mx-auto block max-h-[70vh] w-full rounded-none object-contain; }
     .media-load-play { @apply grid size-14 place-items-center rounded-full bg-black/65; }
     .media-load-video .media-load-play { @apply absolute inset-0 m-auto; }
     .media-load-play::after { content: ''; @apply ms-1 h-0 w-0; border-block: 0.6rem solid transparent; border-inline-start: 1rem solid #fff; }

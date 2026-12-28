@@ -2,7 +2,7 @@ import { createImageGallery } from './image-gallery.js';
 import { andfsSource, playableBlob, readAndFSBlob, readAndFSMedia } from '../andfs.js';
 import { formatBytes } from './format.js';
 import { verifiedImageSource } from './image-source.js';
-import { captureVideoFrame, fitPlayer, isBlankImage, measureBars, trimBars } from './video-frame.js';
+import { fitPlayer, isBlankImage, measureBars, trimBars } from './video-frame.js';
 
 const disposers = new WeakMap();
 export const registerMediaDisposer = (element, dispose) => disposers.set(element, dispose);
@@ -13,25 +13,6 @@ export function disposeMedia(container) {
 // Attachments up to this size are also kept on the device after playing, so
 // they replay offline and can be served to peers.
 const keepBytes = 32 * 1024 * 1024;
-
-// Posts without a usable poster show a frame from the start of the video. The
-// stream fetches only the verified chunks that frame needs, one post at a time.
-let stills = Promise.resolve();
-function queueStill(task) {
-  const result = stills.then(task).catch(() => null);
-  stills = result;
-  return result;
-}
-async function readStill(yaml, options, signal, doc) {
-  if (signal.aborted) return null;
-  const staged = await options.resolveLocalMedia?.(yaml.andfs);
-  if (staged) {
-    const url = URL.createObjectURL(playableBlob(staged));
-    try { return await captureVideoFrame(url, { signal, doc }); } finally { URL.revokeObjectURL(url); }
-  }
-  const src = await options.openStream?.(yaml, andfsSource(yaml, options.baseURL), signal);
-  return src ? captureVideoFrame(src, { signal, doc }) : null;
-}
 
 // Audio and video cost one small poster until the reader asks to play them.
 function renderPlayable(yaml, container, options) {
@@ -56,13 +37,37 @@ function renderPlayable(yaml, container, options) {
   container.append(wrap);
   const controller = new AbortController();
   const { signal } = controller;
-  let observer, objectURL, player, posterURL, bars, dimensions;
+  let observer, objectURL, player, posterURL, bars, dimensions, nativeStill;
   disposers.set(wrap, () => {
     controller.abort(); observer?.disconnect();
     player?.removeAttribute('src'); player?.load();
     if (objectURL) URL.revokeObjectURL(objectURL);
+    releaseStill();
     if (posterURL) URL.revokeObjectURL(posterURL);
   });
+
+  function releaseStill() {
+    if (!nativeStill) return;
+    nativeStill.remove(); nativeStill.removeAttribute('src'); nativeStill.load();
+    nativeStill = null;
+  }
+  // Without a usable poster, a paused player shows the video's first frame. It
+  // loads only the verified chunks that needs, and unlike a canvas copy it works
+  // in browsers that copy video frames as black.
+  async function showNativeStill() {
+    const staged = await options.resolveLocalMedia?.(yaml.andfs);
+    const src = staged ? (posterURL = URL.createObjectURL(playableBlob(staged)))
+      : await options.openStream?.(yaml, andfsSource(yaml, options.baseURL), signal).catch(() => null);
+    if (!src || signal.aborted || load.disabled || !load.isConnected) return;
+    nativeStill = doc.createElement('video');
+    nativeStill.className = 'media-load-poster';
+    nativeStill.muted = true; nativeStill.playsInline = true; nativeStill.preload = 'metadata';
+    nativeStill.tabIndex = -1; nativeStill.setAttribute('aria-hidden', 'true');
+    nativeStill.addEventListener('error', releaseStill, { once: true });
+    fitPlayer(nativeStill);
+    nativeStill.src = src + '#t=0.1';
+    load.prepend(nativeStill);
+  }
 
   if (video) {
     const showPoster = async () => {
@@ -78,11 +83,8 @@ function renderPlayable(yaml, container, options) {
         usable = await poster.decode().then(() => !isBlankImage(poster, poster.naturalWidth, poster.naturalHeight, doc), () => false);
       }
       if (!usable) {
-        const frame = await queueStill(() => readStill(yaml, options, signal, doc));
-        // The reader may have pressed play in the meantime.
-        if (!frame || signal.aborted || load.disabled || !load.isConnected) return;
-        poster.src = posterURL = URL.createObjectURL(frame);
-        await poster.decode().catch(() => {});
+        await showNativeStill();
+        return;
       }
       dimensions = { width: poster.naturalWidth, height: poster.naturalHeight };
       bars = measureBars(poster, dimensions.width, dimensions.height, doc);
@@ -153,6 +155,7 @@ function renderPlayable(yaml, container, options) {
         } else status.textContent = 'This browser cannot play the format. Use the direct link to download it.';
       }, { once: true });
       load.replaceWith(player);
+      releaseStill();
       status.textContent = '';
       wrap.dataset.verified = 'true';
       player.focus({ preventScroll: true });

@@ -9,7 +9,7 @@ import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
-import { chromium } from '../../shared/node_modules/playwright/index.mjs'
+import { chromium } from './isolated-browser.mjs'
 import { seedBrowserIdentity } from '../../shared/tests/fixtures/browser-identity.cjs'
 import { launchAPDS } from '../../shared/tests/fixtures/apds.mjs'
 import { an } from '../../shared/vendor/anproto/an.js'
@@ -22,6 +22,14 @@ const chunkSize = 262144
 // readers must take their own still from the start of the video.
 // EXPECT_SQUARE=1 checks a file whose square picture sits between black bars.
 const blankPoster = process.env.BLANK_POSTER === '1'
+// BLANK_READER=1 does the same to readers.
+const blankReader = process.env.BLANK_READER === '1'
+function noVideoDrawing() {
+  const draw = CanvasRenderingContext2D.prototype.drawImage
+  CanvasRenderingContext2D.prototype.drawImage = function (source, ...rest) {
+    if (!(source instanceof HTMLVideoElement)) return draw.call(this, source, ...rest)
+  }
+}
 const dir = await mkdtemp(join(tmpdir(), 'anproto-video-'))
 let relay, app, browser
 
@@ -89,12 +97,7 @@ try {
   author.on('requestfinished', request => { if (request.method() === 'PUT') sent.push(request.url()) })
   let page = await author.newPage()
   // Browsers that draw too early return blank frames at first.
-  if (blankPoster) await page.addInitScript(() => {
-    const draw = CanvasRenderingContext2D.prototype.drawImage
-    CanvasRenderingContext2D.prototype.drawImage = function (source, ...rest) {
-      if (!(source instanceof HTMLVideoElement)) return draw.call(this, source, ...rest)
-    }
-  })
+  if (blankPoster) await page.addInitScript(noVideoDrawing)
   await page.goto(origin)
   await page.getByRole('button', { name: 'New post', exact: true }).click()
   const modal = page.getByRole('dialog', { name: 'New post' })
@@ -144,10 +147,27 @@ try {
       if (match) blocks.add(match[1])
     })
     const page = await reader.newPage()
+    if (blankReader) await page.addInitScript(noVideoDrawing)
     await page.goto(origin + '/#' + id)
     const play = page.getByRole('button', { name: /^Play .*MB$/ }).first()
     // Taking a still needs the streaming worker.
     if (blankPoster && options.serviceWorkers) { await reader.close(); continue }
+    if (blankPoster) {
+      // The browser shows the frame itself, without a canvas or the whole file.
+      const still = play.locator('video')
+      await still.waitFor({ timeout: 40000 })
+      await page.waitForFunction(() => document.querySelector('.media-load video')?.readyState >= 2, null, { timeout: 20000 })
+      await new Promise(done => setTimeout(done, 2000))
+      assert.ok(blocks.size < 40, 'the still must not download the video: ' + blocks.size)
+      if (process.env.EXPECT_SQUARE && !blankReader) assert.ok(await still.evaluate(element => Math.abs(element.clientWidth / element.clientHeight - 1) < 0.05), 'the still hides the bars')
+      const stillBlocks = blocks.size
+      await page.screenshot({ path: join(tmpdir(), 'anproto-video-native-still.png') })
+      await play.click()
+      await page.waitForFunction(() => document.querySelector('.media-post > video')?.currentTime > 0.5, null, { timeout: 20000 })
+      assert.equal(await page.locator('.media-load').count(), 0)
+      console.log(`${name}: native still after ${stillBlocks} of ${total} blocks, then played`)
+      await reader.close(); continue
+    }
     await play.locator('img').waitFor({ timeout: 20000 })
     const range = await play.locator('img').evaluate(async image => {
       await image.decode()
@@ -186,7 +206,7 @@ try {
 
   const response = await fetch(origin + '/' + webID)
   const html = await response.text()
-  for (const width of [390, 1024]) {
+  if (!blankReader) for (const width of [390, 1024]) {
     const visitor = await context({ viewport: { width, height: 844 } })
     const page = await visitor.newPage()
     await page.goto(origin + '/' + webID)
@@ -197,6 +217,7 @@ try {
     await page.screenshot({ path: join(tmpdir(), `anproto-video-share-${width}.png`) })
     const app = await visitor.newPage()
     await app.goto(origin + '/#' + id)
+    if (blankPoster) { await visitor.close(); continue }
     const still = app.locator('.media-load img')
     await still.waitFor({ timeout: 20000 })
     if (process.env.EXPECT_SQUARE) assert.ok(await still.evaluate(async image => { await image.decode(); return Math.abs(image.naturalWidth / image.naturalHeight - 1) < 0.05 }), 'the still hides the bars')
