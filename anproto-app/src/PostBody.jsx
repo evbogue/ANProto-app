@@ -22,6 +22,7 @@ const mediaOptions = {
   fetchFile: fetchConventionalImage,
   resolveLocalMedia: readStagedMedia,
   openStream: openMediaStream,
+  stillURL: ({ andfs }) => '/media/' + andfs + '/still.jpg',
   rootMargin: '0px',
   imageObserverOptions: { rootMargin: imageLoadMargin, scrollMargin: imageLoadMargin },
 }

@@ -105,7 +105,8 @@ file passed as an argument.
 Link previews on other services show a video's signed poster. When a post has no
 usable poster, the server takes a frame with `ffmpeg` and keeps it in
 `DATA_DIR/video-stills`. Install `ffmpeg` on the host or set `FFMPEG_PATH`, then
-restart the app. Without it, previews show the author's photo.
+restart the app. The app shows the same still. Without `ffmpeg`, previews show the
+author's photo and the app reads a frame from the video.
 
 Browser tests take `chromium` from `anproto-app/scripts/isolated-browser.mjs`, which
 makes public relays unreachable so test posts stay on this machine.

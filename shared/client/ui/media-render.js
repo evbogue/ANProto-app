@@ -95,6 +95,15 @@ function renderPlayable(yaml, container, options) {
         usable = await poster.decode().then(() => !isBlankImage(poster, poster.naturalWidth, poster.naturalHeight, doc), () => false);
       }
       if (!usable) {
+        // The site's own still is small and needs neither a worker nor a canvas.
+        // The player measures its shape itself, since this picture is trimmed.
+        const still = options.stillURL?.(yaml);
+        if (still) {
+          poster.src = still;
+          const loaded = await poster.decode().then(() => true, () => false);
+          if (signal.aborted) return;
+          if (loaded) { load.prepend(poster); return; }
+        }
         await showNativeStill();
         return;
       }

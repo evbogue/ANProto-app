@@ -139,7 +139,7 @@ try {
   if (blankPoster) {
     // The author's browser has history: here a leftover upload whose copy is
     // unreadable, and an older worker that does not know about streams yet.
-    const showsStill = () => page.waitForFunction(() => document.querySelector('.media-load video')?.readyState >= 2, null, { timeout: 20000 })
+    const showsStill = () => page.waitForFunction(() => document.querySelector('.media-load video')?.readyState >= 2 || document.querySelector('.media-load img')?.naturalWidth > 0, null, { timeout: 20000 })
     await page.goto(origin + '/#' + id)
     await showsStill()
     const file = /^andfs: (\S+)/m.exec(record.content)[1]
@@ -183,7 +183,20 @@ try {
     if (blankReader) await page.addInitScript(noVideoDrawing)
     await page.goto(origin + '/#' + id)
     const play = page.getByRole('button', { name: /^Play .*MB$/ }).first()
-    // Taking a still needs the streaming worker.
+    if (blankPoster && process.env.FFMPEG_PATH) {
+      // The server's still appears with or without a worker, before any video.
+      const still = play.locator('img')
+      await still.waitFor({ timeout: 20000 })
+      assert.match(await still.getAttribute('src'), /\/still\.jpg$/)
+      if (process.env.EXPECT_SQUARE) assert.ok(await still.evaluate(element => Math.abs(element.naturalWidth / element.naturalHeight - 1) < 0.05))
+      assert.equal(blocks.size, 0)
+      await play.click()
+      await page.waitForFunction(() => document.querySelector('.media-post > video')?.currentTime > 0.5, null, { timeout: 60000 })
+      if (process.env.EXPECT_SQUARE && !blankReader) assert.ok(await page.locator('.media-post > video').evaluate(element => Math.abs(element.clientWidth / element.clientHeight - 1) < 0.05), 'the player hides the bars')
+      console.log(`${name}: server still without video, then played`)
+      await reader.close(); continue
+    }
+    // Without the server's still, taking one needs the streaming worker.
     if (blankPoster && options.serviceWorkers) { await reader.close(); continue }
     if (blankPoster) {
       // The browser shows the frame itself, without a canvas or the whole file.
