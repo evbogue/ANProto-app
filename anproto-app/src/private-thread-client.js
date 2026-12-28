@@ -1,40 +1,36 @@
 import { an } from '../../shared/vendor/anproto/an.js'
 import * as mls from './private-mls.js'
-import { newThread, applyEvent, notice } from './private-events.js'
+import { newThread, applyEvent, enrolled, devicesOf, notice, snapshot } from './private-events.js'
+
+const day = 86400000
+const renewAfter = day // A sender renews its keys before writing if they are older than this,
+const renewCount = 100 // or have protected this many messages.
+const offerLife = 30 * day // Replace this device's KeyPackage even if it never writes.
+const keepRetired = 30 * day // Someone may still use the previous KeyPackage meanwhile.
+const keepUpdates = 8
+const maxHeld = 5000
 
 const random = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('')
-const hash = async (input) =>
+export const hash = async (input) =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))), (b) =>
     b.toString(16).padStart(2, '0'),
   ).join('')
-const roomFrom = (group, id) => new TextDecoder().decode(group.groupContext.groupId) === id
-const welcomePayload = (data) => 'ANProto private workspace welcome v1\n' + JSON.stringify(data)
+const welcomePayload = (data) => 'ANProto private invitation v2\n' + JSON.stringify(data)
+// Nothing answered, or the relay itself is in trouble. Worth trying again.
+export const lost = (error) => error instanceof TypeError || error.name === 'TimeoutError' || error.status >= 500
 
-// Signed by a person to let one more of their own devices into one thread. That
-// device joins without asking only if it finds this, so nobody else can place
-// it in a conversation by calling the invitation a device.
-const devicePayload = (id, offerHash) => 'ANProto private device v1\n' + id + '\n' + offerHash
-export const approveDevice = async (id, offer, keypair) =>
-  an.sign(await an.hash(devicePayload(id, await hash(offer))), keypair)
-// Whether an already verified invitation comes from this person's own device.
-export async function fromOwnDevice(data, author) {
-  if (data.owner === author) return true
-  if (typeof data.approval !== 'string' || data.approval.slice(0, 44) !== author) return false
-  try {
-    return (await an.open(data.approval)).slice(13) === (await an.hash(devicePayload(data.id, data.offerHash)))
-  } catch {
-    return false
-  }
-}
-
-// Throws unless the named owner signed this exact invitation for this recipient.
+// Throws unless the named sender signed this exact invitation for this recipient.
+// The owner invites people. Anyone may invite their own other devices.
 export async function verifyTicket(ticket, recipient) {
   const { data, proof } = JSON.parse(ticket)
   if (
     typeof proof !== 'string' ||
-    data.owner !== proof.slice(0, 44) ||
+    data.v !== 2 ||
+    data.sender !== proof.slice(0, 44) ||
     data.recipient !== recipient ||
+    (data.sender !== data.owner && data.sender !== recipient) ||
+    !Number.isSafeInteger(data.after) || data.after < 0 ||
     (await an.open(proof)).slice(13) !== (await an.hash(welcomePayload(data))) ||
     (await hash(data.token)) !== data.id
   )
@@ -46,22 +42,19 @@ export async function verifyTicket(ticket, recipient) {
   return data
 }
 
-// Browser and agent hosts supply durable per-identity storage and serialize calls per thread.
-export function threadClient({ origin, author, keypair, load, save, client, request = fetch }) {
-  async function api(thread, method, body) {
-    const headers = { Authorization: 'Bearer ' + thread.token, 'If-Match': String(thread.pos) }
-    if (method !== 'GET') {
-      headers['X-Thread-Writer'] = await mls.writerToken(thread.group)
-      if (thread.manager) headers['X-Thread-Manager'] = thread.manager
-      if (thread.pending?.next.groupContext.epoch > thread.group.groupContext.epoch) {
-        headers['X-Next-Writer-Hash'] = await hash(await mls.writerToken(thread.pending.next))
-      }
-    }
-    const url = new URL('/api/private-threads/' + thread.id, thread.origin || origin)
-    url.searchParams.set('after', thread.pos)
+// One conversation is a Distributed MLS session: a Send Group for each device.
+// This device writes only in its own (`t.send`) and reads the rest (`t.logs`).
+// Hosts supply durable storage per identity and serialize calls. `pool` lists
+// KeyPackages this device has offered that no conversation has taken yet.
+export function threadClient({ origin, author, keypair, load, save, client, request = fetch, pool = async () => [] }) {
+  const clientKey = mls.clientKey(client)
+
+  async function api(t, method, { log = '', headers = {}, body } = {}) {
+    const url = new URL('/api/private-threads/' + t.id + (log && '/' + log), t.origin || origin)
+    if (method === 'GET') url.searchParams.set('after', t.seq)
     const response = await request(url, {
       method,
-      headers,
+      headers: { Authorization: 'Bearer ' + t.token, ...headers },
       body,
       cache: 'no-store',
       redirect: 'error',
@@ -73,255 +66,371 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
         : 'Private sync returned ' + response.status), { status: response.status })
     return response.json()
   }
-  // Extra fields are saved with the thread from its first write, so an
-  // interrupted start always knows whom it was for.
-  async function create(extra = {}) {
-    const token = random(),
-      id = await hash(token)
-    const thread = {
-      ...extra,
-      id,
-      token,
-      manager: random(),
-      pos: 0,
-      model: newThread(author),
-      group: await mls.startGroup(client, id),
-      kind: 'conversation',
-      invites: {},
-      revoked: [],
-    }
-    thread.clientKey = (await mls.roster(thread.group))[0].key
-    await api(thread, 'PUT')
-    await save(id, thread)
-    return thread
+
+  const tick = (t) => (t.clock = Math.max(Date.now(), (t.clock || 0) + 1))
+  const members = (t) => mls.deviceKeys(t.send.group).filter((key) => key !== clientKey)
+  const psksOf = (t) => [t.send, ...Object.values(t.logs)].flatMap((log) => log?.updates || [])
+
+  // Writing. Nobody else writes in this Send Group, so a change takes effect here
+  // at once and waits in `t.out` until the relay has it. Nothing can reject it.
+  async function put(t, { state, envelope, welcome = null }) {
+    t.send.group = state
+    const id = await hash(envelope + '\n' + (welcome || ''))
+    t.out.push({ log: t.send.log, secret: t.send.secret, pos: t.send.pos++, id, envelope, welcome })
+    return id
   }
-  async function sync(id) {
-    const t = await load(id)
-    if (!t) throw Error('This thread is unavailable for this identity on this device.')
-    if (t.left) return t
-    if (t.pending) {
-      const p = t.pending
-      let receipt
-      try {
-        receipt = await api(t, 'POST', p.envelope)
-      } catch (e) {
-        if (e.status !== 409) throw e
-        if (p.rejectedState) t.group = p.rejectedState
-        t.pending = null
-        if (p.event && !p.control && !p.outbox) t.retryEvent = p.event
-        await save(id, t)
-        if (!p.event && !p.departed)
-          throw Object.assign(Error('Membership changed concurrently. Review the current roster before retrying.'), { code: 'concurrent' })
-      }
-      if (receipt) {
-        if (receipt.pos !== t.pos + 1 || receipt.id !== (await hash(p.envelope)))
-          throw Error('Invalid ordering receipt')
-        t.group = p.next
-        t.pos = receipt.pos
-        if (p.control) t.controls.shift()
-        if (p.outbox) t.outbox.shift()
-        t.active = Date.now()
-        if (p.controls) t.controls = p.controls
-        if (p.event) applyEvent(t.model, author, p.event, receipt.id)
-        if (p.invite) {
-          t.invites[p.invite.key] = { ...p.invite, pos: t.pos }
-          t.revoked = t.revoked.filter((client) => client.key !== p.invite.key)
-        }
-        if (p.revoked) t.revoked.push(...p.revoked)
-        t.pending = null
-        if (t.model.left?.[author]) return leave(t)
-        await save(id, t)
+  async function say(t, content) {
+    await startSendGroup(t)
+    const event = { at: tick(t), ...content }
+    const id = await put(t, await mls.seal(structuredClone(t.send.group), event))
+    t.send.count++
+    applyEvent(t.model, { author, key: clientKey, trusted: true }, event, id)
+    return id
+  }
+  async function flush(t) {
+    while (t.out.length) {
+      const { log, secret, pos, id, envelope, welcome } = t.out[0]
+      const receipt = await api(t, 'POST', {
+        log, headers: { 'X-Log-Writer': secret, 'If-Match': String(pos), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ envelope, welcome }),
+      })
+      if (receipt.pos !== pos + 1 || receipt.id !== id) throw Error('Invalid receipt')
+      t.out.shift()
+      await save(t.id, t)
+    }
+  }
+  async function startSendGroup(t) {
+    if (t.send) return
+    const secret = random(), log = await hash(secret)
+    t.send = { log, secret, pos: 0, group: await mls.startGroup(client, log), updates: [], leaves: {}, imported: {}, count: 0, renewed: Date.now(), offered: Date.now() }
+  }
+
+  // Bring this device's Send Group in line with who belongs. When about to write,
+  // also take in the key updates others have announced (a DMLS Commit).
+  async function reconcile(t, writing = false) {
+    if (!t.ready || t.blockedEpoch) return
+    await startSendGroup(t)
+    const { devices } = t.model
+    const present = members(t), wanted = devicesOf(t.model).map(({ key }) => key).filter((key) => key !== clientKey)
+    const remove = present.filter((key) => !wanted.includes(key)), offers = [], psks = []
+    // A device invited again after losing its keys has a newer entry than its leaf.
+    for (const key of wanted) if (present.includes(key) && t.send.leaves[key]?.since !== devices[key].at) remove.push(key)
+    const adding = []
+    for (const key of wanted) if (!present.includes(key) || remove.includes(key)) {
+      const { offer } = devices[key]
+      // Out of date: this device is away. It is added once it announces a new one.
+      if (offer && (await mls.readOffer(offer)).usable) adding.push(key)
+    }
+    const newcomers = adding.length > 0
+    const final = [...present.filter((key) => !remove.includes(key)), ...adding]
+    if (writing) for (const [log, { key, updates }] of Object.entries(t.logs)) {
+      const update = updates?.at(-1)
+      if (!update || !final.includes(key) || adding.includes(key) || t.send.imported[log] === update.id) continue
+      // Everyone reading this commit must have been there for that update.
+      if (!final.every((member) => update.keys.includes(member) && devices[member].at < update.at)) continue
+      t.send.imported[log] = update.id
+      psks.push(update)
+      if (devices[key].fresh !== t.send.leaves[key].fresh && (await mls.readOffer(devices[key].offer)).usable) {
+        remove.push(key)
+        adding.push(key)
       }
     }
+    if (!remove.length && !adding.length && !psks.length) return
+    for (const key of remove) delete t.send.leaves[key]
+    for (const key of adding) {
+      offers.push(devices[key].offer)
+      t.send.leaves[key] = { since: devices[key].at, fresh: devices[key].fresh }
+    }
+    await put(t, await mls.commit(structuredClone(t.send.group), { remove, offers, psks }))
+    if (newcomers) await say(t, snapshot(t.model))
+  }
+  // A DMLS Update: new keys for this device, and a new KeyPackage so that others
+  // can replace its leaf in their Send Groups.
+  async function renew(t) {
+    await put(t, await mls.commit(structuredClone(t.send.group)))
+    const keys = await mls.newPackage(client)
+    for (const old of t.packages) old.retired ||= Date.now()
+    t.packages = [...t.packages.filter((old) => old.retired + keepRetired > Date.now()), keys]
+    await say(t, { type: 'update', offer: keys.offer })
+    await remember(t.send, t.send.group, t.clock)
+    Object.assign(t.send, { count: 0, renewed: Date.now(), offered: Date.now() })
+  }
+  async function remember(log, state, at) {
+    log.updates = [...(log.updates || []), { ...(await mls.exportPsk(state)), keys: mls.deviceKeys(state), at }].slice(-keepUpdates)
+  }
+
+  // Reading. Each log is read in its own order. A row that needs something from
+  // another log waits in `t.held` without holding up the rest.
+  async function fetchRows(t) {
+    let changed = false
     for (;;) {
       const rows = await api(t, 'GET')
       for (const row of rows) {
-        if (row.pos !== t.pos + 1 || row.id !== (await hash(row.envelope)))
+        const head = t.heads[row.log]
+        if (row.seq <= t.seq || (head !== undefined && row.pos !== head + 1) ||
+            row.id !== (await hash(row.envelope + '\n' + (row.welcome || ''))))
           throw Error('Invalid private event order')
-        try {
-          const result = await mls.receive(structuredClone(t.group), row.envelope, t.model.owner)
-          t.group = result.state
-          // The commit that removes this client opens normally and ends its access.
-          if (result.state.groupActiveState.kind === 'removedFromGroup') t.blockedEpoch = true
-          if (result.event && applyEvent(t.model, result.author, result.event, row.id) &&
-              result.event.type === 'device' && t.manager) {
-            const { offer, approval, inbox } = result.event
-            t.devices = { [mls.offerKey(offer)]: { recipient: result.author, offer, approval, inbox }, ...t.devices }
-          }
-        } catch {
-          // Only the manager can submit a commit to the ordering service. A removed
-          // client cannot open it. Never retry writes against that obsolete epoch.
-          if (row.commit) t.blockedEpoch = true
-        }
-        t.pos = row.pos
-        if (t.model.left?.[author]) return leave(t) // Left from another device.
+        t.seq = row.seq
+        t.heads[row.log] = row.pos
+        if (row.log !== t.send?.log) t.held.push(row)
+        changed = true
       }
-      if (rows.length) {
-        t.active = Date.now()
-        await save(id, t)
+      if (rows.length < 16) return changed
+    }
+  }
+  async function readRows(t) {
+    for (let progress = true; progress && t.held.length && !t.blockedEpoch;) {
+      progress = false
+      const waiting = new Set(), kept = []
+      for (const row of t.held) {
+        if (t.blockedEpoch) break
+        if (waiting.has(row.log) || !(await readRow(t, row))) {
+          waiting.add(row.log)
+          kept.push(row)
+        } else progress = true
       }
-      if (rows.length < 16) break
+      if (!t.blockedEpoch) t.held = kept
     }
-    if (t.retryEvent) {
-      const event = t.retryEvent
-      const active = (await mls.roster(t.group)).some((member) => member.key === t.clientKey)
-      if (t.blockedEpoch || !active || !applyEvent(structuredClone(t.model), author, event, 'retry')) {
-        t.unsent = event
-        delete t.retryEvent
-        await save(id, t)
-        throw Error('Membership or permissions changed. Your unsent message is saved on this device.')
+    // A log nobody vouches for must not fill this device.
+    if (t.held.length > maxHeld) t.held = t.held.slice(-maxHeld)
+  }
+  // Returns false if the row has to wait.
+  async function readRow(t, row) {
+    let log = t.logs[row.log]
+    if (!log) return enter(t, row)
+    const vouched = enrolled(t.model, log.key) || (!t.ready && log.author === t.inviter)
+    // Its owner may have been added by someone we have not heard from yet. Once
+    // removed, they are followed but no longer listened to.
+    if (!vouched && !log.accepted) return false
+    if (vouched) log.accepted = true
+    let result
+    try {
+      result = await mls.receive(structuredClone(log.group), row.envelope, psksOf(t))
+    } catch (error) {
+      if (error.code === 'psk') return false
+      if (mls.isCommit(row.envelope)) delete t.logs[row.log] // Unreadable until they add us again.
+      return true
+    }
+    if (result.removed) {
+      delete t.logs[row.log]
+      return enter(t, row, log) // The same commit may give this device a new leaf.
+    }
+    log.group = result.state
+    if (result.event && vouched) await accept(t, log, result.event, row.id)
+    return true
+  }
+  async function enter(t, row, former) {
+    if (!row.welcome) return true
+    try {
+      let keys = await mls.addressee(row.welcome, t.packages)
+      const taken = Boolean(keys)
+      keys ||= await mls.addressee(row.welcome, await pool())
+      if (!keys) return true // For someone else.
+      const { state, author: owner, key } = await mls.enterGroup(keys, row.welcome, row.log, psksOf(t))
+      if (former && former.key !== key) return true
+      if (!taken) t.packages.push(keys)
+      t.logs[row.log] = { updates: [], ...former, group: state, author: owner, key }
+    } catch (error) {
+      if (error.code !== 'psk') return true
+      if (former) t.logs[row.log] = former
+      return false
+    }
+    return true
+  }
+  async function accept(t, log, event, id) {
+    const first = !t.ready
+    if (first && event.type !== 'state') return
+    if (event.type === 'state') event = { ...event, devices: await provenDevices(t.model, event.devices) }
+    if (event.type === 'update') {
+      const offer = await mls.readOffer(event.offer).catch(() => null)
+      if (offer?.key !== log.key) return
+    }
+    const before = t.model.messages.length
+    if (!applyEvent(t.model, { author: log.author, key: log.key, trusted: log.author === author, first }, event, id)) return
+    t.clock = Math.max(t.clock || 0, event.at)
+    if (t.model.messages.length > before) t.active = Date.now()
+    if (event.type === 'update') await remember(log, log.group, event.at)
+    const inside = enrolled(t.model, clientKey)
+    if (first && inside) {
+      t.ready = true
+      notice(t.model, { id: 'here:' + t.seq, type: t.joining, author, at: tick(t) })
+    } else if (!first && !inside) forget(t)
+  }
+  // A new offer counts only if its credential names the same person and key.
+  async function provenDevices(model, devices) {
+    const proven = {}
+    for (const [key, device] of Object.entries(devices || {})) {
+      if (device?.offer && device.offer !== model.devices[key]?.offer) {
+        const offer = await mls.readOffer(device.offer).catch(() => null)
+        if (offer?.key !== key || offer.author !== device.author) continue
       }
-      const sealed = await mls.seal(structuredClone(t.group), event)
-      delete t.retryEvent
-      return stage(t, { next: sealed.state, rejectedState: sealed.state, envelope: sealed.envelope, event })
+      proven[key] = device
     }
-    if (t.controls?.length) {
-      const event = t.controls[0]
-      const sealed = await mls.seal(structuredClone(t.group), event)
-      return stage(t, {
-        next: sealed.state,
-        rejectedState: sealed.state,
-        envelope: sealed.envelope,
-        event,
-        control: true,
-      })
-    }
-    // Someone left. Only this device can change the keys, so finish it here.
-    const departed = t.manager && Object.keys(t.model.left || {}).length
-      ? (await mls.roster(t.group)).filter((person) => t.model.left[person.author]) : []
-    if (departed.length) return stage(t, { ...(await removal(t, departed, true)), departed: true })
+    return proven
+  }
+  // Removed, or left. Drop every key, so nothing sent from now on can be read here.
+  function forget(t) {
+    Object.assign(t, { blockedEpoch: true, send: null, logs: {}, held: [], packages: [] })
+    if (t.model.people[author]?.left) t.left = true
+  }
+
+  async function catchUp(t) {
+    await flush(t)
+    if (t.blockedEpoch) return
+    const changed = await fetchRows(t)
+    if (changed || t.held.length) await readRows(t)
+    const { length } = t.out
+    await reconcile(t)
+    if (t.ready && !t.blockedEpoch && Date.now() - t.send.offered > offerLife) await renew(t)
+    if (changed || t.out.length !== length) await save(t.id, t)
+    await flush(t)
+  }
+  async function open(id) {
+    const t = await load(id)
+    if (!t) throw Error('This thread is unavailable for this identity on this device.')
     return t
   }
-  // Forget the keys, so nothing sent from now on can be read here.
-  async function leave(t) {
-    Object.assign(t, { left: true, blockedEpoch: true, group: null, pending: null, active: Date.now() })
-    delete t.retryEvent
-    await save(t.id, t)
+  async function sync(id) {
+    const t = await open(id)
+    await catchUp(t)
     return t
   }
-  async function removal(t, members, readmit = false) {
-    const change = await mls.removeClients(structuredClone(t.group), members.map((p) => p.index))
-    return {
-      next: change.newState,
-      rejectedState: change.newStateOnReject,
-      envelope: mls.pack(change.commit),
-      revoked: readmit ? members.map((member) => ({ ...member, readmit })) : members,
-    }
+
+  // Extra fields are saved with the thread from its first write, so an
+  // interrupted start always knows whom it was for.
+  async function create(extra = {}) {
+    const token = random(), id = await hash(token), keys = await mls.newPackage(client)
+    const t = blank({ ...extra, id, token, owner: author, seq: 0 })
+    const at = tick(t)
+    t.model.devices[clientKey] = { author, on: true, at, offer: keys.offer, fresh: at }
+    t.packages = [keys]
+    t.ready = true
+    await startSendGroup(t)
+    await api(t, 'PUT')
+    await save(id, t)
+    return t
   }
-  async function stage(t, p) {
-    t.pending = p
-    await save(t.id, t)
-    return sync(t.id)
-  }
+  const blank = ({ owner, ...rest }) => ({
+    logs: {}, heads: {}, held: [], out: [], packages: [], invites: {}, send: null, ready: false,
+    kind: 'conversation', manager: owner === author, clientKey, model: newThread(owner), ...rest,
+  })
+
+  // Works offline: what is written is kept and follows once the relay answers.
   async function send(id, content) {
-    const event = { at: Date.now(), ...content }
-    const t = await sync(id)
-    if (t.blockedEpoch) throw Error('This device is no longer enrolled in the current epoch.')
-    if (!applyEvent(structuredClone(t.model), author, event, 'preview'))
-      throw Error('This action is unavailable for your role.')
-    const sealed = await mls.seal(structuredClone(t.group), event)
-    return stage(t, { next: sealed.state, rejectedState: sealed.state, envelope: sealed.envelope, event })
+    const t = await open(id)
+    await catchUp(t).catch((error) => { if (!lost(error)) throw error })
+    if (t.blockedEpoch || !t.ready) throw Error('This device is not enrolled in this conversation.')
+    const denied = () => Error('This action is unavailable for your role.')
+    if (content.type === 'title') {
+      if (!t.manager || typeof content.text !== 'string' || content.text.length > 80) throw denied()
+      const at = tick(t)
+      content = { type: 'state', title: { text: content.text, at } }
+    } else if (content.type === 'leave') {
+      if (t.manager) throw denied()
+      const at = tick(t)
+      content = { type: 'state', people: { [author]: { on: false, left: true, at, off: at } } }
+    } else if (content.type === 'reaction' && !t.model.messages.some((message) => message.id === content.target)) throw denied()
+    else if (!['message', 'reaction', 'joined'].includes(content.type) ||
+        !applyEvent(structuredClone(t.model), { author, key: clientKey }, { at: Date.now(), ...content }, 'preview')) throw denied()
+    await reconcile(t, true)
+    if (members(t).length && (Date.now() - t.send.renewed > renewAfter || t.send.count >= renewCount)) await renew(t)
+    await say(t, content)
+    t.active = Date.now()
+    if (!enrolled(t.model, clientKey)) forget(t)
+    await save(id, t)
+    await flush(t).catch((error) => { if (!lost(error)) throw error })
+    return t
   }
-  // Send messages written before the recipient could be invited. Each leaves the
-  // outbox in the same write that records its receipt, so none is sent twice.
-  async function flush(id) {
-    let t = await sync(id)
-    while (t.outbox?.length) {
-      if (t.blockedEpoch) throw Error('This device is no longer enrolled in the current epoch.')
-      const { event } = t.outbox[0]
-      const sealed = await mls.seal(structuredClone(t.group), event)
-      t = await stage(t, { next: sealed.state, rejectedState: sealed.state, envelope: sealed.envelope, event, outbox: true })
+  // Send messages written before the recipient could be invited. They leave the
+  // outbox in the same write that seals them, so none is sent twice.
+  async function sendOutbox(id) {
+    const t = await sync(id)
+    if (t.outbox?.length) {
+      for (const { event } of t.outbox) await say(t, event)
+      t.outbox = []
+      await save(id, t)
+      await flush(t)
     }
     return t
   }
-  async function invite(id, offer, recipient, approveReplacement = false, approval) {
-    let t = await sync(id)
-    if (!t.manager || t.model.owner !== author) throw Error('Only the owner can invite clients')
-    const change = await mls.addClient(structuredClone(t.group), offer, recipient)
-    const prior = await mls.roster(t.group)
-    const added = (await mls.roster(change.newState)).find(
-      (person) => !prior.some((p) => p.key === person.key),
-    )
-    if (!added || added.author !== recipient) throw Error('Duplicate client')
-    if (!approveReplacement && t.revoked.some((p) => p.author === recipient))
+
+  async function invite(id, offer, recipient, approveReplacement = false) {
+    const t = await sync(id)
+    if (!t.ready || t.blockedEpoch || (!t.manager && recipient !== author)) throw Error('Only the owner can invite clients')
+    const { author: whose, key, usable } = await mls.readOffer(offer)
+    if (whose !== recipient) throw Error('Key package belongs to a different identity')
+    if (!usable) throw Error('This key package has expired')
+    if (enrolled(t.model, key)) throw Error('Duplicate client')
+    const { people, devices } = t.model
+    if (!approveReplacement && Object.values(devices).some((d) => d.author === recipient && !d.on && !d.void))
       throw Error('Explicitly approve this replacement client')
-    const roles = {
-      ...t.model.roles,
-      [recipient]: recipient === author ? 'owner' : 'member',
-    }
-    const welcome = mls.pack(change.welcome)
-    const controls = []
-    if (recipient !== author) controls.push({ type: 'role', author: recipient, role: roles[recipient] })
-    // The name goes to the new member encrypted, never in the invitation the relay can read.
-    if (t.model.isGroup) controls.push({ type: 'title', text: t.model.title || '' })
-    t = await stage(t, {
-      next: change.newState,
-      rejectedState: change.newStateOnReject,
-      envelope: mls.pack(change.commit),
-      controls,
-      invite: { key: added.key, welcome, recipient, roles, offerHash: await hash(offer), approval },
+    const at = tick(t), after = t.seq
+    await say(t, {
+      type: 'state',
+      ...(people[recipient]?.on ? {} : { people: { [recipient]: { on: true, at, off: people[recipient]?.off || 0 } } }),
+      devices: { [key]: { author: recipient, on: true, at, offer, fresh: at } },
     })
-    return invitation(t, added.key)
+    await reconcile(t)
+    t.invites[key] = { key, recipient, offerHash: await hash(offer), after }
+    await save(id, t)
+    await flush(t)
+    return invitation(t, key)
   }
+  // The relay can read this, so it names keys and never the conversation.
   async function invitation(t, key) {
-    const saved = t.invites?.[key]
-    if (!saved || !t.manager || t.revoked.some((p) => p.key === key)) throw Error('Invitation unavailable')
-    const data = { id: t.id, token: t.token, owner: author, ownerName: t.ownerName, origin: t.origin || origin, kind: t.kind, ...saved }
+    const invited = t.invites[key]
+    if (!invited || !enrolled(t.model, key)) throw Error('Invitation unavailable')
+    const data = {
+      v: 2, id: t.id, token: t.token, origin: t.origin || origin, owner: t.model.owner, sender: author, ownerName: t.ownerName,
+      members: Object.keys(t.model.roles), ...invited,
+    }
     return JSON.stringify({ data, proof: await an.sign(await an.hash(welcomePayload(data)), keypair) })
   }
-  async function join(ticket, keys, expectedOwner, device = false) {
+  async function join(ticket, keys, expectedOwner) {
     const data = await verifyTicket(ticket, author)
     if (data.owner !== expectedOwner) throw Error('Invalid owner invitation')
-    const existing = await load(data.id)
-    let former = null
-    if (existing) {
-      if (existing.clientKey !== data.key || existing.model.owner !== expectedOwner)
-        throw Error('Already joined on this device')
-      const current = await sync(data.id)
-      if (!current.blockedEpoch) return current
-      former = current.model // Removed earlier and now added back.
+    if (!keys || (await hash(keys.offer)) !== data.offerHash) throw Error('This invitation was for a different key package.')
+    const former = await load(data.id)
+    if (former && !former.blockedEpoch) {
+      if (former.model.owner !== expectedOwner) throw Error('Already joined on this device')
+      // Two of my devices may both have invited this one.
+      if (!former.packages.some((own) => own.offer === keys.offer)) former.packages.push(keys)
+      await save(data.id, former)
+      return sync(data.id)
     }
-    const group = await mls.enterGroup(keys, data.welcome)
-    if (!roomFrom(group, data.id)) throw Error('Unexpected group')
-    const model = newThread(expectedOwner)
-    model.roles = data.roles
+    const t = blank({ id: data.id, token: data.token, origin: data.origin, owner: data.owner, seq: data.after, peer: data.owner, inviter: data.sender })
+    t.packages = [keys]
+    t.joining = data.sender === author ? 'device' : former ? 'returned' : 'here'
     if (former) {
       // What this device already received stays. The time away leaves a gap.
-      model.messages = former.messages
-      model.reactions = former.reactions || []
-      model.notices = former.notices || []
-    }
-    notice(model, { id: 'here:' + data.pos, type: device ? 'device' : former ? 'returned' : 'here', author, at: Date.now() })
-    const t = {
-      id: data.id,
-      token: data.token,
-      group,
-      pos: data.pos,
-      model,
-      kind: 'conversation',
-      origin: data.origin,
-      peer: expectedOwner,
-      clientKey: data.key,
+      const { messages, reactions, unreacted, notices, count } = former.model
+      Object.assign(t.model, { messages, reactions, unreacted, notices, count })
+      t.clock = former.clock
+      t.seen = former.seen
     }
     await save(t.id, t)
-    return sync(t.id)
-  }
-  // Removing one device on purpose keeps it out. Removing a person does not
-  // count against their devices if they are invited again.
-  async function remove(id, recipient, key, readmit = !key) {
-    let t = await sync(id)
-    if (!t.manager || (recipient === author && !key)) throw Error('Only the owner can remove another member')
-    const members = (await mls.roster(t.group)).filter(
-      (p) => p.author === recipient && (!key || p.key === key),
-    )
-    if (!members.length) throw Error('No matching client')
-    if (members.some((m) => m.index === t.group.privatePath.leafIndex))
-      throw Error('The active owner client must remain enrolled')
-    t = await stage(t, {
-      ...(await removal(t, members, readmit)),
-      controls: key ? [] : [{ type: 'role', author: recipient, role: null }],
-    })
+    await catchUp(t)
+    if (!t.ready) throw Object.assign(Error('This conversation has not arrived yet. Try again in a moment.'), { status: 503 })
     return t
   }
-  return { create, sync, send, flush, invite, invitation, join, remove }
+  // Without `key`, removes a person and all their devices. `again` frees the place
+  // of a device that never got its invitation, so it can be invited afresh.
+  async function remove(id, recipient, key, again = false) {
+    const t = await sync(id)
+    if (!t.manager && !(recipient === author && key)) throw Error('Only the owner can remove another member')
+    if (!key && (recipient === t.model.owner || !t.model.people[recipient]?.on)) throw Error('No matching client')
+    if (key === clientKey) throw Error('This device cannot remove itself')
+    if (key && (!enrolled(t.model, key) || t.model.devices[key].author !== recipient)) throw Error('No matching client')
+    const at = tick(t)
+    // Said before the keys change, so the one removed is told as well.
+    await say(t, { type: 'state', ...(key
+      ? { devices: { [key]: { author: recipient, on: false, at, ...(again ? { void: true } : {}) } } }
+      : { people: { [recipient]: { on: false, at, off: at } } }) })
+    for (const invited of Object.values(t.invites)) if (!enrolled(t.model, invited.key)) delete t.invites[invited.key]
+    await reconcile(t)
+    await save(id, t)
+    await flush(t)
+    return t
+  }
+  return { create, sync, send, sendOutbox, invite, invitation, join, remove }
 }

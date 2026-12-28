@@ -38,7 +38,7 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { lo
 globalThis.location = { origin: 'http://localhost' }
 globalThis.IDBKeyRange = { bound() {} }
 const app = await import('./private-browser.js')
-const { roster } = await import('./private-mls.js')
+const { devicesOf } = await import('./private-events.js')
 
 const day = 86400000
 function relay(t) {
@@ -183,7 +183,7 @@ test('forged invitations are never shown', async (t) => {
   const post = async (action, body) => fetch(url + action, { method: 'POST', body: JSON.stringify(body) })
   const hash = async (value) => Buffer.from(await crypto.subtle.digest('SHA-256', Buffer.from(value))).toString('hex')
   const forge = (offerHash) => JSON.stringify({
-    data: { owner: ev.author, ownerName: 'Ev', recipient: bob.author, offerHash }, proof: ev.author + 'junk',
+    data: { v: 2, owner: ev.author, sender: ev.author, ownerName: 'Ev', recipient: bob.author, offerHash }, proof: ev.author + 'junk',
   })
   assert.equal((await post('/deposit', { ticket: forge('0'.repeat(64)) })).status, 403)
   const { offer } = await (await post('/claim', {})).json()
@@ -202,7 +202,7 @@ test('another site may use a thread through its capability headers', async (t) =
   const response = await fetch('http://localhost/api/private-threads/' + '0'.repeat(64), { method: 'OPTIONS' })
   assert.equal(response.status, 204)
   assert.equal(response.headers.get('access-control-allow-origin'), '*')
-  for (const name of ['authorization', 'if-match', 'x-thread-writer', 'x-thread-manager', 'x-next-writer-hash'])
+  for (const name of ['authorization', 'if-match', 'x-log-writer'])
     assert.ok(response.headers.get('access-control-allow-headers').toLowerCase().includes(name), name)
 })
 
@@ -290,7 +290,7 @@ test('a conversation someone was removed from is not reopened', async (t) => {
   assert.notEqual((await start(alice, bob)).id, id)
 })
 
-test('messages carry a time, and reactions follow the relay order', async (t) => {
+test('messages carry a time, and reactions agree everywhere', async (t) => {
   relay(t)
   const alice = await device(), bob = await device()
   const { id } = await start(alice, bob)
@@ -370,7 +370,7 @@ test('someone added to a group gets nothing sent before they joined', async (t) 
   const seen = await look(carol, id)
   assert.equal(seen.model.title, 'Secret plans')
   assert.deepEqual(seen.model.notices.filter((entry) => entry.type === 'here').length, 1)
-  assert.ok((await look(alice, id)).model.notices.some((entry) => entry.type === 'joined' && entry.author === carol.author && entry.after === 1))
+  assert.ok((await look(alice, id)).model.notices.some((entry) => entry.type === 'joined' && entry.author === carol.author))
 })
 
 test('someone without private messages joins later, or the invitation is withdrawn', async (t) => {
@@ -413,9 +413,9 @@ test('a removed person reads nothing new, and nothing from their absence when ad
 })
 
 const leave = (who, id) => as(who, (author) => app.leaveThread(author, id))
-const enrolled = async (who, id) => (await roster((await look(who, id)).group)).map((member) => member.author).sort()
+const enrolled = async (who, id) => devicesOf((await look(who, id)).model).map((member) => member.author).sort()
 
-test('leaving ends access at once, and the owner\'s device removes the keys', async (t) => {
+test('leaving ends access at once, whether or not the owner is around', async (t) => {
   relay(t)
   const [alice, bob, carol] = await people(3)
   const { id } = await group(alice, [inboxed(bob, 'Bob'), inboxed(carol, 'Carol')])
@@ -426,11 +426,11 @@ test('leaving ends access at once, and the owner\'s device removes the keys', as
   await leave(bob, id)
   const mine = await look(bob, id)
   assert.equal(mine.left, true)
-  assert.equal(mine.group, null, 'no keys stay behind')
+  assert.deepEqual([mine.send, mine.logs, mine.packages], [null, {}, []], 'no keys stay behind')
   await assert.rejects(send(bob, id, 'still here'))
-  await send(carol, id, 'before the owner is back')
+  await send(carol, id, 'before the owner is back') // Carol drops Bob herself.
   assert.deepEqual(await read(bob, id), ['one'])
-  assert.ok((await enrolled(carol, id)).includes(bob.author))
+  assert.ok(!(await enrolled(carol, id)).includes(bob.author))
   await as(alice, (author) => app.syncPrivateThreads(author)) // Only opening the app.
   assert.deepEqual(await enrolled(alice, id), [alice.author, carol.author].sort())
   assert.deepEqual(await enrolled(carol, id), [alice.author, carol.author].sort())
@@ -461,7 +461,7 @@ test('leaving covers every device of the person', async (t) => {
   await send(alice, id, 'after')
   const other = await look(laptop, id)
   assert.equal(other.left, true)
-  assert.equal(other.group, null)
+  assert.equal(other.send, null)
   assert.deepEqual(other.model.messages, [])
   assert.deepEqual(await enrolled(alice, id), [alice.author])
 })
@@ -475,7 +475,7 @@ for (const when of ['before', 'after']) {
     await acceptOnly(carol)
     const posts = (path, o) => path.includes('private-threads') && o.method === 'POST' && when
     state.drop = posts
-    await assert.rejects(leave(bob, id))
+    await leave(bob, id) // Takes effect here at once, and is told to the others when the relay answers.
     state.drop = null
     await as(bob, (author) => app.syncPrivateThreads(author))
     assert.equal((await look(bob, id)).left, true)
@@ -512,8 +512,10 @@ test('my conversations reach my other device, whoever started them', async (t) =
   assert.equal((await start(phone, friend)).id, id) // Message on their profile opens the same one.
   const [request] = await poll(friend)
   await accept(friend, request)
-  // The friend's device asks and the owner's laptop adds it.
-  await check(friend, laptop, friendPhone)
+  // The friend's other device joins and writes while everyone else is away.
+  await check(friend, friendPhone)
+  assert.equal((await threadsOf(friendPhone)).length, 1)
+  await check(laptop, phone, friend, friendPhone)
   assert.equal((await as(friendPhone, app.privateRequests)).length, 0)
   assert.equal((await threadsOf(friendPhone))[0].peer, laptop.author)
   assert.equal((await enrolled(laptop, id)).length, 4)
@@ -522,9 +524,42 @@ test('my conversations reach my other device, whoever started them', async (t) =
   assert.deepEqual(await read(friendPhone, id), ['a', 'b', 'c', 'd'])
   assert.deepEqual(await read(laptop, id), ['before', 'a', 'b', 'c', 'd'])
   // Settled: later checks add nobody and write nothing.
-  const { pos } = await look(laptop, id)
+  const { seq } = await look(laptop, id)
+  assert.ok(seq > 0)
   await check(friend, laptop, phone, friendPhone)
-  assert.equal((await look(laptop, id)).pos, pos)
+  assert.equal((await look(laptop, id)).seq, seq)
+})
+
+test('two of my devices adding a third at once settle on one', async (t) => {
+  relay(t)
+  const laptop = await device(), phone = await device(laptop.keypair), friend = await device(), tablet = await device(laptop.keypair)
+  await check(friend, phone, laptop)
+  const { id } = await start(laptop, friend)
+  await check(laptop, phone, laptop, phone)
+  await poll(tablet)
+  await poll(laptop)
+  await poll(phone)
+  // Both have learned of the tablet and neither has heard from the other.
+  const invite = async (who) => as(who, (author) => app.withThread(author, async (api, _db, _keys, { client, inbox }) => {
+    const hex = async (key) => Buffer.from(await crypto.subtle.digest('SHA-256', Buffer.from(key))).toString('hex')
+    const { devices } = await inbox.poll(await hex(Buffer.from(client.signatureKeyPair.publicKey).toString('base64')))
+    const known = await Promise.all(Object.keys((await api.sync(id)).model.devices).map(hex))
+    return inbox.claimOwn('a'.repeat(64), devices.find((key) => !known.includes(key)))
+  }))
+  const offers = [await invite(laptop), await invite(phone)]
+  assert.notEqual(offers[0].offer, offers[1].offer)
+  const ticketOf = (who, offer) => as(who, (author) => app.inviteByCode(author, id, { offer, recipient: author, replace: true }))
+  const first = await ticketOf(laptop, offers[0].offer)
+  // The phone has not seen it: hide the laptop's news from it for one round.
+  const real = globalThis.fetch
+  globalThis.fetch = async (url, options) => options?.method === 'GET' ? Response.json([]) : real(url, options)
+  const second = await ticketOf(phone, offers[1].offer).finally(() => { globalThis.fetch = real })
+  const inbox = 'http://localhost/api/private-inbox/' + encodeURIComponent(laptop.author) + '/deposit'
+  for (const ticket of [second, first]) assert.equal((await fetch(inbox, { method: 'POST', body: JSON.stringify({ ticket }) })).status, 200)
+  await check(tablet, laptop, phone, tablet, laptop, phone)
+  for (const [who, text] of [[laptop, 'l'], [phone, 'p'], [tablet, 't']]) await send(who, id, text)
+  for (const who of [laptop, phone, tablet]) assert.deepEqual((await read(who, id)).slice(-3), ['l', 'p', 't'])
+  assert.equal((await enrolled(tablet, id)).filter((author) => author === laptop.author).length, 3)
 })
 
 test('a device added later gets every conversation and group, and messages off does not stop it', async (t) => {
@@ -593,24 +628,20 @@ for (const [step, matches] of [
 }
 
 test('only my own devices skip the request, and only I can list or claim them', async (t) => {
-  const state = relay(t), mallory = await device(), phone = await device(), laptop = await device(phone.keypair)
+  relay(t)
+  const mallory = await device(), phone = await device(), laptop = await device(phone.keypair)
   await check(laptop, phone)
-  // Mallory passes an approval signed by the wrong person.
-  const real = globalThis.fetch
   await start(mallory, phone)
-  const { verifyTicket, approveDevice, fromOwnDevice } = await import('./private-thread-client.js')
+  const { verifyTicket } = await import('./private-thread-client.js')
   const [request] = await poll(phone)
   assert.ok(request) // Shown as a request, never joined by itself.
-  assert.equal((await threadsOf(phone)).length, 0)
-  const data = await verifyTicket(request.ticket, phone.author)
-  assert.equal(await fromOwnDevice(data, phone.author), false)
-  const offer = state.claims[0]
-  assert.equal(await fromOwnDevice({ ...data, approval: await approveDevice(data.id, offer, mallory.keypair) }, phone.author), false)
-  const approval = await approveDevice(data.id, offer, phone.keypair)
-  assert.equal(await fromOwnDevice({ ...data, approval }, phone.author), true)
-  assert.equal(await fromOwnDevice({ ...data, id: '0'.repeat(64), approval }, phone.author), false) // Not for another thread.
+  assert.equal((await list(phone)).length, 0)
+  // Mallory cannot pass an invitation off as coming from the phone's own identity.
+  const { data, proof } = JSON.parse(request.ticket)
+  for (const change of [{ sender: phone.author }, { owner: phone.author }, { after: data.after + 1 }, { id: '0'.repeat(64) }])
+    await assert.rejects(verifyTicket(JSON.stringify({ data: { ...data, ...change }, proof }), phone.author))
   for (const action of ['poll', 'claim-own']) {
-    const response = await real('http://localhost/api/private-inbox/' + encodeURIComponent(phone.author) + '/' + action,
+    const response = await fetch('http://localhost/api/private-inbox/' + encodeURIComponent(phone.author) + '/' + action,
       { method: 'POST', body: JSON.stringify({ device: 'a'.repeat(64), target: 'b'.repeat(64) }) })
     assert.equal(response.status, 403)
   }

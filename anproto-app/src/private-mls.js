@@ -2,6 +2,10 @@ import {
   createApplicationMessage,
   createCommit,
   createGroup,
+  defaultKeyPackageEqualityConfig,
+  defaultKeyRetentionConfig,
+  defaultLifetimeConfig,
+  defaultPaddingConfig,
   decode,
   defaultCredentialTypes,
   defaultProposalTypes,
@@ -10,12 +14,13 @@ import {
   getCiphersuiteImpl,
   getLeafNodeAt,
   joinGroup,
+  makeKeyPackageRef,
   mlsExporter,
   mlsMessageDecoder,
   mlsMessageEncoder,
-  processKeyPackage,
   processMessage,
   protocolVersions,
+  pskTypes,
   wireformats,
 } from 'ts-mls'
 import { an } from '../../shared/vendor/anproto/an.js'
@@ -41,9 +46,18 @@ async function credentialAuthor({ credential, signaturePublicKey }) {
     throw Error('Invalid client binding')
   return proof.slice(0, 44)
 }
-async function context() {
+// A Send Group has one writer and is read in order, so old epoch keys are never needed.
+const clientConfig = {
+  keyRetentionConfig: { ...defaultKeyRetentionConfig, retainKeysForEpochs: 0 },
+  lifetimeConfig: defaultLifetimeConfig,
+  keyPackageEqualityConfig: defaultKeyPackageEqualityConfig,
+  paddingConfig: defaultPaddingConfig,
+}
+async function context(externalPsks = {}) {
   return {
     cipherSuite: await suite,
+    clientConfig,
+    externalPsks,
     authService: {
       batchSize: 32,
       async validateCredentialBatch(batches) {
@@ -87,16 +101,24 @@ export async function newPackage(client) {
   }
 }
 export const packageExpires = (keys) => Number(keys.publicPackage.leafNode.lifetime.notAfter) * 1000
+// Whose device a package belongs to, proven by its credential.
+export async function readOffer(offer) {
+  const { leafNode } = unpack(offer, wireformats.mls_key_package).keyPackage
+  return {
+    author: await credentialAuthor(leafNode),
+    key: base64(leafNode.signaturePublicKey),
+    usable: Number(leafNode.lifetime.notAfter) * 1000 > Date.now(),
+  }
+}
 // Check a claimed package before building a thread around it.
 export async function checkOffer(offer, expectedAuthor) {
-  const { leafNode } = unpack(offer, wireformats.mls_key_package).keyPackage
-  if ((await credentialAuthor(leafNode)) !== expectedAuthor)
-    throw Error('Key package belongs to a different identity')
-  return Number(leafNode.lifetime.notAfter) * 1000 > Date.now()
+  const { author, usable } = await readOffer(offer)
+  if (author !== expectedAuthor) throw Error('Key package belongs to a different identity')
+  return usable
 }
-// The device a package belongs to. addClient verifies the credential.
-export const offerKey = (offer) =>
-  base64(unpack(offer, wireformats.mls_key_package).keyPackage.leafNode.signaturePublicKey)
+
+// Distributed MLS (draft-xue-distributed-mls-02). Every device owns one Send
+// Group, sits at its leaf 0, and is the only one to write or commit there.
 export async function startGroup(client, id) {
   const keys = await newPackage(client)
   return createGroup({
@@ -106,31 +128,64 @@ export async function startGroup(client, id) {
     privateKeyPackage: keys.privatePackage,
   })
 }
-export async function addClient(state, offer, expectedAuthor) {
-  const keyPackage = unpack(offer, wireformats.mls_key_package).keyPackage
-  if ((await credentialAuthor(keyPackage.leafNode)) !== expectedAuthor)
-    throw Error('Key package belongs to a different identity')
-  const ctx = await context()
-  const proposal = await processKeyPackage({ context: ctx, state, keyPackage })
-  return createCommit({ context: ctx, state, extraProposals: [proposal], ratchetTreeExtension: true })
+export const clientKey = (client) => base64(client.signatureKeyPair.publicKey)
+export const deviceKeys = (state) =>
+  state.ratchetTree.filter((node) => node?.leaf).map((node) => base64(node.leaf.signaturePublicKey))
+
+// The secret other Send Groups import from this epoch (§4.1.1.2). Its ID names
+// the epoch and the group it came from.
+export async function exportPsk(state) {
+  const { epoch, groupId } = state.groupContext
+  const id = new Uint8Array(8 + groupId.length)
+  new DataView(id.buffer).setBigUint64(0, epoch)
+  id.set(groupId, 8)
+  const psk = await mlsExporter(state.keySchedule.exporterSecret, 'exporter-psk', utf8.encode('psk_id'), 32, await suite)
+  return { id: base64(id), psk: base64(psk) }
 }
-export async function removeClients(state, indices) {
-  return createCommit({
-    context: await context(),
-    state,
-    extraProposals: indices.map((removed) => ({
-      proposalType: defaultProposalTypes.remove,
-      remove: { removed },
-    })),
-  })
+const pskTable = (psks) => Object.fromEntries(psks.map(({ id, psk }) => [id, bytes(psk)]))
+// One commit by the owner of a Send Group. With no arguments it renews the
+// owner's own keys. A device in both `remove` and `offers` gets a new leaf: MLS
+// signs an updated leaf for one group only, so the draft's copied leaf would not
+// verify here. A fresh KeyPackage does the same job and does verify.
+export async function commit(state, { remove = [], offers = [], psks = [] } = {}) {
+  const ctx = await context(pskTable(psks))
+  const { rng } = await suite
+  const extraProposals = []
+  for (const [index, node] of state.ratchetTree.entries())
+    if (node?.leaf && index && remove.includes(base64(node.leaf.signaturePublicKey)))
+      extraProposals.push({ proposalType: defaultProposalTypes.remove, remove: { removed: index / 2 } })
+  for (const offer of offers)
+    extraProposals.push({ proposalType: defaultProposalTypes.add, add: { keyPackage: unpack(offer, wireformats.mls_key_package).keyPackage } })
+  for (const { id } of psks)
+    extraProposals.push({
+      proposalType: defaultProposalTypes.psk,
+      psk: { preSharedKeyId: { psktype: pskTypes.external, pskId: bytes(id), pskNonce: rng.randomBytes(32) } },
+    })
+  const result = await createCommit({ context: ctx, state, extraProposals, ratchetTreeExtension: true })
+  return { state: result.newState, envelope: pack(result.commit), welcome: result.welcome ? pack(result.welcome) : null }
 }
-export async function enterGroup(keys, welcome) {
-  return joinGroup({
-    context: await context(),
+// Reported apart from other failures: the epoch it needs may not have arrived yet.
+const waitForPsk = (error) => {
+  throw /Could not find pskId/.test(error.message) ? Object.assign(Error('Waiting for another Send Group'), { code: 'psk' }) : error
+}
+// The one of `packages` a Welcome is addressed to.
+export async function addressee(welcome, packages) {
+  const { secrets } = unpack(welcome, wireformats.mls_welcome).welcome
+  const refs = new Set(secrets.map((secret) => base64(secret.newMember)))
+  const { hash } = await suite
+  for (const keys of packages) if (refs.has(base64(await makeKeyPackageRef(keys.publicPackage, hash)))) return keys
+  return null
+}
+export async function enterGroup(keys, welcome, id, psks = []) {
+  const state = await joinGroup({
+    context: await context(pskTable(psks)),
     keyPackage: keys.publicPackage,
     privateKeys: keys.privatePackage,
     welcome: unpack(welcome, wireformats.mls_welcome).welcome,
-  })
+  }).catch(waitForPsk)
+  if (text.decode(state.groupContext.groupId) !== id) throw Error('Unexpected group')
+  const owner = getLeafNodeAt(state, 0)
+  return { state, author: await credentialAuthor(owner), key: base64(owner.signaturePublicKey) }
 }
 export async function seal(state, event) {
   const result = await createApplicationMessage({
@@ -140,43 +195,18 @@ export async function seal(state, event) {
   })
   return { state: result.newState, envelope: pack(result.message) }
 }
-export async function receive(state, envelope, owner) {
+export async function receive(state, envelope, psks = []) {
   const result = await processMessage({
-    context: await context(),
+    context: await context(pskTable(psks)),
     state,
     message: unpack(envelope, wireformats.mls_private_message),
-  })
-  const author = await credentialAuthor(getLeafNodeAt(state, result.senderLeafIndex))
-  if (result.kind === 'newState' && author !== owner) throw Error('Only the owner can change membership')
+  }).catch(waitForPsk)
+  if (result.senderLeafIndex !== 0) throw Error('Only its owner writes in a Send Group')
   return {
     state: result.newState,
-    author,
+    removed: result.newState.groupActiveState.kind === 'removedFromGroup',
     event: result.kind === 'applicationMessage' ? JSON.parse(text.decode(result.message)) : null,
   }
 }
-// Every enrolled device, without re-verifying credentials the group already checked.
-export const deviceKeys = (state) =>
-  state.ratchetTree.filter((node) => node?.leaf).map((node) => base64(node.leaf.signaturePublicKey))
-export async function roster(state) {
-  const members = []
-  for (const [index, node] of state.ratchetTree.entries()) {
-    if (node?.leaf)
-      members.push({
-        index: index / 2,
-        author: await credentialAuthor(node.leaf),
-        key: base64(node.leaf.signaturePublicKey),
-      })
-  }
-  return members
-}
-
-export async function writerToken(state) {
-  const value = await mlsExporter(
-    state.keySchedule.exporterSecret,
-    'ANProto workspace relay writer v1',
-    state.groupContext.groupId,
-    32,
-    await suite,
-  )
-  return base64(value)
-}
+// Byte 78 of the envelope: 1 is a message, 3 a commit.
+export const isCommit = (envelope) => bytes(envelope)[78] === 3

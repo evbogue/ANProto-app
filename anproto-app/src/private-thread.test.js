@@ -1,98 +1,243 @@
+// The Distributed MLS session on its own: devices, a disposable relay, and no app.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { inspect } from 'node:util'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { privateOrder } from '../../shared/server/private-order.js'
 import { an } from '../../shared/vendor/anproto/an.js'
-import { newClient, newPackage, seal, roster } from './private-mls.js'
+import { newClient, newPackage, deviceKeys } from './private-mls.js'
+import { devicesOf } from './private-events.js'
 import { threadClient } from './private-thread-client.js'
 
-test('owner and agent join, write, reconnect and remove using ordered MLS envelopes', async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'an-private-'))
-  t.after(() => rm(directory, { recursive: true, force: true }))
-  const serve = privateOrder(directory)
-  const request = (url, options) => serve(new Request(url, options))
-  async function participant(keypair = null) {
+function relay(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'an-dmls-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const serve = privateOrder(directory), net = { serve, bodies: [] }
+  net.device = async (keypair) => {
     keypair ||= await an.gen()
-    const author = keypair.slice(0, 44)
-    const client = await newClient(keypair),
-      records = new Map()
-    const options = {
-      origin: 'http://localhost',
-      author,
-      keypair,
-      client,
-      request,
+    const author = keypair.slice(0, 44), client = await newClient(keypair), records = new Map()
+    const me = { keypair, author, client, records, offline: false, drop: null, shuffle: null }
+    me.api = threadClient({
+      origin: 'http://localhost', author, keypair, client,
       load: async (id) => structuredClone(records.get(id)),
-      save: async (id, value) => records.set(id, structuredClone(value)),
-    }
-    return { api: threadClient(options), keys: await newPackage(client), author, options }
+      save: async (id, value) => { records.set(id, structuredClone(value)) },
+      request: async (url, options) => {
+        if (me.offline || me.drop?.(options) === 'before') throw new TypeError('offline')
+        if (options.body) net.bodies.push(options.body)
+        const response = await serve(new Request(url, { ...options, signal: undefined }))
+        if (me.drop?.(options) === 'after') throw new TypeError('response lost')
+        if (options.method !== 'GET' || !me.shuffle || !response.ok) return response
+        const rows = await response.json()
+        return Response.json(me.shuffle(rows))
+      },
+    })
+    return me
   }
-  const a = await participant(),
-    b = await participant()
+  return net
+}
+const say = (who, id, text) => who.api.send(id, { type: 'message', text })
+const texts = async (who, id) => (await who.api.sync(id)).model.messages.map((m) => m.text)
+const state = (who, id) => who.records.get(id)
+const add = async (by, id, who, approve = true) => {
+  const keys = await newPackage(who.client)
+  const ticket = await by.api.invite(id, keys.offer, who.author, approve)
+  return who.api.join(ticket, keys, state(by, id).model.owner)
+}
+const settle = async (id, ...all) => { for (let i = 0; i < 3; i++) for (const who of all) await who.api.sync(id) }
+const agree = (id, ...all) => {
+  const view = (who) => {
+    const { model } = state(who, id)
+    return { messages: model.messages.map(({ id, text, at }) => [id, text, at]), reactions: model.reactions, people: model.people, devices: devicesOf(model).map((d) => d.key).sort() }
+  }
+  for (const who of all.slice(1)) assert.deepEqual(view(who), view(all[0]))
+}
+
+test('every device writes in its own Send Group and reads all the others', async (t) => {
+  const net = relay(t), a = await net.device(), a2 = await net.device(a.keypair), b = await net.device(), b2 = await net.device(b.keypair)
   const { id } = await a.api.create()
-  let loseReceipt = true
-  const posted = []
-  const interrupted = threadClient({
-    ...a.options,
-    request: async (url, options) => {
-      const response = await request(url, options)
-      if (options.method === 'POST') {
-        posted.push(options.body)
-        if (loseReceipt) {
-          loseReceipt = false
-          throw Error('Interrupted after receipt')
-        }
-      }
-      return response
-    },
-  })
-  await assert.rejects(interrupted.send(id, { type: 'message', text: 'before invite' }), /Interrupted/)
-  assert.equal((await interrupted.sync(id)).model.messages.length, 1)
-  assert.equal(posted.length, 2)
-  assert.equal(posted[0], posted[1])
-  await assert.rejects(a.api.invite(id, b.keys.offer, a.author))
-  const ticket = await a.api.invite(id, b.keys.offer, b.author)
-  let mine = await b.api.join(ticket, b.keys, a.author)
-  assert.equal(mine.model.messages.length, 0)
-  await assert.rejects(b.api.send(id, { type: 'role', author: b.author, role: null }), /unavailable for your role/)
-  await b.api.send(id, { type: 'message', text: 'after invite' })
-  const fresh = threadClient(b.options)
-  assert.equal((await fresh.sync(id)).model.messages.length, 1)
-  const otherDevice = await participant(b.options.keypair)
-  const secondTicket = await a.api.invite(id, otherDevice.keys.offer, b.author)
-  const later = await otherDevice.api.join(secondTicket, otherDevice.keys, a.author)
-  assert.equal(later.model.roles[b.author], 'member')
-  assert.equal(later.model.messages.length, 0)
-  await otherDevice.api.send(id, { type: 'message', text: 'from the other device' })
-  assert.equal((await b.api.sync(id)).model.messages.at(-1).text, 'from the other device')
-  const changed = await a.api.remove(id, b.author, later.clientKey)
-  assert.equal((await roster(changed.group)).length, 2)
-  assert.equal(changed.model.roles[b.author], 'member')
-  const replacement = await participant(b.options.keypair)
-  await assert.rejects(a.api.invite(id, replacement.keys.offer, b.author), /Explicitly approve/)
-  const newTicket = await a.api.invite(id, replacement.keys.offer, b.author, true)
-  await replacement.api.join(newTicket, replacement.keys, a.author)
+  await say(a, id, 'before anyone')
+  await add(a, id, b)
+  await add(b, id, b2) // Nobody waits for the device that started it.
+  await add(b2, id, a2).then(() => assert.fail('only my own devices'), (error) => assert.match(error.message, /Only the owner/))
+  await add(a, id, a2)
+  await settle(id, a, a2, b, b2)
+  for (const [who, text] of [[a, 'a'], [a2, 'a2'], [b, 'b'], [b2, 'b2']]) await say(who, id, text)
+  await settle(id, a, a2, b, b2)
+  for (const who of [a2, b, b2]) assert.deepEqual(await texts(who, id), ['a', 'a2', 'b', 'b2'])
+  assert.deepEqual(await texts(a, id), ['before anyone', 'a', 'a2', 'b', 'b2'])
+  const groups = [a, a2, b, b2].map((who) => state(who, id).send)
+  assert.equal(new Set(groups.map((send) => send.log)).size, 4)
+  for (const send of groups) assert.equal(deviceKeys(send.group).length, 4)
+  assert.doesNotMatch(net.bodies.join(), /before anyone/)
+  assert.ok(![...b.records.values()].some((row) => inspect(row, { depth: null, maxStringLength: null }).includes('before anyone')))
+})
+
+test('writing offline keeps the message and everyone ends up with the same conversation', async (t) => {
+  const net = relay(t), a = await net.device(), b = await net.device(), c = await net.device()
+  const { id } = await a.api.create()
+  await add(a, id, b)
+  await add(a, id, c)
+  await settle(id, a, b, c)
+  a.offline = b.offline = c.offline = true
+  for (let i = 0; i < 5; i++) for (const [who, name] of [[a, 'a'], [b, 'b'], [c, 'c']]) await say(who, id, name + i)
+  assert.equal(state(a, id).out.length, 5)
+  c.offline = false
+  await c.api.sync(id)
+  b.offline = false
   await b.api.sync(id)
-  await Promise.all([
-    b.api.send(id, { type: 'message', text: 'simultaneous B' }),
-    a.api.send(id, { type: 'message', text: 'simultaneous A' }),
-  ])
-  mine = await b.api.sync(id)
-  const theirs = await a.api.sync(id)
-  assert.deepEqual(theirs.model.messages.slice(1), mine.model.messages)
-  assert.deepEqual(mine.model.messages.map((m) => m.text).slice(-2).sort(), ['simultaneous A', 'simultaneous B'])
-  const old = mine.group
-  const active = await a.api.remove(id, b.author)
-  assert.equal((await roster(active.group)).length, 1)
-  await a.api.send(id, { type: 'message', text: 'after removal' })
-  const removed = await b.api.sync(id)
-  assert.deepEqual(removed.model.messages, mine.model.messages)
-  const stale = await seal(old, { type: 'message', text: 'blocked' })
-  const url = 'http://localhost/api/private-threads/' + id
-  const headers = { Authorization: 'Bearer ' + mine.token, 'If-Match': String(removed.pos) }
-  assert.equal((await request(url, { method: 'POST', headers, body: stale.envelope })).status, 409)
-  const stored = await (await request(url, { method: 'GET', headers })).text()
-  assert.doesNotMatch(stored, /before invite|after removal|after invite|simultaneous/)
+  a.offline = false
+  await settle(id, a, b, c)
+  assert.equal(state(a, id).model.messages.length, 15)
+  agree(id, a, b, c)
+})
+
+for (const when of ['before', 'after']) test(`a write interrupted ${when} the relay answers is sent once`, async (t) => {
+  const net = relay(t), a = await net.device(), b = await net.device()
+  const { id } = await a.api.create()
+  await add(a, id, b)
+  a.drop = (options) => options.method === 'POST' && when
+  await say(a, id, 'one')
+  await say(a, id, 'two')
+  a.drop = null
+  await a.api.sync(id)
+  assert.equal(state(a, id).out.length, 0)
+  assert.deepEqual(await texts(b, id), ['one', 'two'])
+})
+
+test('logs may arrive in any order relative to each other', async (t) => {
+  const net = relay(t), a = await net.device(), b = await net.device(), c = await net.device(), d = await net.device()
+  const real = Date.now
+  t.after(() => { Date.now = real })
+  let shift = 0
+  Date.now = () => real() + shift
+  const { id } = await a.api.create()
+  for (const who of [b, c, d]) await add(a, id, who)
+  await settle(id, a, b, c, d)
+  // Two days pass, so everyone renews and imports the others' updates while d is away.
+  for (let round = 0; round < 3; round++) {
+    shift += 2 * 86400000
+    for (const who of [a, b, c]) await say(who, id, 'round ' + round)
+  }
+  assert.ok(Object.keys(state(c, id).send.imported).length >= 2, 'updates were imported')
+  // d gets whole logs back to front. `seq` stays increasing, as the relay promises nothing else.
+  d.shuffle = (rows) => {
+    const logs = [...new Set(rows.map((row) => row.log))].reverse()
+    const seqs = rows.map((row) => row.seq)
+    return logs.flatMap((log) => rows.filter((row) => row.log === log)).map((row, i) => ({ ...row, seq: seqs[i] }))
+  }
+  await d.api.sync(id)
+  assert.equal(state(d, id).held.length, 0)
+  await settle(id, a, b, c, d)
+  agree(id, a, b, c, d)
+  assert.equal(state(d, id).model.messages.length, 9)
+})
+
+test('an update replaces the leaf everywhere and locks out a stolen old state', async (t) => {
+  const net = relay(t), a = await net.device(), b = await net.device(), c = await net.device()
+  const real = Date.now
+  t.after(() => { Date.now = real })
+  const { id } = await a.api.create()
+  await add(a, id, b)
+  await add(a, id, c)
+  await settle(id, a, b, c)
+  const stolen = structuredClone(state(b, id)) // Everything b holds now.
+  Date.now = () => real() + 2 * 86400000
+  await say(b, id, 'b renews') // The thief sees this commit too, but not b's new keys.
+  await say(a, id, 'a imports it')
+  await say(c, id, 'c imports it')
+  await b.api.sync(id)
+  assert.deepEqual(state(b, id).model.messages.map((m) => m.text), ['b renews', 'a imports it', 'c imports it'])
+  // The thief replays b's reading from the stolen state.
+  const thief = threadClient({
+    origin: 'http://localhost', author: b.author, keypair: b.keypair, client: b.client,
+    load: async () => structuredClone(stolen), save: async (_id, value) => { stolen.after = value },
+    request: (url, options) => options.method === 'GET' ? net.serve(new Request(url, { ...options, signal: undefined })) : (() => { throw new TypeError('offline') })(),
+  })
+  await thief.sync(id).catch(() => {})
+  const seen = (stolen.after?.model.messages || []).map((m) => m.text)
+  assert.ok(!seen.includes('a imports it') && !seen.includes('c imports it'), 'healed: ' + seen)
+})
+
+test('concurrent membership changes converge, and removal wins a tie', async (t) => {
+  const net = relay(t), a = await net.device(), a2 = await net.device(a.keypair), b = await net.device(), c = await net.device(), d = await net.device()
+  const { id } = await a.api.create()
+  for (const who of [a2, b, c]) await add(a, id, who)
+  await settle(id, a, a2, b, c)
+  // The owner's two devices act at once, each unaware of the other.
+  const keys = await newPackage(d.client)
+  a2.offline = true
+  await a.api.remove(id, b.author)
+  a2.offline = false
+  const [ticket] = await Promise.all([a2.api.invite(id, keys.offer, d.author, true), a.api.send(id, { type: 'title', text: 'Renamed' })])
+  await d.api.join(ticket, keys, a.author)
+  await settle(id, a, a2, c, d)
+  agree(id, a, a2, c, d)
+  for (const who of [a, a2, c, d]) {
+    assert.equal(state(who, id).model.title, 'Renamed')
+    assert.ok(!deviceKeys(state(who, id).send.group).includes(state(b, id).clientKey))
+    assert.equal(deviceKeys(state(who, id).send.group).length, 4)
+  }
+  await b.api.sync(id)
+  assert.equal(state(b, id).blockedEpoch, true)
+  assert.equal(state(b, id).send, null)
+  assert.deepEqual(state(b, id).logs, {})
+  await say(c, id, 'without b')
+  assert.ok((await texts(d, id)).includes('without b'))
+  assert.ok(!(await texts(b, id)).includes('without b'))
+})
+
+test('members cannot change what only the owner may, even with their own client', async (t) => {
+  const net = relay(t), a = await net.device(), b = await net.device(), c = await net.device(), eve = await net.device()
+  const { id } = await a.api.create()
+  await add(a, id, b)
+  await add(a, id, c)
+  await settle(id, a, b, c)
+  // b's client claims b owns the conversation, then removes c, renames it and adds eve.
+  const rogue = state(b, id)
+  rogue.manager = true
+  rogue.model.owner = b.author
+  const keys = await newPackage(eve.client)
+  await b.api.remove(id, c.author).catch(() => {})
+  await b.api.send(id, { type: 'title', text: 'Mine now' }).catch(() => {})
+  await b.api.invite(id, keys.offer, eve.author, true).catch(() => {})
+  await settle(id, a, c)
+  for (const who of [a, c]) {
+    const { model } = state(who, id)
+    assert.equal(model.people[c.author].on, true)
+    assert.equal(model.people[eve.author], undefined)
+    assert.equal(model.title, undefined)
+    assert.equal(devicesOf(model).length, 3)
+  }
+  // And nobody can write in someone else's log.
+  const { log, pos } = state(a, id).send, { token } = state(b, id)
+  const response = await net.serve(new Request(`http://localhost/api/private-threads/${id}/${log}`, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + token, 'X-Log-Writer': '0'.repeat(64), 'If-Match': String(pos) }, body: '{}',
+  }))
+  assert.equal(response.status, 403)
+})
+
+test('a removed device stays out until approved, and a returning person reads only what is new', async (t) => {
+  const net = relay(t), a = await net.device(), b = await net.device(), b2 = await net.device(b.keypair)
+  const { id } = await a.api.create()
+  await add(a, id, b)
+  await add(b, id, b2)
+  await settle(id, a, b, b2)
+  await say(a, id, 'one')
+  await a.api.remove(id, b.author, state(b2, id).clientKey)
+  await b2.api.sync(id)
+  assert.equal(state(b2, id).blockedEpoch, true)
+  await assert.rejects(add(a, id, await net.device(b.keypair), false), /Explicitly approve/)
+  await b.api.sync(id)
+  await a.api.remove(id, b.author)
+  await b.api.sync(id)
+  await say(a, id, 'while away')
+  await add(a, id, b)
+  await say(a, id, 'three')
+  await settle(id, a, b)
+  assert.deepEqual(await texts(b, id), ['one', 'three'])
+  await say(b, id, 'back')
+  assert.deepEqual(await texts(a, id), ['one', 'while away', 'three', 'back'])
+  assert.equal(devicesOf(state(a, id).model).length, 2, 'their other devices do not return by themselves')
 })

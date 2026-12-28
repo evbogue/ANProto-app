@@ -5,107 +5,94 @@ import { DatabaseSync } from 'node:sqlite'
 
 const roomId = /^[a-f0-9]{64}$/
 const digest = (value) => createHash('sha256').update(value).digest('hex')
-// Members may use the app from another site than the thread's owner. Access rests
-// on the capability headers alone (no cookies), so any origin may ask.
+const maxLogs = 2048
+// Members may use the app from another site than the one that holds the
+// conversation. Access rests on the capability headers alone (no cookies).
 const headers = {
   'Cache-Control': 'no-store',
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
-  'Access-Control-Allow-Headers':
-    'Authorization, Content-Type, If-Match, X-Thread-Writer, X-Thread-Manager, X-Next-Writer-Hash',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-Match, X-Log-Writer',
   'Access-Control-Max-Age': '7200',
 }
 const reply = (data, status = 200) => Response.json(data, { status, headers })
 
-// This service knows routing IDs, envelope sizes, epochs, positions and timing.
-// One SQLite writer assigns the order. Only clients hold MLS credentials.
+// Storage for Distributed MLS. A conversation (room) holds one append-only log
+// per Send Group. A log's name is the hash of a secret only its owner has, so
+// nobody else can write to it and no order between logs has to be agreed.
+// `seq` is only a cursor for fetching. Clients never rely on it for meaning.
 export function privateOrder(directory) {
   let db
   function database() {
     if (db) return db
     mkdirSync(directory, { recursive: true, mode: 0o700 })
-    db = new DatabaseSync(join(directory, 'private-order.sqlite'))
+    db = new DatabaseSync(join(directory, 'private-logs.sqlite'))
     db.exec(`PRAGMA journal_mode=WAL;
-      CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, manager TEXT, writer TEXT, epoch INTEGER DEFAULT 0, head INTEGER DEFAULT 0);
-      CREATE TABLE IF NOT EXISTS events(room TEXT, pos INTEGER, id TEXT, envelope TEXT, transition INTEGER, PRIMARY KEY(room,pos), UNIQUE(room,id));`)
+      CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, created INTEGER);
+      CREATE TABLE IF NOT EXISTS rows(seq INTEGER PRIMARY KEY AUTOINCREMENT, room TEXT, log TEXT, pos INTEGER, id TEXT, envelope TEXT, welcome TEXT, UNIQUE(room,log,pos));
+      CREATE INDEX IF NOT EXISTS room_rows ON rows(room,seq);`)
     return db
   }
   return async (request) => {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers })
     const url = new URL(request.url)
-    const id = url.pathname.split('/').pop()
+    const [id, log] = url.pathname.split('/').filter(Boolean).slice(2)
     const token = request.headers.get('authorization')?.replace(/^Bearer /, '') || ''
     if (!roomId.test(id) || !roomId.test(token) || digest(token) !== id) return reply({}, 403)
     const sql = database()
-    const manager = request.headers.get('x-thread-manager') || ''
-    const writer = request.headers.get('x-thread-writer') || ''
-    if (request.method === 'PUT' && roomId.test(manager) && /^[A-Za-z0-9+/]{43}=$/.test(writer)) {
-      sql
-        .prepare('INSERT OR IGNORE INTO rooms(id,manager,writer) VALUES(?,?,?)')
-        .run(id, digest(manager), digest(writer))
-      return reply(
-        {},
-        sql.prepare('SELECT manager FROM rooms WHERE id=?').get(id).manager === digest(manager) ? 200 : 409,
-      )
+    if (request.method === 'PUT' && !log) {
+      sql.prepare('INSERT OR IGNORE INTO rooms VALUES(?,?)').run(id, Date.now())
+      return reply({})
     }
-    const room = sql.prepare('SELECT * FROM rooms WHERE id=?').get(id)
-    if (!room) return reply({}, 404)
-    if (request.method === 'GET') {
+    if (!sql.prepare('SELECT 1 FROM rooms WHERE id=?').get(id)) return reply({}, 404)
+    if (request.method === 'GET' && !log) {
       const after = Number(url.searchParams.get('after'))
       if (!Number.isSafeInteger(after) || after < 0) return reply({}, 400)
-      return reply(
-        sql
-          .prepare(
-            'SELECT pos,id,envelope,transition AS [commit] FROM events WHERE room=? AND pos>? ORDER BY pos LIMIT 16',
-          )
-          .all(id, after),
-      )
+      return reply(sql.prepare('SELECT seq,log,pos,id,envelope,welcome FROM rows WHERE room=? AND seq>? ORDER BY seq LIMIT 16').all(id, after))
     }
-    if (request.method !== 'POST') return reply({}, 405)
+    if (request.method !== 'POST' || !log) return reply({}, 405)
+    const writer = request.headers.get('x-log-writer') || ''
+    if (!roomId.test(log) || !roomId.test(writer) || digest(writer) !== log) return reply({}, 403)
     let length = 0
     const parts = []
     for await (const chunk of request.body || []) {
       length += chunk.length
-      if (length > 512000) return reply({}, 413)
+      if (length > 1048576) return reply({}, 413)
       parts.push(chunk)
     }
-    const envelope = Buffer.concat(parts).toString()
-    if (!/^[A-Za-z0-9+/]+=*$/.test(envelope)) return reply({}, 400)
+    let envelope, welcome
+    try {
+      ({ envelope, welcome = null } = JSON.parse(Buffer.concat(parts).toString()))
+    } catch {
+      return reply({}, 400)
+    }
+    const encoded = (value) => typeof value === 'string' && /^[A-Za-z0-9+/]+=*$/.test(value)
+    if (!encoded(envelope) || (welcome !== null && !encoded(welcome))) return reply({}, 400)
     const wire = Buffer.from(envelope, 'base64')
     // MLSMessage header and PrivateMessage group_id, epoch and content_type.
     if (
       wire.length < 79 ||
       wire.readUInt32BE() !== 0x00010002 ||
       wire.readUInt16BE(4) !== 0x4040 ||
-      wire.toString('ascii', 6, 70) !== id
+      wire.toString('ascii', 6, 70) !== log ||
+      ![1, 3].includes(wire[78]) ||
+      (welcome && wire[78] !== 3)
     )
       return reply({}, 400)
-    const epoch = Number(wire.readBigUInt64BE(70)),
-      kind = wire[78]
-    if (kind !== 1 && kind !== 3) return reply({}, 400)
-    if (kind === 3 && digest(manager) !== room.manager) return reply({}, 403)
-    const eventId = digest(envelope)
-    const existing = sql.prepare('SELECT pos FROM events WHERE room=? AND id=?').get(id, eventId)
-    if (existing) return reply({ ...existing, id: eventId })
-    const nextWriter = kind === 3 ? request.headers.get('x-next-writer-hash') : room.writer
-    if (room.epoch !== epoch) return reply({}, 409)
-    if (digest(writer) !== room.writer || !roomId.test(nextWriter)) return reply({}, 403)
+    const pos = Number(request.headers.get('if-match')) + 1
+    const rowId = digest(envelope + '\n' + (welcome || ''))
     sql.exec('BEGIN IMMEDIATE')
     try {
-      const next = sql
-        .prepare(
-          'UPDATE rooms SET head=head+1, epoch=epoch+?, writer=? WHERE id=? AND epoch=? AND head=? RETURNING head',
-        )
-        .get(Number(kind === 3), nextWriter, id, epoch, Number(request.headers.get('if-match')))
-      if (!next) {
-        sql.exec('ROLLBACK')
-        return reply({}, 409)
-      }
-      sql
-        .prepare('INSERT INTO events VALUES(?,?,?,?,?)')
-        .run(id, next.head, eventId, envelope, Number(kind === 3))
+      const { head } = sql.prepare('SELECT COALESCE(MAX(pos),0) head FROM rows WHERE room=? AND log=?').get(id, log)
+      // A retry after a lost response is the same write.
+      const existing = sql.prepare('SELECT pos,id FROM rows WHERE room=? AND log=? AND pos=?').get(id, log, pos)
+      let status = 200
+      if (existing) status = existing.id === rowId ? 200 : 409
+      else if (pos !== head + 1) status = 409
+      else if (!head && sql.prepare('SELECT COUNT(DISTINCT log) n FROM rows WHERE room=?').get(id).n >= maxLogs) status = 429
+      else sql.prepare('INSERT INTO rows(room,log,pos,id,envelope,welcome) VALUES(?,?,?,?,?,?)').run(id, log, pos, rowId, envelope, welcome)
       sql.exec('COMMIT')
-      return reply({ pos: next.head, id: eventId })
+      return status === 200 ? reply({ pos, id: rowId }) : reply({}, status)
     } catch (error) {
       sql.exec('ROLLBACK')
       throw error

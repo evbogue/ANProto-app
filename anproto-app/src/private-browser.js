@@ -1,12 +1,12 @@
 import { openDB } from 'idb'
 import { openIdentity, hostedPreview, publishPost, queuePrivateAdvertisement } from './social'
-import { newClient, newPackage, packageExpires, checkOffer, offerKey, deviceKeys } from './private-mls'
-import { threadClient, verifyTicket, approveDevice, fromOwnDevice } from './private-thread-client'
-import { normalizePrivateAdvertisement } from '../../shared/client/private-advertisement.js'
+import { newClient, newPackage, packageExpires, checkOffer, clientKey } from './private-mls'
+import { enrolled, refused } from './private-events'
+import { threadClient, verifyTicket, hash as sha256, lost } from './private-thread-client'
 import { privateInboxClient, claimPackage, depositTicket } from '../../shared/client/private-inbox.js'
 
 async function store(author) {
-  const db = await openDB('anproto-private-workspaces-v1', 1, {
+  const db = await openDB('anproto-private-workspaces-v2', 1, {
     upgrade(db) {
       db.createObjectStore('local')
       db.createObjectStore('threads')
@@ -32,11 +32,10 @@ export function othersIn(t, author) {
 export const isGroup = (t, author) => Boolean(t.model.isGroup) || othersIn(t, author).length > 1
 // Counts what others added since this device last showed the thread.
 function unreadIn(t, author) {
-  if (t.seen === undefined) return 0
-  return t.model.messages.slice(t.seen).filter((message) => message.author !== author).length
+  return t.model.messages.filter((message) => message.n > (t.seen || 0) && message.author !== author).length
 }
 function markSeen(t) {
-  t.seen = t.model.messages.length
+  t.seen = t.model.count
 }
 async function updateThread(author, id, change) {
   return withThread(author, async (_api, db) => {
@@ -62,11 +61,7 @@ export async function syncPrivateThreads(author) {
     // One lock per thread, so sending is never held up behind a long sweep.
     await withThread(author, async (api, db, _keys, host) => {
       const before = await db.get('threads', id)
-      if (!before || before.blockedEpoch) return
-      if (before.seen === undefined) { // Saved before unread counts existed.
-        markSeen(before)
-        await db.put('threads', before, id)
-      }
+      if (!before || (before.blockedEpoch && !before.out.length)) return
       const t = await api.sync(id)
       if (t.archived && unreadIn(t, author)) {
         delete t.archived
@@ -112,6 +107,8 @@ export async function withThread(author, action) {
         keypair,
         load: (id) => db.get('threads', id),
         save: (id, t) => db.put('threads', t, id),
+        // Another device can add this one before its invitation has been read.
+        pool: async () => (await db.get('local', 'packages')) || [],
       })
       const inbox = privateInboxClient({ inbox: location.origin, author, keypair })
       return await action(api, db, async () => {
@@ -128,13 +125,8 @@ export async function withThread(author, action) {
   })
 }
 
-const sha256 = async (value) =>
-  Array.from(
-    new Uint8Array(await crypto.subtle.digest('SHA-256', typeof value === 'string' ? new TextEncoder().encode(value) : value)),
-    (b) => b.toString(16).padStart(2, '0'),
-  ).join('')
-const deviceId = (client) => sha256(client.signatureKeyPair.publicKey)
-const deviceOfKey = (key) => sha256(Uint8Array.from(atob(key), (c) => c.charCodeAt(0)))
+// The relay knows a device only by the hash of its key.
+const deviceId = (client) => sha256(clientKey(client))
 
 const poolTarget = 20
 // Deposits wait at most 30 days after a package expires; keep its keys longer.
@@ -251,9 +243,9 @@ async function deliver(api, db, id, peer, inboxOf) {
   if (!thread || !slotOf(thread) || slotOf(thread).failed) return thread
   try {
     if (!slotOf(thread).ticket) {
-      thread = await api.sync(id) // Finishes an invite commit that was already staged.
+      thread = await api.sync(id) // Finishes sending an invite that was already saved.
       const invited = () => Object.values(thread.invites).find((invite) =>
-        invite.recipient === peer && !thread.revoked.some((client) => client.key === invite.key))
+        invite.recipient === peer && enrolled(thread.model, invite.key))
       if (!invited()) {
         const name = first(thread) ? thread.peerName : slotOf(thread).name
         // An unused claim may have gone stale while we were away.
@@ -271,9 +263,8 @@ async function deliver(api, db, id, peer, inboxOf) {
           await api.invite(id, offer, peer, !first(thread))
         } catch (error) {
           thread = await db.get('threads', id)
-          // Nothing was staged and the relay answered: the package itself is unusable.
-          const offline = error.status || error instanceof TypeError || error.name === 'TimeoutError'
-          if (!thread.pending && !invited() && !offline) await edit((slot) => { delete slot.offer })
+          // Nothing was saved and the relay answered: the package itself is unusable.
+          if (!invited() && !error.status && !lost(error)) await edit((slot) => { delete slot.offer })
           throw error
         }
         thread = await db.get('threads', id)
@@ -281,7 +272,7 @@ async function deliver(api, db, id, peer, inboxOf) {
       const ticket = await api.invitation(thread, invited().key)
       thread = await edit((slot) => { slot.ticket = ticket })
     }
-    if (first(thread)) await api.flush(id)
+    if (first(thread)) await api.sendOutbox(id)
     await depositTicket(slotOf(thread).inbox, peer, slotOf(thread).ticket)
     return edit((_slot, t) => {
       if (first(t)) delete t.start
@@ -297,93 +288,53 @@ async function deliver(api, db, id, peer, inboxOf) {
     })
   }
 }
-const askAgain = 7 * 86400000
-const lost = (error) => error instanceof TypeError || error.name === 'TimeoutError' || error.status >= 500
-// Give this person's other devices, and those other members asked for, keys to a
-// conversation. Only the device that started it can change the keys, so any other
-// device claims a package for its sibling and asks inside the conversation.
-async function shareWithDevices(api, db, id, author, { client, inbox, keypair }) {
+// Bring this person's other devices into a conversation. Any device already in it
+// can do this. Each step is saved, so an interruption does not spend another package.
+async function shareWithDevices(api, db, id, author, { client, inbox }) {
   let t = await db.get('threads', id)
-  if (!t?.group || t.blockedEpoch || t.start) return
+  if (!t?.ready || t.blockedEpoch || t.start) return
   const siblings = (await db.get('local', 'siblings')) || []
-  if (!siblings.length && !Object.keys(t.devices || {}).length) return
-  const enrolled = new Set(await Promise.all(deviceKeys(t.group).map(deviceOfKey)))
-  const wanted = siblings.filter((device) => !enrolled.has(device))
-  const refused = (key) => t.revoked.some((entry) => entry.key === key && !entry.readmit)
-  const mine = await deviceId(client)
-  const save = async (change) => {
+  const slots = { ...t.siblings }
+  const save = async (target, slot) => {
     t = await db.get('threads', id)
-    change(t)
+    t.siblings = { ...t.siblings, [target]: slot }
+    if (!slot) delete t.siblings[target]
     await db.put('threads', t, id)
   }
-  for (const target of wanted) {
-    if (t.manager) {
-      const waiting = await Promise.all(Object.keys(t.devices || {}).map(deviceOfKey))
-      const removed = await Promise.all(t.revoked.filter((entry) => !entry.readmit).map((entry) => deviceOfKey(entry.key)))
-      if (waiting.includes(target) || removed.includes(target)) continue
-    } else if (t.asked?.[target]?.sent > Date.now() - askAgain) continue
-    // Saved before it is used, so an interruption does not spend another package.
-    let ask = t.asked?.[target]
-    if (!ask?.offer) {
-      const claimed = await inbox.claimOwn(mine, target).catch((error) => {
-        if (error.code === 'exhausted') return null // It uploads more when it next checks in.
-        throw error
-      })
-      if (!claimed) continue
-      await checkOffer(claimed.offer, author)
-      ask = { offer: claimed.offer }
-      if (!t.manager) await save((thread) => { thread.asked = { ...thread.asked, [target]: ask } })
-    }
-    if (t.manager) {
-      await save((thread) => {
-        thread.devices = { ...thread.devices, [offerKey(ask.offer)]: { recipient: author, offer: ask.offer, inbox: location.origin } }
-      })
-      continue
-    }
-    const approval = await approveDevice(id, ask.offer, keypair)
-    await api.send(id, { type: 'device', offer: ask.offer, approval, inbox: location.origin })
-    await save((thread) => { thread.asked[target] = { sent: Date.now() } })
-  }
-  if (!t.manager) return
-  for (const key of Object.keys(t.devices || {})) await addDevice(api, db, id, key, refused, save).catch((error) => {
-    if (lost(error)) throw error // Offline. The saved step resumes next time.
-  })
-}
-// Same order as `deliver`: commit, save the ticket, deposit it.
-async function addDevice(api, db, id, key, refused, save) {
-  const drop = () => save((thread) => { delete thread.devices[key] })
-  let t = await api.sync(id)
-  const { recipient, offer, approval, ticket, inbox } = t.devices[key]
-  const site = normalizePrivateAdvertisement({ v: 1, accepts: 'request', inbox })?.inbox
-  // They may have left or been removed since asking.
-  const member = recipient === t.model.owner || t.model.roles[recipient]
-  if (!site || !member || refused(key)) return drop()
-  let saved = ticket
-  if (!saved) {
-    const offerHash = await sha256(offer)
-    if (t.invites[key]?.offerHash !== offerHash || !deviceKeys(t.group).includes(key)) {
-      if (deviceKeys(t.group).includes(key)) return drop() // Already here.
-      try {
-        if (!(await checkOffer(offer, recipient))) return drop()
-        await api.invite(id, offer, recipient, true, approval)
-      } catch (error) {
-        const now = await db.get('threads', id)
-        if (!lost(error) && !error.status && error.code !== 'concurrent' && !now.pending && now.invites[key]?.offerHash !== offerHash) await drop() // Unusable package.
-        throw error
+  const known = new Map()
+  for (const [key, device] of Object.entries(t.model.devices)) if (device.author === author) known.set(await sha256(key), key)
+  for (const target of new Set([...siblings, ...Object.keys(slots)])) {
+    let slot = slots[target]
+    const key = known.get(target)
+    if (!slot && key && (enrolled(t.model, key) || refused(t.model, key))) continue
+    try {
+      if (!slot) {
+        const { offer } = await inbox.claimOwn(await deviceId(client), target)
+        if (!(await checkOffer(offer, author))) continue
+        await save(target, slot = { offer })
       }
-      t = await db.get('threads', id)
+      if (!slot.ticket) {
+        t = await api.sync(id)
+        const offerHash = await sha256(slot.offer)
+        const invited = () => Object.values(t.invites).find((invite) => invite.offerHash === offerHash && enrolled(t.model, invite.key))
+        if (!invited()) {
+          // Another of our devices may have been faster.
+          if (key && (enrolled(t.model, key) || refused(t.model, key))) { await save(target); continue }
+          await api.invite(id, slot.offer, author, true)
+          t = await db.get('threads', id)
+        }
+        await save(target, slot = { ...slot, key: invited().key, ticket: await api.invitation(t, invited().key) })
+      }
+      await depositTicket(location.origin, author, slot.ticket)
+      await save(target)
+    } catch (error) {
+      if (lost(error)) throw error // Offline. The saved step resumes next time.
+      if (error.status === 429) continue
+      // The relay will never take this ticket. Free the place and start afresh.
+      if (slot?.ticket) await api.remove(id, author, slot.key, true).catch(() => {})
+      if (slot) await save(target)
     }
-    saved = await api.invitation(t, key)
-    await save((thread) => { thread.devices[key].ticket = saved })
   }
-  try {
-    await depositTicket(site, recipient, saved)
-  } catch (error) {
-    if (!['unclaimed', 'already-used', 'expired'].includes(error.code)) throw error
-    // It can never open this invitation. Free the seat so it can be added afresh.
-    await api.remove(id, recipient, key, true)
-  }
-  await drop()
 }
 
 const resumeStart = async (api, db, id, inboxOf) => deliver(api, db, id, (await db.get('threads', id))?.peer, inboxOf)
@@ -408,12 +359,12 @@ export async function sendMessage(author, id, event) {
       await db.put('threads', t, id)
     }
     if (waiting(t)) {
-      t.outbox = [...(t.outbox || []), { key: crypto.randomUUID(), event: { at: Date.now(), ...event } }]
+      t.outbox = [...(t.outbox || []), { key: crypto.randomUUID(), event: { at: Math.max(Date.now(), (t.outbox?.at(-1)?.event.at || 0) + 1), ...event } }]
       t.active = Date.now()
       await db.put('threads', t, id)
       return t
     }
-    await api.flush(id)
+    if (t.outbox?.length) await api.sendOutbox(id)
     return api.send(id, event)
   })
 }
@@ -432,7 +383,7 @@ function isDirect(t, author, peer) {
   if (t.blockedEpoch || isGroup(t, author)) return false
   const others = othersIn(t, author)
   if (others.length) return others[0] === peer
-  return t.peer === peer && !t.model.left?.[peer] && !t.revoked?.some((client) => client.author === peer)
+  return t.peer === peer && !t.model.people[peer] // Not invited yet.
 }
 export async function startPrivateWith(author, { peer, peerName, ownerName, advertisement }) {
   return withThread(author, async (api, db) => {
@@ -443,11 +394,6 @@ export async function startPrivateWith(author, { peer, peerName, ownerName, adve
     }
     for (const existing of threads.sort((a, b) => (b.active || 0) - (a.active || 0))) {
       const { id } = existing
-      // Left behind by an older client that failed before inviting or delivering.
-      const dead = existing.manager && existing.peer && !existing.start &&
-        (!Object.values(existing.invites).some((invite) => invite.recipient === peer) ||
-          (await db.get('local', 'pending-deposit:' + id)))
-      if (dead) continue
       delete existing.archived
       existing.peer ||= peer // Invited by hand, so it never had a name.
       existing.peerName ||= peerName
@@ -477,7 +423,7 @@ export async function startGroupWith(author, { people, ownerName, title = '' }) 
 // A one-to-one conversation stays one-to-one, whichever way someone is invited.
 function assertCanGrow(t, author, key) {
   const others = othersIn(t, author)
-  if (!isGroup(t, author) && others.length && !others.includes(key))
+  if (!isGroup(t, author) && others.length && key !== author && !others.includes(key))
     throw Error('This conversation stays between the two of you. Start a group to include someone else.')
 }
 export async function inviteByCode(author, id, { offer, recipient, replace }) {
@@ -545,7 +491,7 @@ export async function pollPrivateInbox(author, inboxOf, own) {
       // Another of our devices may hold the key. Leave it on the relay for that one.
       const keys = await heldPackage(db, data.offerHash)
       if (!keys) continue
-      if (await fromOwnDevice(data, author)) {
+      if (data.sender === author) { // Signed by this identity, so one of our devices sent it.
         try {
           await joinAsDevice(api, db, author, deposit.ticket, data, keys)
         } catch (error) {
@@ -572,7 +518,7 @@ export async function pollPrivateInbox(author, inboxOf, own) {
 }
 // This person already belongs to the conversation, so there is nothing to accept.
 async function joinAsDevice(api, db, author, ticket, data, keys) {
-  await api.join(ticket, keys, data.owner, true)
+  await api.join(ticket, keys, data.owner)
   const t = await db.get('threads', data.id)
   const others = othersIn(t, author)
   t.peer = !isGroup(t, author) && others.length ? others[0] : undefined

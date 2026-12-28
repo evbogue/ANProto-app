@@ -104,13 +104,13 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
                 ? <p className="flex items-center gap-1 text-xs text-muted-foreground"><Clock aria-hidden="true" className="size-3.5 shrink-0" />{state}</p>
                 : <p className="truncate text-xs text-muted-foreground">{shortPublicKey(key)}{mine.length > 1 && ` · ${mine.length} devices`}</p>}
             </div>
-            {(removable || (manage && own && others.length > 0)) && <DropdownMenu>
+            {(removable || (own && !thread.blockedEpoch && others.length > 0)) && <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon-sm" disabled={busy} aria-label={'Manage ' + label} title="Manage"><Ellipsis /></Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-52">
                 {removable && pending[key]?.failed && <DropdownMenuItem onSelect={() => onAdd([{ key, name: label, inbox: pending[key].inbox }])}><UserPlus />Invite again</DropdownMenuItem>}
-                {mine.length > 1 && others.map((device) => <DropdownMenuItem key={device.key} onSelect={() => setRemoving({ key, label, device: device.key })}>
+                {(manage || own) && mine.length > 1 && others.map((device) => <DropdownMenuItem key={device.key} onSelect={() => setRemoving({ key, label, device: device.key })}>
                   <UserMinus />Remove device {device.key.slice(0, 6)}
                 </DropdownMenuItem>)}
                 {removable && <>
@@ -127,7 +127,7 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
             <LogOut aria-hidden="true" />Leave group
           </Button></div>
         : group && <p className="px-4 py-2 text-xs text-muted-foreground">Owners can’t leave. Archive the group to hide it.</p>)}
-      {!manage && !direct && !thread.blockedEpoch && <p className="px-4 py-2 text-xs text-muted-foreground">Only {nameOf(model.owner) === 'You' ? 'the device that started this' : nameOf(model.owner)} can add or remove people.</p>}
+      {!manage && !direct && !thread.blockedEpoch && <p className="px-4 py-2 text-xs text-muted-foreground">Only {nameOf(model.owner)} can add or remove people.</p>}
       {manage && <details className="mt-auto border-t p-4 text-sm">
         <summary className="cursor-pointer text-muted-foreground">Invite with a code</summary>
         {children}

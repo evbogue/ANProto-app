@@ -47,7 +47,7 @@ export function privateInbox(directory) {
   function database() {
     if (db) return db
     mkdirSync(directory, { recursive: true, mode: 0o700 })
-    db = new DatabaseSync(join(directory, 'private-inbox.sqlite'))
+    db = new DatabaseSync(join(directory, 'private-inbox-v2.sqlite'))
     db.exec(`PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS inboxes(author TEXT PRIMARY KEY, created INTEGER);
       CREATE TABLE IF NOT EXISTS packages(author TEXT, offer TEXT, created INTEGER, PRIMARY KEY(author,offer));

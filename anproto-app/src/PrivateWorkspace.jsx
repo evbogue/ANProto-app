@@ -12,13 +12,14 @@ import { peopleNames } from './private-names'
 import { PrivateMembers, PrivateNotice } from './PrivateMembers'
 import { PrivateBadge, PrivateMessage } from './PrivateMessage'
 import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, joinWithTicket, leaveThread, inviteByCode, isGroup, othersIn } from './private-browser'
-import { roster } from './private-mls'
+import { devicesOf, enrolled } from './private-events'
 
 const field = 'w-full rounded-md border bg-background p-2'
 const section = 'space-y-3 rounded-lg border p-4'
 export default function PrivateWorkspace({ id, author, profiles, choose }) {
   const [thread, setThread] = useState(null)
-  const [members, setMembers] = useState([])
+  const members = thread ? devicesOf(thread.model) : []
+  const unsent = new Set((thread?.out || []).map((row) => row.id))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const inputKey = 'wiredove-shadcn:private-input:' + author + ':' + id
@@ -89,7 +90,9 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
     window.dispatchEvent(new Event('private-threads-changed'))
     location.hash = 'private/' + t.id
   }, false)
-  const noticesAt = (position) => (thread.model.notices || []).filter((entry) => entry.after === position)
+  // Notices that fall just before the message at this position.
+  const noticesAt = (position) => thread.model.notices.filter((entry) =>
+    entry.at > (thread.model.messages[position - 1]?.at ?? -Infinity) && entry.at <= (thread.model.messages[position]?.at ?? Infinity))
     .map((entry) => <li key={'notice:' + entry.id + entry.type}><PrivateNotice entry={entry} nameOf={memberName} owner={thread.model.owner} isGroup={group} /></li>)
   const memberName = (key) => key === author ? 'You' : publicName(key)
   const heading = !thread ? 'Private conversation'
@@ -121,10 +124,9 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
       if (cached) setThread(cached)
       const t = await api.sync(id)
       setThread(t)
-      setMembers(t.group ? await roster(t.group) : [])
       return t
     }).then(async (t) => {
-      if (document.hidden || t.seen === t.model.messages.length) return
+      if (document.hidden || t.seen === t.model.count) return
       await markThreadRead(author, id)
       window.dispatchEvent(new Event('private-threads-list'))
     })
@@ -225,7 +227,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                   >
                     Create invitation
                   </Button>
-                  {Object.values(thread.invites || {}).filter((invite) => !thread.model.joined?.[invite.recipient] && !thread.revoked?.some((client) => client.key === invite.key)).map((invite) =>
+                  {Object.values(thread.invites || {}).filter((invite) => !thread.model.joined[invite.recipient] && enrolled(thread.model, invite.key)).map((invite) =>
                     <Button key={invite.key} variant="outline" onClick={() => run(async (api) => setTicket(await api.invitation(thread, invite.key)))}>
                       Show invitation for {publicName(invite.recipient)}
                     </Button>)}
@@ -250,12 +252,6 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
               Retry now
             </Button>
           )}
-        </div>
-      )}
-      {thread?.unsent?.text && (
-        <div>
-          <h2>Unsent message</h2>
-          <p className="whitespace-pre-wrap">{thread.unsent.text}</p>
         </div>
       )}
       {!author ? (
@@ -334,7 +330,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                 <ol aria-label="Private messages" className="space-y-3">
                   {thread.model.messages.flatMap((m, index) => [...noticesAt(index),
                     <li key={m.id}>
-                      <PrivateMessage message={m} name={publicName(m.author)} image={profileOf(m.author)?.image?.value}
+                      <PrivateMessage message={m} waiting={unsent.has(m.id)} name={publicName(m.author)} image={profileOf(m.author)?.image?.value}
                         profiles={profiles} identity={author} reactions={reactionsTo(m.id)} replyContext={replyContext(m.reply)}
                         disabled={thread.blockedEpoch || uninvited} onReact={react}
                         onReply={(target) => { setReply(target); composer.current?.focus() }} />

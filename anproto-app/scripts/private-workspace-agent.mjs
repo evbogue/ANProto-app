@@ -95,7 +95,7 @@ async function main() {
       default:
         throw Error('Unknown private workspace command')
     }
-    return { thread: result.id, position: result.pos, model: result.model }
+    return { thread: result.id, unsent: result.out.length, model: result.model }
   } finally {
     db.close()
     lock.close()

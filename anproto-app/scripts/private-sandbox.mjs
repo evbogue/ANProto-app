@@ -119,7 +119,7 @@ async function runBot(name, keypair, bots) {
     for (const id of threads.keys()) {
       if (threads.get(id).blockedEpoch) continue // Removed from this one.
       const { model } = await api.sync(id)
-      for (const message of model.messages.slice(answered.get(id) || 0)) if (!bots.includes(message.author)) {
+      for (const message of model.messages.filter(({ n }) => n > (answered.get(id) || 0))) if (!bots.includes(message.author)) {
         await api.send(id, { type: 'reaction', target: message.id, emoji: '👋', active: true })
         if (/\binvite me\b/i.test(message.text)) {
           await say(id, await inviteTo(message.author), message.id)
@@ -129,7 +129,7 @@ async function runBot(name, keypair, bots) {
         await say(id, wait ? "Sure, I'll write again in 20 seconds. Archive me and watch the sidebar." : name + ' here. I got: “' + message.text.slice(0, 200) + '”', message.id)
         if (wait) later.push({ id, at: Date.now() + 20000 })
       }
-      answered.set(id, threads.get(id).model.messages.length)
+      answered.set(id, model.count)
     }
     while (later[0]?.at < Date.now()) await say(later.shift().id, "It's later. Here I am again.")
   }

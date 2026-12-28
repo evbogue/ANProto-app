@@ -8,6 +8,7 @@ const prefixes = modes.map(mode => 'wiredove-shadcn-preview-' + mode)
 const databases = [
   mediaLibraryDatabase,
   'anproto-private-workspaces-v1',
+  'anproto-private-workspaces-v2',
   ...modes.flatMap(mode => [
     'wiredove-shadcn-preview-' + mode,
     'wiredove-shadcn-preview-' + mode + '-private-v1',

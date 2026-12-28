@@ -51,7 +51,7 @@ export function PrivateMessage({ message, name, image, profiles, identity, react
         </CardContent>
         <CardFooter className="social-actions flex justify-start gap-6 bg-transparent px-2 py-0">
           {waiting
-            ? <Button variant="ghost" size="icon" aria-label="Remove unsent message" title="Remove unsent message" onClick={onRemove}><X /></Button>
+            ? onRemove && <Button variant="ghost" size="icon" aria-label="Remove unsent message" title="Remove unsent message" onClick={onRemove}><X /></Button>
             : <>
               <Button variant="ghost" size="icon" aria-label="Reply" title="Reply" disabled={disabled} onClick={() => onReply(message)}><MessageSquare /></Button>
               <ReactButton post={post} reactions={reactions} identity={identity} disabled={disabled} note="Only people in this conversation can see reactions."
