@@ -1,6 +1,7 @@
 import { createAndFS, hash, MAX_MANIFEST, validHash } from '../../shared/vendor/andfs/andfs.js'
 import { memoryStore } from '../../shared/vendor/andfs/stores.js'
 import { an } from '../../shared/vendor/anproto/an.js'
+import { mediaLibrary } from './media-library.js'
 import { previewMediaStore } from './social'
 
 const demoMediaOrigin = 'https://wiredove.net'
@@ -78,7 +79,7 @@ export function attachMediaRoom(room, peers, options = {}) {
     serving.set(peer, active + 1)
     transfers++
     try {
-      const bytes = await previewMediaStore.get(id)
+      const bytes = await previewMediaStore.get(id).catch(() => null) || await mediaLibrary.get(id)
       if (bytes && roomTransport === transport && peers().includes(peer)) await send(bytes, peer, { id })
     } catch {
       // Missing blocks are left for other peers or sources.
@@ -153,41 +154,33 @@ export async function fetchLegacyPeerImage(id) {
   }
 }
 
-// Service workers cannot reach this page's peer room, so a stream lists every
-// HTTP source. The worker checks each chunk's hash, whichever source sent it.
-// On a first visit the worker takes control moments after the page renders. After
-// a hard reload it is already active and only takes control when asked.
-let workerReady
-function streamWorker() {
-  if (!import.meta.env?.PROD || !navigator.serviceWorker) return false
-  if (navigator.serviceWorker.controller) return true
-  return workerReady ||= new Promise(resolve => {
-    navigator.serviceWorker.addEventListener('controllerchange', () => resolve(true), { once: true })
-    void navigator.serviceWorker.ready.then(({ active }) => active?.postMessage({ type: 'claim' }))
-    setTimeout(() => { workerReady = undefined; resolve(false) }, 20000)
-  })
-}
-
-export async function openMediaStream(meta, source, signal) {
-  if (!meta.media_size || !await streamWorker()) return null
-  const params = new URLSearchParams({ mime: meta.mime, size: meta.media_size })
-  for (const origin of new Set([new URL(source).origin, ...relayOrigins.values(), demoMediaOrigin, anprotoMediaOrigin])) {
-    params.append('source', origin)
-  }
-  const url = '/media-stream/' + meta.andfs + '?' + params
-  const opens = async () => {
-    const probe = await fetch(url, { headers: { range: 'bytes=0-0' }, signal })
-    await probe.body?.cancel()
-    return probe.status === 206
-  }
-  // An older worker may still control the page while its update installs.
-  for (const delay of [0, 1000, 3000, 6000]) {
-    if (delay) await new Promise(done => setTimeout(done, delay))
-    signal?.throwIfAborted()
-    if (await opens()) return url
-    if (!delay) void navigator.serviceWorker.getRegistration().then(registration => registration?.update()).catch(() => {})
+// Our own sites can start a file at once and let the player skip around. The
+// player's bytes are not checked here; the blocks synced alongside them are.
+export async function serverMedia(meta, signal) {
+  if (!validHash(meta.andfs)) return null
+  for (const origin of new Set([location.origin, anprotoMediaOrigin, demoMediaOrigin])) {
+    // Browsers decode QuickTime files with their MP4 support.
+    const url = origin + '/media/' + meta.andfs + (meta.mime === 'video/quicktime' ? '?as=mp4' : '')
+    try {
+      const response = await fetch(url, { method: 'HEAD',
+        signal: AbortSignal.any([AbortSignal.timeout(5000), ...(signal ? [signal] : [])]) })
+      if (response.ok && response.headers.get('content-type')?.startsWith(meta.type + '/') &&
+          Number(response.headers.get('content-length')) === meta.media_size) return url
+    } catch { signal?.throwIfAborted() }
   }
   return null
+}
+
+// A sync reads hundreds of blocks, so ask this site first and only fall back to
+// asking every relay and peer.
+export async function fetchMediaBlock(url, { signal } = {}) {
+  const id = new URL(url, location.origin).pathname.split('/').at(-1)
+  if (validHash(id)) {
+    const scoped = AbortSignal.any([AbortSignal.timeout(20000), ...(signal ? [signal] : [])])
+    const bytes = await readResponse(location.origin + '/blobs/' + id, scoped, MAX_MANIFEST).catch(() => null)
+    if (bytes && await hash(bytes) === id) return new Response(bytes)
+  }
+  return fetchPeerMedia(url, { signal })
 }
 
 export async function fetchPeerMedia(url, { signal } = {}) {

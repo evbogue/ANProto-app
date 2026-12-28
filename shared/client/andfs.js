@@ -255,8 +255,20 @@ async function readManifest(files, meta, signal, maxBytes) {
   return manifest;
 }
 
-// Download and verify a whole attachment as a Blob, which browsers can keep on
-// disk. This is how playback works where verified streaming is unavailable.
+// Sync a file into a media library block by block. Blocks already held are not
+// fetched again, so an interrupted sync resumes. Returns false if it cannot fit.
+export async function syncAndFSMedia(meta, { library, fetchImpl = fetch, signal, baseURL, onProgress } = {}) {
+  if (await library.has(meta.andfs)) return true;
+  if (!await library.begin(meta.andfs, meta.media_size)) return false;
+  const files = sourceFiles(andfsSource(meta, baseURL), { store: library, fetchImpl });
+  const manifest = await readManifest(files, meta, signal, MAX_MEDIA_BYTES);
+  let done = 0;
+  await readChunks(files, manifest, signal, () => onProgress?.(++done / manifest.chunks.length));
+  await library.finish(meta.andfs, manifest.size);
+  return true;
+}
+
+// Read and verify a whole attachment as a Blob, which browsers can keep on disk.
 export async function readAndFSBlob(meta, { store = memoryStore(), fetchImpl = fetch, signal, baseURL, onProgress } = {}) {
   const files = sourceFiles(andfsSource(meta, baseURL), { store, fetchImpl });
   const manifest = await readManifest(files, meta, signal, MAX_MEDIA_BYTES);

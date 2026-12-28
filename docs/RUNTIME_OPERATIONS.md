@@ -93,10 +93,14 @@ The disk check covers the volume holding the app's data directory. Set
 `MEDIA_QUOTA_BYTES` to fit if APDS stores its blocks on another volume. The
 APDS relay has its own `APDS_MEDIA_QUOTA_BYTES` for media copied from peers.
 
-Readers download a small signed `poster` image until they press play. The
-service worker then streams the file, checking each chunk's hash before the
-player receives it. Without a service worker, the app downloads and verifies
-the whole file first. Run
+Readers download a small signed `poster` image until they press play. Playback
+then starts from the server's `/media/<id>` while the same AndFS blocks sync to
+the reader's device, where each one is checked against its hash. Later plays use
+that verified copy, which also works offline and can be served to peers. Synced
+media has its own browser database, limited to 4 GiB or half of the browser's
+free allowance; the least recently played files are removed first. Data saver
+mode skips the sync. If no site server has the file, the app syncs it from
+relays and peers before playing. Run
 `APDS_TEST_CHECKOUT=../apds node anproto-app/scripts/test-video-browser.mjs`
 after building to check upload, resume, playback and the public page. Use
 installed Chrome through `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to test an MP4 or MOV

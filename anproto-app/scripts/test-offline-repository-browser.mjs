@@ -9,7 +9,7 @@ import { waitForOfflineShell } from './wait-in-page.mjs'
 
 const server = createServer(async (request, response) => {
   const { pathname } = new URL(request.url, 'http://localhost')
-  if (pathname === '/' || pathname === '/post-notifications.js' || pathname === '/media-stream.js' || pathname.startsWith('/assets/')) {
+  if (pathname === '/' || pathname === '/post-notifications.js' || pathname.startsWith('/assets/')) {
     const file = pathname === '/' ? '/index.html' : pathname
     const bytes = await readFile('anproto-app/dist' + file).catch(() => null)
     if (bytes) {

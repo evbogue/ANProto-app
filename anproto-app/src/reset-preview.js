@@ -1,10 +1,12 @@
 import { photoPreviewCache } from '../../shared/client/ui/image-thumbnail.js'
+import { mediaLibraryDatabase } from './media-library.js'
 import { configuredIdentityDatabase } from './identity-database.js'
 
 const resetKey = 'wiredove-shadcn:reset-requested'
 const modes = ['archive', 'hosted']
 const prefixes = modes.map(mode => 'wiredove-shadcn-preview-' + mode)
 const databases = [
+  mediaLibraryDatabase,
   'anproto-private-workspaces-v1',
   ...modes.flatMap(mode => [
     'wiredove-shadcn-preview-' + mode,

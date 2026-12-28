@@ -1,5 +1,5 @@
 import { createImageGallery } from './image-gallery.js';
-import { andfsSource, playableBlob, readAndFSBlob, readAndFSMedia } from '../andfs.js';
+import { andfsSource, playableBlob, readAndFSBlob, readAndFSMedia, syncAndFSMedia } from '../andfs.js';
 import { formatBytes } from './format.js';
 import { verifiedImageSource } from './image-source.js';
 import { fitPlayer, isBlankImage, measureBars, trimBars } from './video-frame.js';
@@ -37,7 +37,7 @@ function renderPlayable(yaml, container, options) {
   container.append(wrap);
   const controller = new AbortController();
   const { signal } = controller;
-  let observer, objectURL, player, posterURL, bars, dimensions, nativeStill, playingStaged, skipStaged;
+  let observer, objectURL, player, posterURL, bars, dimensions, nativeStill;
   disposers.set(wrap, () => {
     controller.abort(); observer?.disconnect();
     player?.removeAttribute('src'); player?.load();
@@ -54,18 +54,20 @@ function renderPlayable(yaml, container, options) {
   // Without a usable poster, a paused player shows the video's first frame. It
   // loads only the verified chunks that needs, and unlike a canvas copy it works
   // in browsers that copy video frames as black.
-  // A copy on this device can be unreadable, so the stream is always next.
+  // A copy on this device can be unreadable, so the server is always next.
   async function showNativeStill() {
     const staged = await options.resolveLocalMedia?.(yaml.andfs)?.catch(() => null);
     if (staged) posterURL = URL.createObjectURL(playableBlob(staged));
     const sources = [
       async () => posterURL,
-      async () => options.openStream?.(yaml, andfsSource(yaml, options.baseURL), signal),
+      async () => options.serverMedia?.(yaml, signal),
+      async () => (await readLibrary()),
     ];
     const showNext = async () => {
       releaseStill();
       if (!sources.length) { console.warn('No still available for video', yaml.andfs); return; }
-      const src = await sources.shift()().catch(() => null);
+      let src = await sources.shift()().catch(() => null);
+      if (src instanceof Blob) src = posterURL = URL.createObjectURL(src);
       if (signal.aborted || load.disabled || !load.isConnected) return;
       if (!src) return showNext();
       nativeStill = doc.createElement('video');
@@ -126,81 +128,115 @@ function renderPlayable(yaml, container, options) {
     }
   }
 
-  const useBlob = blob => (objectURL = URL.createObjectURL(blob));
-  // Prefer bytes already on this device, then verified streaming. A complete
-  // verified download works everywhere else, including from peers.
-  const openSource = async () => {
-    const staged = !skipStaged && await options.resolveLocalMedia?.(yaml.andfs)?.catch(() => null);
-    playingStaged = Boolean(staged);
-    if (staged) return useBlob(playableBlob(staged));
-    const kept = yaml.media_size <= keepBytes;
-    const type = yaml.mime === 'video/quicktime' ? 'video/mp4' : yaml.mime;
-    if (kept && options.store) {
-      const local = await readAndFSBlob({ ...yaml, mime: type }, { ...options, signal,
-        fetchImpl: async () => new Response(null, { status: 404 }) }).catch(() => null);
-      if (local) return useBlob(local);
+  const type = yaml.mime === 'video/quicktime' ? 'video/mp4' : yaml.mime;
+  const offline = { fetchImpl: async () => new Response(null, { status: 404 }) };
+  async function readLibrary() {
+    if (!await options.library?.has(yaml.andfs)) return null;
+    try { return await readAndFSBlob({ ...yaml, mime: type }, { ...options, ...offline, store: options.library, signal }); }
+    catch (error) {
+      // The browser may have cleared some blocks. The next sync restores them.
+      if (!signal.aborted) await options.library.remove(yaml.andfs);
+      throw error;
     }
-    const stream = await options.openStream?.(yaml, andfsSource(yaml, options.baseURL), signal).catch(() => null);
-    if (stream) {
-      if (kept && options.store) player.addEventListener('canplaythrough', () => {
-        void readAndFSMedia(yaml, { ...options, signal }).catch(() => {});
-      }, { once: true });
-      return stream;
+  }
+  const progress = text => done => { if (!signal.aborted) status.textContent = text + ' ' + Math.floor(done * 100) + '%'; };
+  const sync = onProgress => syncAndFSMedia(yaml, { ...options, fetchImpl: options.fetchBlock || options.fetchImpl, signal, onProgress });
+
+  // Play verified AndFS blocks already on this device. Otherwise the server
+  // starts playback at once while the same blocks sync here for next time.
+  const playable = () => [
+    { local: true, open: async () => {
+      const staged = await options.resolveLocalMedia?.(yaml.andfs);
+      return staged && playableBlob(staged);
+    } },
+    { local: true, open: readLibrary },
+    { local: true, open: async () => options.store && yaml.media_size <= keepBytes &&
+      readAndFSBlob({ ...yaml, mime: type }, { ...options, ...offline, signal }) },
+    { open: async () => options.serverMedia?.(yaml, signal) },
+    // Without the server, blocks come from other relays and peers.
+    { local: true, last: true, open: async () => {
+      if (options.library && await sync(progress('Loading')).catch(() => false)) return readLibrary();
+      return readAndFSBlob({ ...yaml, mime: type }, { ...options, signal, onProgress: progress('Loading'),
+        fetchImpl: options.fetchBlock || options.fetchImpl,
+        // Large files stay out of the browser's record database.
+        ...(options.library || yaml.media_size > keepBytes ? { store: { get: async id => options.store?.get(id), put: async () => {} } } : {}) });
+    } },
+  ];
+
+  async function syncWhilePlaying() {
+    if (!options.library || doc.defaultView?.navigator.connection?.saveData) return;
+    try {
+      const saved = await sync(progress('Syncing to this device'));
+      if (signal.aborted) return;
+      status.textContent = saved ? 'Synced to this device' : '';
+      if (saved) wrap.dataset.verified = 'true';
+    } catch (error) {
+      if (signal.aborted) return;
+      status.textContent = '';
+      console.warn('Media sync stopped', yaml.andfs, error);
     }
-    // Large files stay out of the browser's record database.
-    const store = kept || !options.store ? options.store : { get: id => options.store.get(id), put: async () => {} };
-    return useBlob(await readAndFSBlob({ ...yaml, mime: type }, { ...options, store, signal,
-      onProgress: done => { status.textContent = 'Loading ' + Math.floor(done * 100) + '%'; } }));
-  };
-  load.addEventListener('click', async () => {
-    if (load.disabled) return;
+  }
+
+  async function playNext(sources) {
+    let source, value;
+    while (!value) {
+      source = sources.shift();
+      if (!source) throw new Error('Media unavailable');
+      value = await source.open().catch(error => { if (source.last) throw error; return null; });
+      if (signal.aborted) return;
+    }
+    const next = doc.createElement(yaml.type);
+    next.className = 'media-player';
+    next.controls = true; next.playsInline = true; next.preload = 'auto';
+    next.setAttribute('aria-label', name);
+    const poster = load.querySelector('img');
+    if (poster) next.poster = poster.src;
+    if (video) fitPlayer(next, bars, dimensions);
+    next.addEventListener('error', () => {
+      if (signal.aborted || next !== player) return;
+      if (source.local && sources.length) {
+        // The copy on this device is unreadable. Play the published file.
+        next.replaceWith(load);
+        void play(sources);
+        return;
+      }
+      status.classList.add('error');
+      if (next.error?.code === 2) {
+        status.textContent = 'Playback was interrupted. Please retry.';
+        load.disabled = false;
+        next.replaceWith(load);
+      } else status.textContent = 'This browser cannot play the format. Use the direct link to download it.';
+    }, { once: true });
+    if (!source.local) next.addEventListener('playing', () => void syncWhilePlaying(), { once: true });
+    if (objectURL) URL.revokeObjectURL(objectURL);
+    objectURL = value instanceof Blob ? URL.createObjectURL(value) : null;
+    player = next;
+    player.src = objectURL || value;
+    load.replaceWith(player);
+    releaseStill();
+    status.textContent = source.local ? 'Playing from this device' : '';
+    if (source.local) wrap.dataset.verified = 'true';
+    player.focus({ preventScroll: true });
+    // Some browsers require a second tap once loading has finished.
+    void player.play()?.catch(() => {});
+  }
+  async function play(sources) {
     load.disabled = true;
     status.classList.remove('error'); status.textContent = 'Loading…';
-    player = doc.createElement(yaml.type);
-    player.className = 'media-player';
-    player.controls = true; player.playsInline = true; player.preload = 'auto';
-    player.setAttribute('aria-label', name);
-    try {
-      const src = await openSource();
-      if (signal.aborted) return;
-      const poster = load.querySelector('img');
-      if (poster) player.poster = poster.src;
-      if (video) fitPlayer(player, bars, dimensions);
-      player.src = src;
-      player.addEventListener('error', () => {
-        if (signal.aborted) return;
-        if (playingStaged) {
-          // The copy on this device is unreadable. Play the published file.
-          skipStaged = true; load.disabled = false;
-          player.replaceWith(load); load.click();
-          return;
-        }
-        status.classList.add('error');
-        if (player.error?.code === 2) {
-          status.textContent = 'Playback was interrupted. Please retry.';
-          load.disabled = false;
-          player.replaceWith(load);
-        } else status.textContent = 'This browser cannot play the format. Use the direct link to download it.';
-      }, { once: true });
-      load.replaceWith(player);
-      releaseStill();
-      status.textContent = '';
-      wrap.dataset.verified = 'true';
-      player.focus({ preventScroll: true });
-      // Some browsers require a second tap once loading has finished.
-      void player.play()?.catch(() => {});
-    } catch {
+    try { await playNext(sources); }
+    catch {
       if (signal.aborted) return;
       status.textContent = 'Media unavailable. Please retry.';
       status.classList.add('error');
       load.disabled = false;
     }
-  });
+  }
+  load.addEventListener('click', () => { if (!load.disabled) void play(playable()); });
   return true;
 }
 
 // One AndFS attachment renderer for website messages and public widgets.
-// Playback receives a local object URL only after all blocks pass verification.
+// Images and local copies are shown only after all their blocks pass verification.
 export const renderAndFSMedia = (yaml, container, options = {}) => {
   if (!yaml?.andfs || !['image', 'audio', 'video'].includes(yaml.type)) return false;
   if (yaml.type !== 'image') return renderPlayable(yaml, container, options);

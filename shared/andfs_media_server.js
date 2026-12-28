@@ -459,7 +459,7 @@ export async function createAndFsMediaService({
       }
       const headers = new Headers({
         ...publicHeaders,
-        'content-type': meta.mime,
+        'content-type': meta.mime === 'video/quicktime' && new URL(request.url).searchParams.get('as') === 'mp4' ? 'video/mp4' : meta.mime,
         'content-length': String(range.end - range.start),
         'accept-ranges': 'bytes'
       })

@@ -444,7 +444,6 @@ test('app notification worker shows author avatar and background-syncs verified 
   }
   let recordFetchFails = false
   const workerGlobal = {
-    importScripts: path => assert.equal(path, '/media-stream.js'),
     AbortSignal, Blob, URLSearchParams, TextEncoder, TextDecoder, atob, btoa, crypto, indexedDB,
     async createImageBitmap(blob) {
       assert.equal(blob.type, 'image/png')

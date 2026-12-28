@@ -138,7 +138,7 @@ try {
   assert.equal(/^poster: .*\/#[A-Za-z0-9_-]{43}/m.test(record.content), !blankPoster, 'only a real picture is signed as the poster')
   if (blankPoster) {
     // The author's browser has history: here a leftover upload whose copy is
-    // unreadable, and an older worker that does not know about streams yet.
+    // unreadable.
     const showsStill = () => page.waitForFunction(() => document.querySelector('.media-load video')?.readyState >= 2 || document.querySelector('.media-load img')?.naturalWidth > 0, null, { timeout: 20000 })
     await page.goto(origin + '/#' + id)
     await showsStill()
@@ -156,100 +156,96 @@ try {
     await showsStill().catch(() => { throw Error('an unreadable local copy must not hide the still') })
     await page.getByRole('button', { name: /^Play .*MB$/ }).first().click()
     await page.waitForFunction(() => document.querySelector('.media-post > video')?.currentTime > 0.5, null, { timeout: 20000 })
-    await page.addInitScript(() => {
-      const load = window.fetch
-      let old = true
-      window.fetch = (url, options) => {
-        if (!old || !String(url).startsWith('/media-stream/')) return load(url, options)
-        old = false
-        return Promise.resolve(new Response(null, { status: 404 }))
-      }
-    })
-    await page.reload()
-    await showsStill().catch(() => { throw Error('an older worker must not hide the still') })
     console.log('author: still shown with history in the browser')
   }
   await author.close()
 
   const webID = id.replaceAll('+', '-').replaceAll('/', '_').replace(/=$/, '')
-  for (const [name, options] of [['streaming', {}], ['full download', { serviceWorkers: 'block' }]]) {
-    const reader = await context(options)
+  const videoID = /^andfs: (\S+)/m.exec(record.content)[1]
+  // Playback never depends on the service worker, so readers run without one.
+  for (const serverHasFile of [true, false]) {
+    const reader = await context({ serviceWorkers: 'block' })
     const blocks = new Set()
     reader.on('request', request => {
       const match = /\/blobs\/([A-Za-z0-9_-]{43})$/.exec(new URL(request.url()).pathname)
       if (match) blocks.add(match[1])
     })
-    const page = await reader.newPage()
+    const isFile = url => url.pathname === '/media/' + videoID
+    if (!serverHasFile) await reader.route(isFile, route => route.fulfill({ status: 404 }))
+    let page = await reader.newPage()
     if (blankReader) await page.addInitScript(noVideoDrawing)
     await page.goto(origin + '/#' + id)
-    const play = page.getByRole('button', { name: /^Play .*MB$/ }).first()
-    if (blankPoster && process.env.FFMPEG_PATH) {
-      // The server's still appears with or without a worker, before any video.
-      const still = play.locator('img')
+    const start = () => page.getByRole('button', { name: /^Play .*MB$/ }).first()
+    const status = text => page.locator('.media-status', { hasText: text }).waitFor({ timeout: 60000 })
+    const playing = () => page.waitForFunction(() => document.querySelector('.media-post > video')?.currentTime > 0.5, null, { timeout: 60000 })
+    const source = () => page.locator('.media-post > video').getAttribute('src')
+    const serverStill = blankPoster && process.env.FFMPEG_PATH
+    if (!blankPoster || serverStill) {
+      const still = start().locator('img')
       await still.waitFor({ timeout: 20000 })
-      assert.match(await still.getAttribute('src'), /\/still\.jpg$/)
-      if (process.env.EXPECT_SQUARE) assert.ok(await still.evaluate(element => Math.abs(element.naturalWidth / element.naturalHeight - 1) < 0.05))
-      assert.equal(blocks.size, 0)
-      await play.click()
-      await page.waitForFunction(() => document.querySelector('.media-post > video')?.currentTime > 0.5, null, { timeout: 60000 })
-      if (process.env.EXPECT_SQUARE && !blankReader) assert.ok(await page.locator('.media-post > video').evaluate(element => Math.abs(element.clientWidth / element.clientHeight - 1) < 0.05), 'the player hides the bars')
-      console.log(`${name}: server still without video, then played`)
-      await reader.close(); continue
-    }
-    // Without the server's still, taking one needs the streaming worker.
-    if (blankPoster && options.serviceWorkers) { await reader.close(); continue }
-    if (blankPoster) {
-      // The browser shows the frame itself, without a canvas or the whole file.
-      const still = play.locator('video')
-      await still.waitFor({ timeout: 40000 })
+      assert.equal((await still.getAttribute('src')).endsWith('/still.jpg'), Boolean(serverStill))
+      const [range, shape] = await still.evaluate(async image => {
+        await image.decode()
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 32
+        const context = canvas.getContext('2d')
+        context.drawImage(image, 0, 0, 32, 32)
+        const light = context.getImageData(0, 0, 32, 32).data.filter((_, index) => index % 4 !== 3)
+        return [Math.max(...light) - Math.min(...light), image.naturalWidth / image.naturalHeight]
+      })
+      assert.ok(range > 12, 'the still shows a picture')
+      if (process.env.EXPECT_SQUARE) assert.ok(Math.abs(shape - 1) < 0.05, 'the still hides the bars')
+    } else if (serverHasFile) {
+      // Without any picture, a paused player shows the first frame itself.
+      await start().locator('video').waitFor({ timeout: 20000 })
       await page.waitForFunction(() => document.querySelector('.media-load video')?.readyState >= 2, null, { timeout: 20000 })
-      await new Promise(done => setTimeout(done, 2000))
-      assert.ok(blocks.size < 40, 'the still must not download the video: ' + blocks.size)
-      if (process.env.EXPECT_SQUARE && !blankReader) assert.ok(await still.evaluate(element => Math.abs(element.clientWidth / element.clientHeight - 1) < 0.05), 'the still hides the bars')
-      const stillBlocks = blocks.size
-      // A hard reload bypasses the worker; the still must come back anyway.
-      await (await reader.newCDPSession(page)).send('Page.reload', { ignoreCache: true })
-      await page.waitForFunction(() => document.querySelector('.media-load video')?.readyState >= 2, null, { timeout: 20000 })
-      await page.screenshot({ path: join(tmpdir(), 'anproto-video-native-still.png') })
-      await play.click()
-      await page.waitForFunction(() => document.querySelector('.media-post > video')?.currentTime > 0.5, null, { timeout: 20000 })
-      assert.equal(await page.locator('.media-load').count(), 0)
-      console.log(`${name}: native still after ${stillBlocks} of ${total} blocks, then played`)
-      await reader.close(); continue
     }
-    await play.locator('img').waitFor({ timeout: 20000 })
-    const range = await play.locator('img').evaluate(async image => {
-      await image.decode()
-      const canvas = document.createElement('canvas')
-      canvas.width = canvas.height = 32
-      const context = canvas.getContext('2d')
-      context.drawImage(image, 0, 0, 32, 32)
-      const { data } = context.getImageData(0, 0, 32, 32)
-      return Math.max(...data.filter((_, index) => index % 4 !== 3)) - Math.min(...data.filter((_, index) => index % 4 !== 3))
-    })
-    assert.ok(range > 12, 'the still shows a picture')
-    if (!options.serviceWorkers) await page.waitForFunction(() => navigator.serviceWorker.controller)
-    const beforeClick = blocks.size
-    assert.ok(beforeClick < (blankPoster ? 40 : 12), 'the video must not download before a click: ' + beforeClick)
     await page.screenshot({ path: join(tmpdir(), 'anproto-video-poster.png') })
-    await play.click()
-    const video = page.locator('video')
-    await video.waitFor({ timeout: 60000 })
-    await page.waitForFunction(() => document.querySelector('video').currentTime > 0.5, null, { timeout: 20000 })
-    const streamed = (await video.getAttribute('src')).startsWith('/media-stream/')
-    assert.equal(streamed, !options.serviceWorkers, name)
-    if (streamed) {
-      const early = blocks.size - beforeClick
-      assert.ok(early < total * 0.75, `playback started after ${early} of ${total} chunks`)
-      const duration = await video.evaluate(element => element.duration)
-      if (Number.isFinite(duration)) {
-        await video.evaluate(element => { element.currentTime = element.duration * 0.9 })
-        await page.waitForFunction(() => { const v = document.querySelector('video'); return !v.seeking && v.readyState >= 2 && v.currentTime >= v.duration * 0.9 }, null, { timeout: 20000 })
-      }
-      const shape = await video.evaluate(element => [element.classList.contains('media-fitted'), element.clientWidth / element.clientHeight])
-      if (process.env.EXPECT_SQUARE) assert.ok(shape[0] && Math.abs(shape[1] - 1) < 0.05, 'the player hides the bars: ' + shape)
-      console.log(`${name}: playing after ${early} of ${total} chunks; duration ${duration}`)
-    } else assert.ok(blocks.size >= total)
+    assert.ok(blocks.size < 12, 'the video must not sync before a click: ' + blocks.size)
+    await start().click()
+    await playing()
+    if (!serverHasFile) {
+      assert.match(await source(), /^blob:/)
+      assert.ok(blocks.size >= total)
+      console.log('blocks only: played after a verified sync')
+      await reader.close(); continue
+    }
+    assert.equal(await source(), origin + '/media/' + videoID + (extname(file) === '.mov' ? '?as=mp4' : ''))
+    const early = blocks.size
+    const video = page.locator('.media-post > video')
+    const duration = await video.evaluate(element => element.duration)
+    if (Number.isFinite(duration)) {
+      await video.evaluate(element => { element.currentTime = element.duration * 0.9 })
+      await page.waitForFunction(() => { const v = document.querySelector('.media-post > video'); return !v.seeking && v.readyState >= 2 && v.currentTime >= v.duration * 0.9 }, null, { timeout: 20000 })
+    }
+    if (process.env.EXPECT_SQUARE && !blankReader) assert.ok(await video.evaluate(element =>
+      element.classList.contains('media-fitted') && Math.abs(element.clientWidth / element.clientHeight - 1) < 0.05), 'the player hides the bars')
+    await status('Synced to this device')
+    assert.ok(blocks.size >= total)
+
+    // From now on the video plays from this device, even if the server is gone.
+    const revisit = async () => { await page.close(); blocks.clear(); page = await reader.newPage(); await page.goto(origin + '/#' + id); await start().click(); await playing() }
+    const gone = url => isFile(url) || url.pathname.startsWith('/blobs/')
+    await reader.route(gone, route => route.abort())
+    await revisit()
+    assert.match(await source(), /^blob:/)
+    await status('Playing from this device')
+    await reader.unroute(gone)
+
+    // A copy that lost a block falls back to the server and syncs only that block.
+    await page.evaluate(async videoID => {
+      const db = await new Promise((done, fail) => { const open = indexedDB.open('anproto-andfs-media-v1'); open.onsuccess = () => done(open.result); open.onerror = fail })
+      const blocks = db.transaction('blocks').objectStore('blocks')
+      const manifest = await new Promise(done => { blocks.get(videoID).onsuccess = event => done(JSON.parse(new TextDecoder().decode(event.target.result))) })
+      const write = db.transaction('blocks', 'readwrite')
+      write.objectStore('blocks').put(new Uint8Array(262144), manifest.chunks[3])
+      await new Promise(done => { write.oncomplete = done })
+      db.close()
+    }, videoID)
+    await revisit()
+    assert.equal(new URL(await source()).pathname, '/media/' + videoID)
+    await status('Synced to this device')
+    console.log(`server first: playing after ${early} of ${total} blocks; synced, replayed from this device, repaired`)
     await reader.close()
   }
 

@@ -78,7 +78,7 @@ const shareAssetPaths = new Set([
 ])
 const apiPaths = new Set(['/api/application', '/records/sync', '/gossip/heads/v2', '/api/media', '/api/share'])
 const notificationWrites = new Set(['/api/notifications/subscribe', '/api/notifications/unsubscribe'])
-const previewFiles = new Set(['/post-notifications.js', '/media-stream.js', '/manifest.webmanifest', '/dove512x512.png',
+const previewFiles = new Set(['/post-notifications.js', '/manifest.webmanifest', '/dove512x512.png',
   '/anproto-icon.svg', '/anproto-icon-16.png', '/anproto-apple-touch.png', '/anproto-app-192.png', '/anproto-app-512.png',
 ])
 const readPaths = /^(?:\/(?:blobs|blocks|media)\/.+|\/api\/(?:public-record|git\/.+)|\/sync\/status|\/[A-Za-z0-9_-]{8,43})$/

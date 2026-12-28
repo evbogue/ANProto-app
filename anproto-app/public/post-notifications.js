@@ -1,9 +1,5 @@
-// Without streaming, players download whole files. Notifications and the
-// offline shell must keep working either way.
-try { importScripts('/media-stream.js') } catch (error) { console.warn('Media streaming unavailable', error) }
-
-// Playback depends on the current worker. It keeps no state between versions,
-// so a new one can take over open pages at once.
+// It keeps no state between versions, so a new worker can take over open pages
+// at once.
 self.addEventListener('install', () => { void self.skipWaiting() })
 self.addEventListener('activate', event => { event.waitUntil(self.clients.claim()) })
 
@@ -345,8 +341,6 @@ self.__anprotoBackgroundSync = { syncRecent, verifiedRecord }
 const appShellCache = 'wiredove-shadcn-offline-shell-v1'
 
 self.addEventListener('message', event => {
-  // A hard reload opens the page without its worker until the worker asks.
-  if (event.data?.type === 'claim') { event.waitUntil(self.clients.claim()); return }
   if (event.data?.type !== 'cache-app-shell' || !event.source?.url) return
   const page = new URL(event.source.url)
   if (page.origin !== self.location.origin || !['/', '/app', '/index.html'].includes(page.pathname)) return

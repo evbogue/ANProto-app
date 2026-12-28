@@ -4,7 +4,8 @@ import { renderLegacyMedia } from '../../shared/client/ui/legacy-media.js'
 import { disposeMedia, renderAndFSMedia } from '../../shared/client/ui/media-render.js'
 import { andfsImageMetadata, andfsSource, attachmentDisplayBody, DEFAULT_MEDIA_MIME, isAndFSPlayableMedia } from '../../shared/client/andfs.js'
 import { isMessageHash } from '../../shared/client/protocol.js'
-import { fetchConventionalImage, fetchPeerMedia, openMediaStream } from './peer-media'
+import { mediaLibrary } from './media-library.js'
+import { fetchConventionalImage, fetchMediaBlock, fetchPeerMedia, serverMedia } from './peer-media'
 import { resolvePeerImage } from './peer-sync'
 import { previewMediaStore, readStagedMedia } from './social'
 import { appendFormattedBlocks, parseMessageBody } from '../../shared/client/ui/body.js'
@@ -21,7 +22,9 @@ const mediaOptions = {
   fetchImpl: fetchPeerMedia,
   fetchFile: fetchConventionalImage,
   resolveLocalMedia: readStagedMedia,
-  openStream: openMediaStream,
+  library: mediaLibrary,
+  fetchBlock: fetchMediaBlock,
+  serverMedia,
   stillURL: ({ andfs }) => '/media/' + andfs + '/still.jpg',
   rootMargin: '0px',
   imageObserverOptions: { rootMargin: imageLoadMargin, scrollMargin: imageLoadMargin },
