@@ -1,5 +1,6 @@
 import { enhanceShareCopyButtons } from './share-actions.js'
 import { enhanceShareGalleries } from './share-gallery.js'
+import { enhanceShareVideos } from './share-video.js'
 
 const posts = document.querySelector('[data-profile-posts]')
 const pagination = document.querySelector('[data-profile-pagination]')
@@ -35,6 +36,7 @@ async function loadOlderPosts() {
     cards.append(...batch.children)
     enhanceShareCopyButtons(cards)
     enhanceShareGalleries(cards)
+    enhanceShareVideos(cards)
     posts.append(cards)
 
     if (document.activeElement === link && firstPostLink) firstPostLink.focus({ preventScroll: true })

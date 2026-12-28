@@ -45,12 +45,17 @@ const server = createServer(async (req, res) => {
       </script>`)
       return
     }
+    // Older posts reach a signed-out page from its next page while scrolling.
+    if (path.startsWith('/paged/')) {
+      res.writeHead(200, { 'content-type': 'text/html' }).end(`<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/shared/public-share.css"><main data-profile-posts></main><div data-profile-pagination><a href="/static/${path.split('/').at(-1)}">Older</a><span role="status"></span></div><script type="module" src="/shared/client/ui/share-pagination.js"></script>`)
+      return
+    }
     if (path.startsWith('/app/') || path.startsWith('/static/')) {
       const id = path.split('/').at(-1)
       const isApp = path.startsWith('/app/')
       res.writeHead(200, { 'content-type': 'text/html' }).end(isApp
         ? `<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/assets/${css}"><main class="preview-post-body" style="width:100%;max-width:650px;padding:8px"><div id="target"></div></main><script type="module">import {renderAndFSMedia} from '/shared/client/ui/media-render.js';renderAndFSMedia({type:'video',andfs:'${id}',mime:'video/webm',media_name:'Test picture'},document.querySelector('#target'),{stillURL:()=>'/media/${id}/still.jpg',serverMedia:async()=>'/media/${id}'});</script>`
-        : `<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/shared/public-share.css"><main class="body" style="width:100%;max-width:650px;padding:8px"><div class="playback"><video controls playsinline preload="metadata" src="/media/${id}#t=0.1"></video></div></main><script type="module" src="/shared/client/ui/share-video.js"></script>`)
+        : `<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/shared/public-share.css"><main data-profile-posts><div class="body" style="width:100%;max-width:650px;padding:8px"><div class="playback playback-video"><span class="playback-label">Test picture · 102 MB</span><video controls playsinline preload="metadata" src="/media/${id}#t=0.1"></video></div></div></main><script type="module" src="/shared/client/ui/share-video.js"></script>`)
       return
     }
     if (path === '/') { res.writeHead(200, { 'content-type': 'text/html' }).end('<html></html>'); return }
@@ -101,7 +106,7 @@ try {
     files.set(fixture.id, { video: Buffer.from(data.video), still: Buffer.from(data.still, 'base64'), poster: Buffer.from(data.poster, 'base64') })
   }
   await maker.close()
-  for (const width of [390, 1100]) for (const view of ['app', 'signed', 'static']) {
+  for (const width of [390, 1100]) for (const view of ['app', 'signed', 'static', 'paged']) {
     const context = await reader.newContext({ viewport: { width, height: 844 } })
     if (view !== 'signed') await context.addInitScript(() => {
       const draw = CanvasRenderingContext2D.prototype.drawImage
@@ -112,8 +117,8 @@ try {
     for (const { id, ratio } of fixtures) {
       const page = await context.newPage()
       await page.goto(origin + '/' + view + '/' + id)
-      const player = view === 'static' ? '.playback video' : '.media-post > video'
-      if (view !== 'static') {
+      const player = view === 'static' || view === 'paged' ? '.playback video' : '.media-post > video'
+      if (!['static', 'paged'].includes(view)) {
         await page.locator('.media-load img').waitFor()
         const before = await page.locator('.media-load').evaluate(el => el.clientWidth/el.clientHeight)
         assert.ok(Math.abs(before-ratio)<0.05, 'preview follows picture: '+before)
@@ -124,7 +129,18 @@ try {
           const el = document.querySelector(selector)
           return el && Math.abs(el.clientWidth/el.clientHeight - ratio) < 0.05
         }, [player, ratio])
-        await page.locator(player).evaluate(el => el.play())
+        if (width === 1100 && process.env.SHOT) await page.screenshot({ path: process.env.SHOT + view + ratio.toFixed(1) + '.png' })
+        const layout = await page.evaluate(() => {
+          const box = selector => document.querySelector(selector).getBoundingClientRect()
+          const video = box('.playback video'), start = box('.playback-start'), label = box('.playback-label')
+          return { cover: ['left', 'top', 'right', 'bottom'].map(edge => Math.abs(video[edge] - start[edge])),
+            left: label.left - video.left, bottom: video.bottom - label.bottom }
+        })
+        assert.ok(layout.cover.every(gap => gap <= 1), 'the preview covers the picture: ' + JSON.stringify(layout))
+        assert.ok(Math.abs(layout.left - 8) <= 1 && Math.abs(layout.bottom - 8) <= 1, 'the title sits at the bottom left: ' + JSON.stringify(layout))
+        await page.getByRole('button', { name: 'Play Test picture' }).click()
+        assert.equal(await page.locator('.playback-start').count(), 0)
+        assert.equal(await page.locator(player).evaluate(el => el.controls), true)
       }
       await page.waitForFunction(selector => document.querySelector(selector)?.currentTime > .3, player)
       const observed = await page.locator(player).evaluate(el => ({ aspect:el.clientWidth/el.clientHeight, native:el.videoWidth/el.videoHeight }))

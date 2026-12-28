@@ -3,7 +3,7 @@ import { activityPanel, activityLabels } from '../client/ui/activity-panel.js'
 import { attachmentDisplayBody, isAndFSPlayableMedia } from '../client/andfs.js'
 import { isMessageHash } from '../client/protocol.js'
 import { anprotoMark } from '../client/ui/anproto-mark.js'
-import { human, reactionPreview } from '../client/ui/format.js'
+import { formatBytes, human, reactionPreview } from '../client/ui/format.js'
 import { parseMessageBody } from '../client/ui/body.js'
 import { safeLinkURL } from '../client/ui/image-source.js'
 
@@ -185,7 +185,8 @@ function card(post, ctx, depth = null) {
   const path = playbackPaths.get(post.id)
   const posterPath = posterPaths?.get(post.id)
   const inline = tag === 'video' ? ' playsinline' : ''
-  const player = path ? `<div class="playback"><span>${label}</span><${tag} controls${inline}${posterPath ? ` poster="${escape(posterPath)}"` : ''} preload="${posterPath ? 'none' : 'metadata'}" src="${escape(path)}${tag === 'video' && !posterPath ? '#t=0.1' : ''}" aria-label="${label}"></${tag}></div>`
+  const size = tag === 'video' && post.parsed.media_size > 0 ? ' · ' + formatBytes(post.parsed.media_size) : ''
+  const player = path ? `<div class="playback playback-${tag}"><span class="playback-label">${label}${size}</span><${tag} controls${inline}${posterPath ? ` poster="${escape(posterPath)}"` : ''} preload="${posterPath ? 'none' : 'metadata'}" src="${escape(path)}${tag === 'video' && !posterPath ? '#t=0.1' : ''}" aria-label="${label}"></${tag}></div>`
     : playable ? `<p>${label} (${kind} unavailable)</p>` : ''
   const body = playable ? attachmentDisplayBody(post.parsed) : post.parsed.body
   const avatarPath = avatarPaths?.get(post.id)
