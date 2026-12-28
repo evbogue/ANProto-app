@@ -175,9 +175,19 @@ export async function openMediaStream(meta, source, signal) {
     params.append('source', origin)
   }
   const url = '/media-stream/' + meta.andfs + '?' + params
-  const probe = await fetch(url, { headers: { range: 'bytes=0-0' }, signal })
-  await probe.body?.cancel()
-  return probe.status === 206 ? url : null
+  const opens = async () => {
+    const probe = await fetch(url, { headers: { range: 'bytes=0-0' }, signal })
+    await probe.body?.cancel()
+    return probe.status === 206
+  }
+  // An older worker may still control the page while its update installs.
+  for (const delay of [0, 1000, 3000, 6000]) {
+    if (delay) await new Promise(done => setTimeout(done, delay))
+    signal?.throwIfAborted()
+    if (await opens()) return url
+    if (!delay) void navigator.serviceWorker.getRegistration().then(registration => registration?.update()).catch(() => {})
+  }
+  return null
 }
 
 export async function fetchPeerMedia(url, { signal } = {}) {

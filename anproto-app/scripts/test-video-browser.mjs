@@ -136,6 +136,39 @@ try {
   const id = ids.at(-1)
   const { records: [record] } = await (await fetch(relay.origin + '/records/sync?id=' + encodeURIComponent(id))).json()
   assert.equal(/^poster: .*\/#[A-Za-z0-9_-]{43}/m.test(record.content), !blankPoster, 'only a real picture is signed as the poster')
+  if (blankPoster) {
+    // The author's browser has history: here a leftover upload whose copy is
+    // unreadable, and an older worker that does not know about streams yet.
+    const showsStill = () => page.waitForFunction(() => document.querySelector('.media-load video')?.readyState >= 2, null, { timeout: 20000 })
+    await page.goto(origin + '/#' + id)
+    await showsStill()
+    const file = /^andfs: (\S+)/m.exec(record.content)[1]
+    await page.evaluate(async ([author, file]) => {
+      const name = (await indexedDB.databases()).map(db => db.name).find(name => /preview-.*:application$/.test(name))
+      const db = await new Promise((done, fail) => { const open = indexedDB.open(name); open.onsuccess = () => done(open.result); open.onerror = fail })
+      const store = db.objectStoreNames[0]
+      const write = db.transaction(store, 'readwrite')
+      write.objectStore(store).put({ file: new File(['lost'], 'lost.mp4', { type: 'video/mp4' }) }, 'media-upload:' + author + ':' + file)
+      await new Promise((done, fail) => { write.oncomplete = done; write.onerror = fail })
+      db.close()
+    }, [key.slice(0, 44), file])
+    await page.reload()
+    await showsStill().catch(() => { throw Error('an unreadable local copy must not hide the still') })
+    await page.getByRole('button', { name: /^Play .*MB$/ }).first().click()
+    await page.waitForFunction(() => document.querySelector('.media-post > video')?.currentTime > 0.5, null, { timeout: 20000 })
+    await page.addInitScript(() => {
+      const load = window.fetch
+      let old = true
+      window.fetch = (url, options) => {
+        if (!old || !String(url).startsWith('/media-stream/')) return load(url, options)
+        old = false
+        return Promise.resolve(new Response(null, { status: 404 }))
+      }
+    })
+    await page.reload()
+    await showsStill().catch(() => { throw Error('an older worker must not hide the still') })
+    console.log('author: still shown with history in the browser')
+  }
   await author.close()
 
   const webID = id.replaceAll('+', '-').replaceAll('/', '_').replace(/=$/, '')

@@ -37,7 +37,7 @@ function renderPlayable(yaml, container, options) {
   container.append(wrap);
   const controller = new AbortController();
   const { signal } = controller;
-  let observer, objectURL, player, posterURL, bars, dimensions, nativeStill;
+  let observer, objectURL, player, posterURL, bars, dimensions, nativeStill, playingStaged, skipStaged;
   disposers.set(wrap, () => {
     controller.abort(); observer?.disconnect();
     player?.removeAttribute('src'); player?.load();
@@ -54,19 +54,31 @@ function renderPlayable(yaml, container, options) {
   // Without a usable poster, a paused player shows the video's first frame. It
   // loads only the verified chunks that needs, and unlike a canvas copy it works
   // in browsers that copy video frames as black.
+  // A copy on this device can be unreadable, so the stream is always next.
   async function showNativeStill() {
-    const staged = await options.resolveLocalMedia?.(yaml.andfs);
-    const src = staged ? (posterURL = URL.createObjectURL(playableBlob(staged)))
-      : await options.openStream?.(yaml, andfsSource(yaml, options.baseURL), signal).catch(() => null);
-    if (!src || signal.aborted || load.disabled || !load.isConnected) return;
-    nativeStill = doc.createElement('video');
-    nativeStill.className = 'media-load-poster';
-    nativeStill.muted = true; nativeStill.playsInline = true; nativeStill.preload = 'metadata';
-    nativeStill.tabIndex = -1; nativeStill.setAttribute('aria-hidden', 'true');
-    nativeStill.addEventListener('error', releaseStill, { once: true });
-    fitPlayer(nativeStill);
-    nativeStill.src = src + '#t=0.1';
-    load.prepend(nativeStill);
+    const staged = await options.resolveLocalMedia?.(yaml.andfs)?.catch(() => null);
+    if (staged) posterURL = URL.createObjectURL(playableBlob(staged));
+    const sources = [
+      async () => posterURL,
+      async () => options.openStream?.(yaml, andfsSource(yaml, options.baseURL), signal),
+    ];
+    const showNext = async () => {
+      releaseStill();
+      if (!sources.length) { console.warn('No still available for video', yaml.andfs); return; }
+      const src = await sources.shift()().catch(() => null);
+      if (signal.aborted || load.disabled || !load.isConnected) return;
+      if (!src) return showNext();
+      nativeStill = doc.createElement('video');
+      nativeStill.className = 'media-load-poster';
+      nativeStill.muted = true; nativeStill.playsInline = true; nativeStill.preload = 'metadata';
+      nativeStill.tabIndex = -1; nativeStill.setAttribute('aria-hidden', 'true');
+      const still = nativeStill;
+      still.addEventListener('error', () => { if (still === nativeStill) void showNext(); }, { once: true });
+      fitPlayer(still);
+      still.src = src + '#t=0.1';
+      load.prepend(still);
+    };
+    await showNext();
   }
 
   if (video) {
@@ -109,7 +121,8 @@ function renderPlayable(yaml, container, options) {
   // Prefer bytes already on this device, then verified streaming. A complete
   // verified download works everywhere else, including from peers.
   const openSource = async () => {
-    const staged = await options.resolveLocalMedia?.(yaml.andfs);
+    const staged = !skipStaged && await options.resolveLocalMedia?.(yaml.andfs)?.catch(() => null);
+    playingStaged = Boolean(staged);
     if (staged) return useBlob(playableBlob(staged));
     const kept = yaml.media_size <= keepBytes;
     const type = yaml.mime === 'video/quicktime' ? 'video/mp4' : yaml.mime;
@@ -147,6 +160,12 @@ function renderPlayable(yaml, container, options) {
       player.src = src;
       player.addEventListener('error', () => {
         if (signal.aborted) return;
+        if (playingStaged) {
+          // The copy on this device is unreadable. Play the published file.
+          skipStaged = true; load.disabled = false;
+          player.replaceWith(load); load.click();
+          return;
+        }
         status.classList.add('error');
         if (player.error?.code === 2) {
           status.textContent = 'Playback was interrupted. Please retry.';
