@@ -66,6 +66,42 @@ origin (default `https://pub.wiredove.net`); set it empty to serve local
 cache only. Share pages resolve a 44-character photo at `/media/` first,
 then at this route.
 
+## Media uploads and storage
+
+Audio and video can be as large as AndFS allows, 4 GiB per file. Photos are
+limited to 32 MiB because readers decode them in memory. The composer uploads
+in 256 KiB chunks:
+
+1. `POST /api/media/chunks` carries the AndFS manifest and a signed
+   `andfs-chunks-v1` authorization. The reply lists the missing chunks.
+2. `PUT /api/media/<manifest>/<chunk>` stores one chunk. The server accepts
+   only bytes that match a hash in a manifest opened by step 1.
+3. Repeating step 1 commits the file once nothing is missing.
+
+An interrupted upload resumes with the chunks the server lacks. Received
+chunks are logged in `DATA_DIR/media-uploads/` and count toward the quota
+until the file is complete. `POST /api/media` still accepts whole files up
+to 32 MiB from older clients.
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `MEDIA_MAX_BYTES` | 4 GiB | Largest single file |
+| `MEDIA_QUOTA_BYTES` | 64 GiB | Total stored media |
+| `MEDIA_MIN_FREE_BYTES` | 2 GiB | Uploads stop before free disk space falls below this |
+
+The disk check covers the volume holding the app's data directory. Set
+`MEDIA_QUOTA_BYTES` to fit if APDS stores its blocks on another volume. The
+APDS relay has its own `APDS_MEDIA_QUOTA_BYTES` for media copied from peers.
+
+Readers download a small signed `poster` image until they press play. The
+service worker then streams the file, checking each chunk's hash before the
+player receives it. Without a service worker, the app downloads and verifies
+the whole file first. Run
+`APDS_TEST_CHECKOUT=../apds node anproto-app/scripts/test-video-browser.mjs`
+after building to check upload, resume, playback and the public page. Use
+installed Chrome through `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to test an MP4 or MOV
+file passed as an argument.
+
 ## ANProto App runtime
 
 From the repository root, install the backend and frontend dependencies, build

@@ -442,11 +442,16 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
       const { andfs, mime } = item.parsed
       return [item.id, await localMediaPath(andfs, contentType => contentType === mime)]
     })))
+    const posterPaths = new Map(await Promise.all(cards.filter(item => playbackPaths.get(item.id) && item.parsed.type === 'video').map(async item => {
+      const reference = andfsImageMetadata(item.parsed.poster, canonicalOrigin)
+      return [item.id, reference && await localMediaPath(reference.andfs, mime => /^image\/(png|jpeg|webp|gif)$/.test(mime))]
+    })))
     if (!displayed) bodies.push({ body: profile.parsed.bio })
     await Promise.all(bodies.map(({ body }) => resolveImages(parseMessageBody(body), paths)))
     const imagePaths = new Map(await Promise.all([...paths].map(async ([src, path]) => [src, await path])))
     const firstImage = displayed && imageReferences(parseMessageBody(displayed.parsed.body)).find(image => imagePaths.get(image.src))
-    const previewImage = firstImage && { path: imagePaths.get(firstImage.src), alt: firstImage.alt }
+    const previewImage = firstImage ? { path: imagePaths.get(firstImage.src), alt: firstImage.alt }
+      : displayed && posterPaths.get(displayed.id) ? { path: posterPaths.get(displayed.id), alt: '' } : undefined
     const avatarItems = new Map(cards.map(item => [item.id, item]))
     for (const item of cards) {
       for (const rows of [item.directReplies, item.activity.reposts, item.activity.quotes,
@@ -485,7 +490,7 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
     const html = renderSharePage({ canonicalOrigin, canonical, shareLinks,
       id: signedID(id), post: displayed, profile, ancestors: displayedAncestors, replies: displayedReplies,
       repliesTotal, threadPostCount, missingParent, items: displayedItems, nextBefore, authorProfiles: authorProfilesPlain,
-      webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar,
+      webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, posterPaths, avatarPaths, profileAvatar,
       authorAvatar: displayed ? avatarPaths.get(displayed.id) : null })
     return new Response(request.method === 'HEAD' ? null : html, {
       headers: {

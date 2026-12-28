@@ -438,11 +438,13 @@ test('app notification worker shows author avatar and background-syncs verified 
   const corruptImagePath = '/media/' + 'f'.repeat(43)
   let decoded = 0
   const workerSelf = {
+    skipWaiting: async () => {}, clients: { claim: async () => {} },
     addEventListener: (name, listener) => listeners.set(name, listener),
     registration: { showNotification: (title, options) => sent.push({ title, icon: options.icon }) },
   }
   let recordFetchFails = false
   const workerGlobal = {
+    importScripts: path => assert.equal(path, '/media-stream.js'),
     AbortSignal, Blob, URLSearchParams, TextEncoder, TextDecoder, atob, btoa, crypto, indexedDB,
     async createImageBitmap(blob) {
       assert.equal(blob.type, 'image/png')

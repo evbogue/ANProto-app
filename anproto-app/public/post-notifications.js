@@ -1,3 +1,12 @@
+// Without streaming, players download whole files. Notifications and the
+// offline shell must keep working either way.
+try { importScripts('/media-stream.js') } catch (error) { console.warn('Media streaming unavailable', error) }
+
+// Playback depends on the current worker. It keeps no state between versions,
+// so a new one can take over open pages at once.
+self.addEventListener('install', () => { void self.skipWaiting() })
+self.addEventListener('activate', event => { event.waitUntil(self.clients.claim()) })
+
 const fallbackNotificationIcon = '/anproto-app-192.png?v=2'
 const recordStoreName = 'wiredove-shadcn-preview-archive:verified-site-records-v1'
 const syncStateStoreName = 'wiredove-shadcn-background-sync-v1'

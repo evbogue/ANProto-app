@@ -50,6 +50,13 @@ export const visual = (pubkey, width = 256) => {
   return image;
 };
 
+export const formatBytes = (bytes) => {
+  const units = ["bytes", "KB", "MB", "GB"];
+  const unit = Math.min(units.length - 1, Math.floor(Math.log10(Math.max(1, bytes)) / 3));
+  const value = bytes / 1000 ** unit;
+  return (unit && value < 10 ? value.toFixed(1) : Math.round(value)) + " " + units[unit];
+};
+
 export const displayName = (parsed, author) =>
   parsed?.name || String(author || "").substring(0, 10);
 

@@ -1,7 +1,8 @@
 import { validInteraction, isOperation } from '../../shared/client/interactions.js'
 import { sendAcceptance } from './merge-acceptance.js'
 import { imageMime } from '../../shared/client/ui/image-source.js'
-import { createAndFSMediaClient, isAndFSPlayableMedia } from '../../shared/client/andfs.js'
+import { createAndFSMediaClient, describeAndFSFile, isAndFSPlayableMedia } from '../../shared/client/andfs.js'
+import { createVideoPoster } from './video-poster.js'
 import { apdsAndFS, MAX_MANIFEST } from '../../shared/vendor/andfs/andfs.js'
 import { saveIdentityBackupFile, validateIdentityBackup } from '../../shared/client/core/identity-backup.js'
 import { createArtifactSession } from '../../shared/client/runtime/artifact-session.js'
@@ -335,10 +336,10 @@ const mediaKey = (author, id) => 'media-upload:' + author + ':' + id
 
 async function deliverMedia(record, store, apds) {
   const author = record.signature.slice(0, 44)
-  const { body, andfs, image, image_original: original } = await yaml.parse(record.content)
+  const { body, andfs, image, image_original: original, poster } = await yaml.parse(record.content)
   const ids = referencedAndFS(body)
   if (andfs) ids.add(andfs)
-  for (const reference of [image, original]) {
+  for (const reference of [image, original, poster]) {
     if (typeof reference === 'string' && /^\/#[-_A-Za-z0-9]{43}$/.test(reference)) ids.add(reference.slice(2))
   }
   const jobs = []
@@ -350,28 +351,49 @@ async function deliverMedia(record, store, apds) {
   if (!jobs.length) return
   const files = await openLocalFiles()
   const keypair = await apds.keypair()
-  const uploader = signal => createAndFSMediaClient({
+  const uploader = createAndFSMediaClient({
     files, signPayload: payload => protocol.signPayload(payload, keypair),
-    fetchImpl: (url, init) => fetch(url, { ...init, signal }),
   })
-  const upload = async ({ key, media }, signal) => {
-    signal.throwIfAborted()
-    const bytes = await files.get(media.andfs)
-    await uploader(signal).upload(new File([bytes], media.media_name, { type: media.mime }))
-    await store.delete(key)
-  }
-  for (const job of jobs) {
-    await upload(job, AbortSignal.timeout(60000))
-  }
+  // Long uploads have no overall deadline. A retry sends only missing chunks.
+  const total = jobs.reduce((sum, { media }) => sum + media.media_size, 0)
+  let finished = 0
+  try {
+    for (const { key, media } of jobs) {
+      await uploader.uploadStaged(media, { file: media.file, manifest: media.manifest,
+        onProgress: done => reportUpload({ name: media.media_name, total, done: (finished + done * media.media_size) / total }) })
+      await store.delete(key)
+      finished += media.media_size
+    }
+  } finally { reportUpload(null) }
+}
+
+const uploadListeners = new Set()
+function reportUpload(progress) {
+  for (const listener of uploadListeners) listener(progress)
+}
+export function watchUploads(listener) {
+  uploadListeners.add(listener)
+  return () => { uploadListeners.delete(listener) }
+}
+
+// A new post plays from the file on this device until its upload finishes.
+export async function readStagedMedia(id) {
+  const store = identityStore(hostedPreview)
+  const keys = await store.keys(IDBKeyRange.bound('media-upload:', 'media-upload:\uffff'))
+  const key = keys.find(key => key.endsWith(':' + id))
+  return key ? (await store.get(key))?.file ?? null : null
 }
 
 async function stageMedia(file, files, store, author) {
-  const { manifestHash } = await files.add(file)
+  // Audio and video keep their original File until delivery instead of being
+  // copied chunk by chunk into the record database.
+  const playable = !file.type.startsWith('image/')
+  const { manifestHash, manifest } = playable ? await describeAndFSFile(file) : await files.add(file)
   const media = {
     type: file.type.split('/')[0], andfs: manifestHash, mime: file.type,
     media_name: file.name, media_size: file.size, media_url: '/#' + manifestHash,
   }
-  await store.set(mediaKey(author, manifestHash), media)
+  await store.set(mediaKey(author, manifestHash), playable ? { ...media, file, manifest } : media)
   return media
 }
 
@@ -473,6 +495,8 @@ async function saveAttachments(attachments, store, author) {
     }
     if (media.type !== 'image') {
       playable = media
+      const poster = media.type === 'video' && await createVideoPoster(file)
+      if (poster) playable = { ...media, poster: (await stageMedia(poster, files, store, author)).media_url }
       continue
     }
     const label = alt.trim().replace(/[&\\[\]]/g, char => '&#' + char.charCodeAt(0) + ';')

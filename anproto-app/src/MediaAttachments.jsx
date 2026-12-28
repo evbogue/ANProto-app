@@ -1,13 +1,16 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { AudioLines, Film, Paperclip, X } from 'lucide-react'
 import { createImageGallery } from '../../shared/client/ui/image-gallery.js'
-import { DEFAULT_MEDIA_MIME } from '../../shared/client/andfs.js'
+import { DEFAULT_MEDIA_MIME, playableBlob, MAX_MEDIA_BYTES } from '../../shared/client/andfs.js'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { formatBytes } from '../../shared/client/ui/format.js'
 import { useImageSlideshow } from './hooks/use-image-slideshow'
 
 const ImageSlideshow = lazy(() => import('./ImageSlideshow'))
 
+// Photos are decoded in memory for display, so readers bound their size.
+const maxPhotoBytes = 32 * 1024 * 1024
 const isPhoto = ({ type }) => type.startsWith('image/')
 const formatIcon = { audio: AudioLines, video: Film }
 
@@ -44,7 +47,7 @@ export function DraftAttachmentsPreview({ attachments }) {
   }, [attachments, slideshow.open])
   useEffect(() => {
     if (!media) return
-    const url = URL.createObjectURL(media.file)
+    const url = URL.createObjectURL(playableBlob(media.file))
     playable.current.src = url
     return () => URL.revokeObjectURL(url)
   }, [media])
@@ -74,22 +77,23 @@ export function MediaAttachments({ attachments, onChange, input, disabled }) {
       <input ref={input} type="file" multiple accept={[...DEFAULT_MEDIA_MIME].join(',')} hidden disabled={disabled}
         onChange={event => {
           const added = []
-          const rejected = []
+          const problems = []
           let hasPlayable = attachments.some(({ file }) => !isPhoto(file))
           for (const file of event.target.files) {
-            if (DEFAULT_MEDIA_MIME.has(file.type) && file.size > 0 && file.size <= 32 * 1024 * 1024) {
-              const playable = !isPhoto(file)
-              if (playable && hasPlayable) {
-                rejected.push(file.name)
-                continue
-              }
+            const playable = !isPhoto(file)
+            const limit = playable ? MAX_MEDIA_BYTES : maxPhotoBytes
+            if (!DEFAULT_MEDIA_MIME.has(file.type)) problems.push(`${file.name} is not a supported photo, audio, or video format.`)
+            else if (!file.size) problems.push(`${file.name} is empty.`)
+            else if (file.size > limit) problems.push(`${file.name} is ${formatBytes(file.size)}. The limit is ${formatBytes(limit)}.`)
+            else if (playable && hasPlayable) problems.push(`${file.name} was not added. A post can have one audio or video file.`)
+            else {
               hasPlayable ||= playable
               added.push({ id: crypto.randomUUID(), file, alt: '' })
-            } else rejected.push(file.name)
+            }
           }
           event.target.value = ''
           if (added.length) onChange([...attachments, ...added])
-          setError(rejected.length ? 'Choose photos and up to one audio or video file, each up to 32 MiB. Could not attach: ' + rejected.join(', ') : '')
+          setError(problems.join(' '))
         }} />
       {error && <p role="alert" className="break-words text-sm text-destructive">{error}</p>}
       {attachments.length > 0 && (
@@ -101,6 +105,7 @@ export function MediaAttachments({ attachments, onChange, input, disabled }) {
                 {Icon ? <Icon aria-hidden="true" className="mx-4 size-6 shrink-0" /> : <Thumbnail file={attachment.file} />}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm">{attachment.file.name}</p>
+                  {!isPhoto(attachment.file) && <p className="text-xs text-muted-foreground">{formatBytes(attachment.file.size)}</p>}
                   {isPhoto(attachment.file) && <Input value={attachment.alt} placeholder="Describe this photo…" aria-label={`Alt text for photo ${photos.indexOf(attachment) + 1}`} maxLength={300}
                     disabled={disabled} onChange={event => onChange(attachments.map(item =>
                       item.id === attachment.id ? { ...item, alt: event.target.value } : item))} />}

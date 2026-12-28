@@ -11,7 +11,7 @@ import { createAndFsMediaService } from '../andfs_media_server.js';
 import { an } from '../vendor/anproto/an.js';
 import { createAndFS, SIZE } from '../vendor/andfs/andfs.js';
 import { memoryStore } from '../vendor/andfs/stores.js';
-import { createAndFSMediaClient, readAndFSMedia } from '../client/andfs.js';
+import { createAndFSMediaClient, describeAndFSFile, readAndFSBlob, readAndFSMedia } from '../client/andfs.js';
 
 async function fixture(options = {}) {
   const dataDir = await temporaryDirectory();
@@ -201,5 +201,89 @@ test('uploader rejects missing server confirmation and reader rejects tampering 
     await assert.rejects(() => readAndFSMedia({ ...meta, media_source: 'javascript:alert(1)' }), /source URL/);
     const client = createAndFSMediaClient({ files: f.files, signPayload: async () => 'signature', fetchImpl: async () => Response.json({}) });
     await assert.rejects(() => client.upload(new File(['clip'], 'clip.webm', { type: 'video/webm' })), /did not confirm/);
+  } finally { await f.close(); }
+});
+
+test('large files upload in chunks, resume after interruption and a server restart, and commit once complete', async () => {
+  const f = await fixture();
+  try {
+    const data = bytes(SIZE * 12 + 99);
+    for (let index = 0; index < 13; index++) data[index * SIZE] = index;
+    const file = new File([data], 'long.mov', { type: 'video/quicktime' });
+    const { manifestHash, manifest } = await describeAndFSFile(file);
+    const meta = { andfs: manifestHash, mime: file.type, media_size: file.size };
+    let sent = 0, limit = 5;
+    const client = createAndFSMediaClient({ files: f.files, retryMs: 1, signPayload: async content => an.sign(await an.hash(content), f.key),
+      fetchImpl: async (url, init) => {
+        if (init.method === 'PUT') {
+          if (sent >= limit) throw new TypeError('connection lost');
+          sent++;
+        }
+        return f.fetchImpl(url, init);
+      } });
+    await assert.rejects(client.uploadStaged(meta, { file, manifest }), /connection lost/);
+    assert.equal(sent, 5);
+    assert.equal((await f.fetchImpl('/media/' + manifestHash)).status, 404, 'a partial upload must not be served');
+    await f.restart();
+    limit = Infinity;
+    const progress = [];
+    await client.uploadStaged(meta, { file, manifest, onProgress: value => progress.push(value) });
+    assert.equal(sent, 13, 'a retry sends only the missing chunks');
+    assert.equal(progress[0], 5 / 13);
+    assert.equal(progress.at(-1), 1);
+    assert.deepEqual(await fs.readdir(`${f.dataDir}/media-uploads`), []);
+    const response = await f.fetchImpl('/media/' + manifestHash);
+    assert.equal(response.headers.get('content-type'), 'video/quicktime');
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), data);
+    const read = await readAndFSBlob({ ...meta, type: 'video', media_url: '/#' + manifestHash }, { baseURL: 'http://wiredove.test', fetchImpl: f.fetchImpl });
+    assert.deepEqual(new Uint8Array(await read.arrayBuffer()), data);
+    await client.uploadStaged(meta, { file, manifest });
+    assert.equal(sent, 13, 'a complete file is not sent again');
+  } finally { await f.close(); }
+});
+
+test('chunk uploads reject unsigned, foreign, altered and over-quota data', async () => {
+  const f = await fixture({ quotaBytes: SIZE * 2, maxUploadsPerHour: 2 });
+  try {
+    const open = async (data, changes = {}, action = 'andfs-chunks-v1') => {
+      const { manifestHash, manifest } = await describeAndFSFile(new File([data], 'clip'));
+      const content = JSON.stringify({ action, andfs: manifestHash, mime: 'video/webm', media_size: data.length, ...changes });
+      const response = await f.fetchImpl('/api/media/chunks', { method: 'POST', body: manifest,
+        headers: { 'X-ANProto-Content': content, 'X-ANProto-Signature': await an.sign(await an.hash(content), f.key) } });
+      return { response, id: manifestHash, chunks: JSON.parse(new TextDecoder().decode(manifest)).chunks };
+    };
+    const put = (id, chunk, body) => f.fetchImpl(`/api/media/${id}/${chunk}`, { method: 'PUT', body });
+    const data = bytes(SIZE + 5);
+    const { chunks, id } = await open(data, {}, 'andfs-upload-v1').then(result => {
+      assert.equal(result.response.status, 400, 'a whole-file authorization cannot open a chunk upload');
+      return result;
+    });
+    assert.equal((await put(id, chunks[0], data.slice(0, SIZE))).status, 409, 'no chunk is accepted before its signed manifest');
+    assert.equal((await open(data, { media_size: 7 })).response.status, 400);
+    assert.equal((await open(bytes(SIZE * 2 + 1))).response.status, 507);
+    const opened = await open(data);
+    assert.equal(opened.response.status, 202);
+    assert.deepEqual((await opened.response.json()).missing, chunks);
+    const altered = data.slice(0, SIZE); altered[9]++;
+    assert.equal((await put(id, chunks[0], altered)).status, 400);
+    assert.equal((await put(id, chunks[0], data)).status, 400);
+    assert.equal((await put(id, 'A'.repeat(43), data.slice(0, SIZE))).status, 409);
+    assert.equal((await put(id, chunks[0], data.slice(0, SIZE))).status, 204);
+    assert.equal((await open(data)).response.status, 202, 'an incomplete file is not committed');
+    assert.equal((await fs.readdir(`${f.dataDir}/media`)).length, 0);
+    assert.equal((await put(id, chunks[1], data.slice(SIZE))).status, 204);
+    assert.equal((await open(data)).response.status, 201);
+    assert.equal((await open(data)).response.status, 200);
+    assert.equal((await open(bytes(50))).response.status, 202);
+    assert.equal((await open(bytes(60))).response.status, 429);
+    const options = await f.fetchImpl(`/api/media/${id}/${chunks[0]}`, { method: 'OPTIONS' });
+    assert.equal(options.headers.get('access-control-allow-methods'), 'PUT, OPTIONS');
+  } finally { await f.close(); }
+});
+
+test('uploads stop before the disk fills', async () => {
+  const f = await fixture({ minFreeBytes: Number.MAX_SAFE_INTEGER });
+  try {
+    await assert.rejects(f.client.upload(new File([bytes(SIZE * 9)], 'clip.webm', { type: 'video/webm' })), /storage is full/);
   } finally { await f.close(); }
 });

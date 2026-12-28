@@ -154,8 +154,9 @@ export async function createAnprotoAppHandler({ env = processEnv, root = cwd(), 
   const mediaDir = resolve(root, env.MEDIA_DATA_DIR || dataDir)
   const configFile = resolve(root, env.VAPID_CONFIG_PATH || './config.json')
   const media = await createAndFsMediaService({ dataDir: mediaDir, apdsOrigin: env.APDS_ORIGIN,
-    maxMediaBytes: Number(env.MEDIA_MAX_BYTES || 32 * 1024 * 1024),
-    quotaBytes: Number(env.MEDIA_QUOTA_BYTES || 1024 * 1024 * 1024),
+    ...(env.MEDIA_MAX_BYTES ? { maxMediaBytes: Number(env.MEDIA_MAX_BYTES) } : {}),
+    ...(env.MEDIA_QUOTA_BYTES ? { quotaBytes: Number(env.MEDIA_QUOTA_BYTES) } : {}),
+    ...(env.MEDIA_MIN_FREE_BYTES ? { minFreeBytes: Number(env.MEDIA_MIN_FREE_BYTES) } : {}),
     legacyUpstream: env.LEGACY_BLOB_UPSTREAM })
   const notifications = await createNotificationsService({
     dataDir, subsFile: `${dataDir}/subscriptions.json`, stateFile: `${dataDir}/state.json`, configFile,

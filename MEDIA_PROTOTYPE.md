@@ -20,7 +20,7 @@ PORT=8001 MEDIA_DATA_DIR=/tmp/wiredove-media deno run --allow-net --allow-read -
 
 ## Prototype limits
 
-- AndFS playback downloads and verifies the full file before assigning it to the native audio/video element. The server also offers a verified range endpoint.
+- AndFS playback streams verified blocks after the reader presses play. See [media uploads and storage](docs/RUNTIME_OPERATIONS.md#media-uploads-and-storage) for limits.
 - Signed posts replicate independently of media bytes. A receiving client fetches verified blocks from the signed source; relays do not automatically mirror files.
 - There is no transcoding, adaptive bitrate, or peer-to-peer media transport.
 - Browser-native `MediaRecorder` formats are used.

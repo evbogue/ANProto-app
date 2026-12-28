@@ -153,6 +153,20 @@ export async function fetchLegacyPeerImage(id) {
   }
 }
 
+// Service workers cannot reach this page's peer room, so a stream lists every
+// HTTP source. The worker checks each chunk's hash, whichever source sent it.
+export async function openMediaStream(meta, source, signal) {
+  if (!navigator.serviceWorker?.controller || !meta.media_size) return null
+  const params = new URLSearchParams({ mime: meta.mime, size: meta.media_size })
+  for (const origin of new Set([new URL(source).origin, ...relayOrigins.values(), demoMediaOrigin, anprotoMediaOrigin])) {
+    params.append('source', origin)
+  }
+  const url = '/media-stream/' + meta.andfs + '?' + params
+  const probe = await fetch(url, { headers: { range: 'bytes=0-0' }, signal })
+  await probe.body?.cancel()
+  return probe.status === 206 ? url : null
+}
+
 export async function fetchPeerMedia(url, { signal } = {}) {
   const primary = new URL(url, location.origin)
   const id = primary.pathname.split('/').at(-1)

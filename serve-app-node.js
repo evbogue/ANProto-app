@@ -76,7 +76,7 @@ const shareAssetPaths = new Set([
 ])
 const apiPaths = new Set(['/api/application', '/records/sync', '/gossip/heads/v2', '/api/media', '/api/share'])
 const notificationWrites = new Set(['/api/notifications/subscribe', '/api/notifications/unsubscribe'])
-const previewFiles = new Set(['/post-notifications.js', '/manifest.webmanifest', '/dove512x512.png',
+const previewFiles = new Set(['/post-notifications.js', '/media-stream.js', '/manifest.webmanifest', '/dove512x512.png',
   '/anproto-icon.svg', '/anproto-icon-16.png', '/anproto-apple-touch.png', '/anproto-app-192.png', '/anproto-app-512.png',
 ])
 const readPaths = /^(?:\/(?:blobs|blocks|media)\/.+|\/api\/(?:public-record|git\/.+)|\/sync\/status|\/[A-Za-z0-9_-]{8,43})$/
@@ -145,6 +145,7 @@ const server = createNodeServer(async request => {
   }
   if (pathname === '/vendor/qrcode-generator/qrcode.mjs') return backend(request)
   if (shareAssetPaths.has(pathname)) return shareAssets(request)
+  if (/^\/api\/media\/(?:chunks|[A-Za-z0-9_-]{43}\/[A-Za-z0-9_-]{43})$/.test(pathname)) return backend(request)
   if ((request.method === 'POST' && notificationWrites.has(pathname)) || apiPaths.has(pathname) || (read && readPaths.test(pathname))
       || (read && (pathname === '/vapid-public-key' || /^\/andfs\/blocks\/[A-Za-z0-9_-]{43}$/.test(pathname)))) {
     return backend(request)

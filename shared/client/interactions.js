@@ -2,7 +2,7 @@
 const singleEmoji = new RegExp('^\\p{RGI_Emoji}$', 'v')
 export function validInteraction(p) {
   if (typeof p?.target !== 'string' || !/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/.test(p.target)
-    || ['reply','replyHash','replyto','replyTo','edit','andfs','blob','anbot_media','media_url','mime','media_size','media_name'].some(k => Object.hasOwn(p,k))) return false
+    || ['reply','replyHash','replyto','replyTo','edit','andfs','blob','anbot_media','media_url','mime','media_size','media_name','poster'].some(k => Object.hasOwn(p,k))) return false
   if (p.type === 'quote') return typeof p.body === 'string' && !!p.body.trim() && p.active === undefined && p.emoji === undefined
   if (typeof p.active !== 'boolean' || p.body !== '') return false
   if (p.type === 'repost') return p.emoji === undefined

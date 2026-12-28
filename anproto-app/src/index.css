@@ -177,6 +177,21 @@
     .youtube-embed-label { @apply absolute inset-x-0 bottom-3 text-center text-sm; }
     .media-post { @apply space-y-1; }
     .media-status:empty { display: none; }
+    .media-status { @apply text-sm text-muted-foreground; }
+    .media-status.error { @apply text-destructive; }
+    .media-load { @apply relative block cursor-pointer overflow-hidden rounded-lg p-0 text-white; font: inherit; }
+    .media-load:focus-visible { @apply outline-2 outline-offset-2 outline-ring; }
+    .media-load:disabled { @apply cursor-progress opacity-70; }
+    .media-load-video { @apply min-h-[200px] w-full bg-black; }
+    .media-load-video:not(:has(img)) { @apply aspect-video; }
+    .media-load-poster { @apply mx-auto block max-h-[70vh] w-full rounded-none object-contain; }
+    .media-load-play { @apply grid size-14 place-items-center rounded-full bg-black/65; }
+    .media-load-video .media-load-play { @apply absolute inset-0 m-auto; }
+    .media-load-play::after { content: ''; @apply ms-1 h-0 w-0; border-block: 0.6rem solid transparent; border-inline-start: 1rem solid #fff; }
+    .media-load-label { @apply truncate text-sm; }
+    .media-load-video .media-load-label { @apply absolute bottom-2 left-2 max-w-[calc(100%-1rem)] rounded bg-black/65 px-2 py-1; }
+    .media-load-audio { @apply flex w-full max-w-sm items-center gap-3 border border-border p-2 text-foreground; }
+    .media-load-audio .media-load-play { @apply size-10 shrink-0; }
   }
 }
 

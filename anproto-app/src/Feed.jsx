@@ -23,7 +23,8 @@ import { usePostPages } from './hooks/use-post-pages'
 import { useThreadAnchor } from './hooks/use-thread-anchor'
 import { useOlderProfilePosts } from './hooks/use-older-profile-posts'
 import { usePreference } from './hooks/use-preview-state'
-import { clearComposerDraft, createSiteFeedSync, hostedPreview as hosted, isFeedRecord, pendingPost, publishPost, publishProfile, readComposerDraft, readLocalPost, readLocalProfile, readPendingPublication, retryPost, saveComposerDraft } from './social'
+import { clearComposerDraft, createSiteFeedSync, hostedPreview as hosted, isFeedRecord, pendingPost, publishPost, publishProfile, readComposerDraft, readLocalPost, readLocalProfile, readPendingPublication, retryPost, saveComposerDraft, watchUploads } from './social'
+import { formatBytes } from '../../shared/client/ui/format.js'
 
 import { authorHref, authorName, collectThread, indexMessages, replyParentId, socialHref, socialRoute } from './messages'
 import { DraftAttachmentsPreview, MediaAttachments, MediaPicker } from './MediaAttachments'
@@ -647,6 +648,14 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
       setBusy(null)
     }
   }
+
+  useEffect(() => watchUploads(progress => {
+    // Small attachments finish before a progress message would be useful.
+    if (!progress || progress.total < 4e6) toast.dismiss('media-upload')
+    else toast.loading(`Uploading ${progress.name}: ${Math.floor(progress.done * 100)}% of ${formatBytes(progress.total)}`, {
+      id: 'media-upload', description: 'Keep this page open. An interrupted upload resumes where it stopped.',
+    })
+  }), [])
 
   async function submit(context = null, retry = false) {
     const body = context ? context.body : draft

@@ -174,7 +174,7 @@ function gitCard(post, ctx) {
 }
 
 function card(post, ctx, depth = null) {
-  const { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, avatarPaths, authorProfiles, sitePage, shareLinks } = ctx
+  const { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, posterPaths, avatarPaths, authorProfiles, sitePage, shareLinks } = ctx
   const author = nameOf(post, authorProfiles)
   const git = gitCard(post, ctx)
   const initials = Array.from(author).slice(0, 2).join('').toUpperCase()
@@ -184,8 +184,9 @@ function card(post, ctx, depth = null) {
   const kind = tag === 'video' ? 'Video' : 'Audio'
   const label = escape(post.parsed.media_name || kind)
   const path = playbackPaths.get(post.id)
+  const posterPath = posterPaths?.get(post.id)
   const inline = tag === 'video' ? ' playsinline' : ''
-  const player = path ? `<div class="playback"><span>${label}</span><${tag} controls${inline} preload="metadata" src="${escape(path)}" aria-label="${label}"></${tag}></div>`
+  const player = path ? `<div class="playback"><span>${label}</span><${tag} controls${inline}${posterPath ? ` poster="${escape(posterPath)}"` : ''} preload="${posterPath ? 'none' : 'metadata'}" src="${escape(path)}" aria-label="${label}"></${tag}></div>`
     : playable ? `<p>${label} (${kind} unavailable)</p>` : ''
   const body = playable ? attachmentDisplayBody(post.parsed) : post.parsed.body
   const avatarPath = avatarPaths?.get(post.id)
@@ -305,10 +306,10 @@ ${bar(ctx, '')}
 </body></html>`
 }
 
-export function renderSharePage({ canonicalOrigin, canonical, shareLinks = new Map(), id, post, profile, ancestors = [], replies = [], repliesTotal = replies.length, threadPostCount, missingParent = false, items, nextBefore = null, authorProfiles = {}, webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, avatarPaths, profileAvatar, authorAvatar }) {
+export function renderSharePage({ canonicalOrigin, canonical, shareLinks = new Map(), id, post, profile, ancestors = [], replies = [], repliesTotal = replies.length, threadPostCount, missingParent = false, items, nextBefore = null, authorProfiles = {}, webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, posterPaths, avatarPaths, profileAvatar, authorAvatar }) {
   const siteName = siteNameOf(canonicalOrigin)
   const appRoot = homepage || sitePage ? '/app' : '/'
-  const ctx = { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, avatarPaths, authorProfiles, sitePage, shareLinks }
+  const ctx = { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, posterPaths, avatarPaths, authorProfiles, sitePage, shareLinks }
   const name = nameOf(post || profile, authorProfiles)
   const parsed = (post || profile).parsed
   const body = !post ? parsed.bio : isAndFSPlayableMedia(parsed) ? attachmentDisplayBody(parsed) : parsed.body
@@ -321,7 +322,7 @@ export function renderSharePage({ canonicalOrigin, canonical, shareLinks = new M
     clip(altText(previewImage?.alt) || textFrom(blocks, true), 200)
   const socialTitle = clip(name, 100)
   const socialDescription = description || (post
-    ? previewImage ? 'Photo post' : isAndFSPlayableMedia(parsed)
+    ? previewImage && !isAndFSPlayableMedia(parsed) ? 'Photo post' : isAndFSPlayableMedia(parsed)
       ? (parsed.type === 'video' ? 'Video post' : 'Audio post') : 'ANProto post'
     : 'ANProto profile')
   const title = homepage ? clip(name, 100)

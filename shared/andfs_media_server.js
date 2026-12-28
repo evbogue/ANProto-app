@@ -1,12 +1,19 @@
 import * as fs from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { an } from './vendor/anproto/an.js'
-import { createAndFS, MAX_MANIFEST, validHash } from './vendor/andfs/andfs.js'
+import { createAndFS, hash as blockHash, MAX_CHUNKS, MAX_MANIFEST, parseManifest, SIZE, validHash } from './vendor/andfs/andfs.js'
 import { diskStore, memoryStore } from './vendor/andfs/stores.js'
 
 import { DEFAULT_MEDIA_MIME as PUBLIC_MIME } from './client/andfs.js'
 
 class APDSMediaError extends Error {}
+class UploadError extends Error {
+  constructor(message, status) { super(message); this.status = status }
+}
+
+// Whole-file uploads are verified in memory, so only older clients use them.
+const wholeUploadBytes = 32 * 1024 * 1024
+const maxOpenUploads = 64
 
 const SIGNATURE_HASH = /^[A-Za-z0-9+/]{43}=$/
 // APDS-era blob hashes: 44-character standard base64 (SHA-256 with padding).
@@ -79,8 +86,9 @@ function byteRange(header, size) {
 export async function createAndFsMediaService({
   dataDir = './data',
   apdsOrigin,
-  maxMediaBytes = 32 * 1024 * 1024,
-  quotaBytes = 1024 * 1024 * 1024,
+  maxMediaBytes = SIZE * MAX_CHUNKS,
+  quotaBytes = 64 * 1024 * 1024 * 1024,
+  minFreeBytes = 2 * 1024 * 1024 * 1024,
   maxUploadsPerHour = 20,
   legacyUpstream = 'https://pub.wiredove.net',
   fetchImpl = fetch,
@@ -90,8 +98,10 @@ export async function createAndFsMediaService({
   const andfsDir = `${dataDir}/andfs`
   const mediaDir = `${dataDir}/media`
   const legacyDir = `${dataDir}/legacy-blobs`
+  const pendingDir = `${dataDir}/media-uploads`
   await fs.mkdir(mediaDir, { recursive: true })
   await fs.mkdir(legacyDir, { recursive: true })
+  await fs.mkdir(pendingDir, { recursive: true })
   const store = await diskStore(andfsDir)
   const historicalFiles = createAndFS({ store })
   const requestAPDS = async (path, options) => {
@@ -170,7 +180,7 @@ export async function createAndFsMediaService({
     return row
   }
 
-  const authorize = async (request) => {
+  const authorize = async (request, action = 'andfs-upload-v1', limit = Math.min(maxMediaBytes, wholeUploadBytes)) => {
     const signature = request.headers.get('X-ANProto-Signature')
     const content = request.headers.get('X-ANProto-Content')
     if (!signature || signature.length !== 208 || !content || content.length > 8192) throw new Error('Missing upload authorization')
@@ -194,14 +204,121 @@ export async function createAndFsMediaService({
       throw new Error('Invalid upload authorization JSON')
     }
     if (
-      meta.action !== 'andfs-upload-v1' || !validHash(meta.andfs) ||
+      meta.action !== action || !validHash(meta.andfs) ||
       !PUBLIC_MIME.has(meta.mime) || !Number.isSafeInteger(meta.media_size) ||
-      meta.media_size < 1 || meta.media_size > maxMediaBytes ||
+      meta.media_size < 1 || meta.media_size > limit ||
       (meta.reply !== undefined && !SIGNATURE_HASH.test(meta.reply)) ||
       (meta.replyto !== undefined && !SIGNATURE_HASH.test(meta.replyto)) ||
       ((meta.reply === undefined) !== (meta.replyto === undefined))
-    ) throw new Error(`Unsupported media or size; maximum is ${Math.floor(maxMediaBytes / 1024 / 1024)} MiB`)
+    ) throw new Error(`Unsupported media or size; maximum is ${Math.floor(limit / 1024 / 1024)} MiB`)
     return { author, meta }
+  }
+
+  // Received chunks are logged per manifest. The log survives restarts and
+  // keeps abandoned uploads inside the storage quota until they are finished.
+  const received = new Map()
+  let committedBytes = 0
+  let pendingBytes = 0
+  for (const id of await fs.readdir(pendingDir)) {
+    if (!validHash(id)) continue
+    const count = (await fs.readFile(`${pendingDir}/${id}`, 'utf8')).split('\n').filter(validHash).length
+    received.set(id, count * SIZE)
+    pendingBytes += count * SIZE
+  }
+
+  const requireSpace = async size => {
+    if (committedBytes + pendingBytes + size > quotaBytes) throw new UploadError('Media storage quota reached', 507)
+    const disk = await fs.statfs(dataDir).catch(() => null)
+    if (disk && disk.bavail * disk.bsize - size < minFreeBytes) throw new UploadError('Media storage is full', 507)
+  }
+
+  // Resumable uploads. The author signs the manifest once; every chunk is then
+  // accepted only when its bytes match a hash that manifest lists. Repeating
+  // the signed request reports what is missing and commits a complete file.
+  const openUploads = new Map()
+  const openUpload = async request => {
+    const { author, meta } = await authorize(request, 'andfs-chunks-v1', maxMediaBytes)
+    const manifestBytes = await readLimited(request.body, MAX_MANIFEST)
+    if (await blockHash(manifestBytes) !== meta.andfs) throw new Error('Manifest does not match its signed hash')
+    const manifest = parseManifest(manifestBytes)
+    if (manifest.size !== meta.media_size) throw new Error('Manifest size does not match its authorization')
+    const current = apdsOrigin ? await (await requestAPDS('/andfs/media')).json() : [...media.values()]
+    committedBytes = current.reduce((sum, item) => sum + item.media_size, 0)
+    const previous = current.find(row => row.andfs === meta.andfs)
+    if (previous && (previous.media_size !== meta.media_size || previous.mime !== meta.mime)) {
+      throw new Error('Manifest metadata does not match the existing upload')
+    }
+    let session = openUploads.get(meta.andfs)
+    if (!session) {
+      if (!previous) {
+        const now = Date.now()
+        const recent = (authorUploads.get(author) || []).filter(time => now - time < 3600000)
+        const resuming = received.has(meta.andfs)
+        if (!resuming && recent.length >= maxUploadsPerHour) throw new UploadError('Media upload rate limit reached', 429)
+        await requireSpace(Math.max(0, meta.media_size - (received.get(meta.andfs) || 0)))
+        if (!resuming) authorUploads.set(author, [...recent, now])
+      }
+      const lengths = new Map(manifest.chunks.map((id, index) => [id, Math.min(SIZE, manifest.size - index * SIZE)]))
+      session = { manifest, manifestBytes, lengths, stored: new Set() }
+      // A dropped session costs its client one more signed request.
+      while (openUploads.size >= maxOpenUploads) openUploads.delete(openUploads.keys().next().value)
+    }
+    openUploads.delete(meta.andfs)
+    openUploads.set(meta.andfs, session)
+    return { session, saved: previous || { andfs: meta.andfs, mime: meta.mime, media_size: meta.media_size, author }, previous }
+  }
+
+  const findMissing = async ({ lengths, stored }) => {
+    const unchecked = [...lengths].filter(([id]) => !stored.has(id))
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      while (unchecked.length) {
+        const [id, length] = unchecked.pop()
+        const bytes = await files.getBlock(id).catch(() => null)
+        if (bytes?.length === length) stored.add(id)
+      }
+    }))
+    return [...lengths.keys()].filter(id => !stored.has(id))
+  }
+
+  const uploadFailure = error => json({ error: error.message || 'Media upload failed' },
+    error instanceof APDSMediaError ? 503 : error.status || 400)
+
+  const beginUpload = async request => {
+    try {
+      const { session, saved, previous } = await enqueue(() => openUpload(request))
+      const missing = await findMissing(session)
+      if (missing.length) return json({ ...saved, missing }, 202)
+      return await enqueue(async () => {
+        await files.putBlock(session.manifestBytes)
+        const committed = await writeMetadata(saved)
+        openUploads.delete(saved.andfs)
+        await fs.rm(`${pendingDir}/${saved.andfs}`, { force: true })
+        pendingBytes -= received.get(saved.andfs) || 0
+        received.delete(saved.andfs)
+        if (!previous) committedBytes += saved.media_size
+        return json({ ...committed, missing }, previous ? 200 : 201)
+      })
+    } catch (error) { return uploadFailure(error) }
+  }
+
+  const putChunk = async (request, manifestId, id) => {
+    try {
+      const session = openUploads.get(manifestId)
+      const length = session?.lengths.get(id)
+      if (!length) throw new UploadError('Restart this upload', 409)
+      const bytes = await readLimited(request.body, length)
+      if (bytes.length !== length || await blockHash(bytes) !== id) throw new Error('Chunk does not match its manifest')
+      if (session.stored.has(id)) return new Response(null, { status: 204 })
+      await requireSpace(length)
+      await files.putBlock(bytes)
+      if (!session.stored.has(id)) {
+        session.stored.add(id)
+        pendingBytes += SIZE
+        received.set(manifestId, (received.get(manifestId) || 0) + SIZE)
+        await fs.appendFile(`${pendingDir}/${manifestId}`, id + '\n')
+      }
+      return new Response(null, { status: 204 })
+    } catch (error) { return uploadFailure(error) }
   }
 
   const upload = async (request) => {
@@ -215,8 +332,8 @@ export async function createAndFsMediaService({
       const now = Date.now()
       const recent = (authorUploads.get(author) || []).filter((time) => now - time < 3600000)
       if (!previous && recent.length >= maxUploadsPerHour) throw new Error('Media upload rate limit reached')
-      const used = current.reduce((sum, item) => sum + item.media_size, 0)
-      if (!previous && used + meta.media_size > quotaBytes) throw new Error('Media storage quota reached')
+      committedBytes = current.reduce((sum, item) => sum + item.media_size, 0)
+      if (!previous) await requireSpace(meta.media_size)
       const declaredLengthHeader = request.headers.get('content-length')
       const declaredLength = declaredLengthHeader === null ? null : Number(declaredLengthHeader)
       if (declaredLength !== null && (!Number.isSafeInteger(declaredLength) || declaredLength !== meta.media_size)) {
@@ -231,6 +348,7 @@ export async function createAndFsMediaService({
       const saved = previous || { andfs: meta.andfs, mime: meta.mime, media_size: meta.media_size, author }
       await files.add(bytes)
       const committed = await writeMetadata(saved)
+      if (!previous) committedBytes += meta.media_size
       if (!previous) authorUploads.set(author, [...recent, now])
       return json(committed, previous ? 200 : 201)
     } catch (error) {
@@ -354,8 +472,8 @@ export async function createAndFsMediaService({
 
   // Serialize quota/rate checks and commits, including concurrent duplicate retries.
   let uploads = Promise.resolve()
-  const enqueueUpload = (request) => {
-    const result = uploads.then(() => upload(request))
+  function enqueue(task) {
+    const result = uploads.then(task)
     uploads = result.catch(() => {})
     return result
   }
@@ -363,11 +481,15 @@ export async function createAndFsMediaService({
   return {
     async handleRequest(request) {
       const url = new URL(request.url)
-      if (url.pathname === '/api/media') {
-        const uploadHeaders = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'X-ANProto-Content, X-ANProto-Signature, Content-Type' }
+      const chunk = /^\/api\/media\/([A-Za-z0-9_-]{43})\/([A-Za-z0-9_-]{43})$/.exec(url.pathname)
+      const chunked = url.pathname === '/api/media/chunks'
+      if (url.pathname === '/api/media' || chunked || chunk) {
+        const method = chunk ? 'PUT' : 'POST'
+        const uploadHeaders = { 'access-control-allow-origin': '*', 'access-control-allow-methods': method + ', OPTIONS', 'access-control-allow-headers': 'X-ANProto-Content, X-ANProto-Signature, Content-Type' }
         if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: uploadHeaders })
-        if (request.method === 'POST') {
-          const response = await enqueueUpload(request)
+        if (request.method === method) {
+          const response = chunk ? await putChunk(request, chunk[1], chunk[2])
+            : chunked ? await beginUpload(request) : await enqueue(() => upload(request))
           for (const [key, value] of Object.entries(uploadHeaders)) response.headers.set(key, value)
           return response
         }

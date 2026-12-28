@@ -1,4 +1,4 @@
-import { createAndFS, SIZE } from '../vendor/andfs/andfs.js';
+import { createAndFS, MAX_CHUNKS, MAX_MANIFEST, SIZE } from '../vendor/andfs/andfs.js';
 import { memoryStore } from '../vendor/andfs/stores.js';
 
 export const DEFAULT_MEDIA_MIME = new Set([
@@ -15,7 +15,33 @@ export const DEFAULT_MEDIA_MIME = new Set([
   "video/mp4",
   "video/ogg",
   "video/webm",
+  "video/quicktime",
 ]);
+export const MAX_MEDIA_BYTES = SIZE * MAX_CHUNKS;
+// Small files travel in one request. Larger ones upload chunk by chunk.
+const wholeUploadBytes = 2 * 1024 * 1024;
+
+// Browsers play QuickTime files with their MP4 support when labelled as MP4.
+export const playableBlob = (file) =>
+  file.type === "video/quicktime" ? file.slice(0, file.size, "video/mp4") : file;
+
+// Hash a file into its AndFS manifest without keeping a second copy of it.
+export function describeAndFSFile(file) {
+  return createAndFS({ store: { get: async () => undefined, put: async () => {} } }).add(file);
+}
+
+const pause = (ms, signal) => new Promise((resolve, reject) => {
+  const abort = () => { clearTimeout(timer); reject(signal.reason); };
+  const timer = setTimeout(() => { signal?.removeEventListener("abort", abort); resolve(); }, ms);
+  signal?.addEventListener("abort", abort, { once: true });
+});
+
+async function uploadError(response) {
+  const detail = await response.text();
+  let message = detail;
+  try { message = JSON.parse(detail).error || detail; } catch {}
+  return new Error(message || `Upload failed (${response.status})`);
+}
 
 export function isAndFSPlayableMedia(meta) {
   return (meta?.type === 'audio' || meta?.type === 'video') && typeof meta.andfs === 'string' && /^[A-Za-z0-9_-]{43}$/.test(meta.andfs)
@@ -30,13 +56,84 @@ export function createAndFSMediaClient(
     fetchImpl = fetch,
     endpoint = "/api/media",
     allowedMime = DEFAULT_MEDIA_MIME,
-    maxBytes = 32 * 1024 * 1024,
+    maxBytes = MAX_MEDIA_BYTES,
+    retryMs = 1000,
   },
 ) {
   if (!files?.add || !signPayload) {
     throw new Error("AndFS files and signing adapter are required");
   }
+  const confirm = (saved, meta) => {
+    if (saved?.andfs !== meta.andfs || saved.mime !== meta.mime || saved.media_size !== meta.media_size) {
+      throw new Error("Upload server did not confirm the expected AndFS attachment");
+    }
+  };
+  // Send the signed manifest, then only the chunks the server still needs.
+  // The final signed request commits the file once every chunk has arrived.
+  async function uploadChunks(meta, { manifest, readChunk, signal, onProgress } = {}) {
+    const authorization = JSON.stringify({
+      action: "andfs-chunks-v1", andfs: meta.andfs, mime: meta.mime, media_size: meta.media_size,
+    });
+    manifest ||= await files.getBlock(meta.andfs, { maxBytes: MAX_MANIFEST });
+    const { chunks } = JSON.parse(new TextDecoder().decode(manifest));
+    const positions = new Map(chunks.map((id, index) => [id, index]));
+    readChunk ||= (id) => files.getBlock(id);
+    // Lost connections and busy servers are retried; refusals are final.
+    const send = async (url, init) => {
+      for (let attempt = 0; ; attempt++) {
+        signal?.throwIfAborted();
+        let failure;
+        try {
+          const timeout = AbortSignal.timeout(120000);
+          const response = await fetchImpl(url, { ...await init(), signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+          if (response.ok || response.status === 409) return response;
+          failure = await uploadError(response);
+          if (response.status < 500 || response.status === 507) failure.final = true;
+        } catch (error) { failure = error; }
+        signal?.throwIfAborted();
+        if (failure.final || attempt >= 5) throw failure;
+        await pause(retryMs * 2 ** attempt, signal);
+      }
+    };
+    let best = Infinity;
+    for (let stalled = 0; stalled < 3;) {
+      const response = await send(endpoint + "/chunks", async () => ({
+        method: "POST", body: manifest,
+        headers: { "X-ANProto-Content": authorization, "X-ANProto-Signature": await signPayload(authorization) },
+      }));
+      const saved = await response.json();
+      confirm(saved, meta);
+      if (!Array.isArray(saved.missing)) throw new Error("Upload server did not confirm the expected AndFS attachment");
+      const missing = saved.missing.filter((id) => positions.has(id));
+      let done = positions.size - missing.length;
+      onProgress?.(done / positions.size);
+      if (!missing.length) return;
+      stalled = missing.length < best ? 0 : stalled + 1;
+      best = Math.min(best, missing.length);
+      let restart = false, failure;
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        while (missing.length && !restart && !failure) {
+          const id = missing.shift();
+          try {
+            const bytes = await readChunk(id, positions.get(id));
+            const reply = await send(`${endpoint}/${meta.andfs}/${id}`, async () => ({ method: "PUT", body: bytes }));
+            if (reply.status === 409) restart = true;
+            else onProgress?.(++done / positions.size);
+          } catch (error) { failure ||= error; }
+        }
+      }));
+      // Every request has settled, so a retry starts from a known state.
+      if (failure) throw failure;
+    }
+    throw new Error("Upload is not making progress. Please retry.");
+  }
   return {
+    // Resume an upload whose bytes were staged earlier. A staged File is read
+    // from disk one chunk at a time.
+    async uploadStaged(meta, { file, manifest, signal, onProgress } = {}) {
+      await uploadChunks(meta, { manifest, signal, onProgress,
+        ...(file ? { readChunk: (_id, index) => file.slice(index * SIZE, (index + 1) * SIZE).arrayBuffer() } : {}) });
+    },
     async upload(input, { reply, replyto, onStatus } = {}) {
       if (Boolean(reply) !== Boolean(replyto)) throw new Error("A media reply requires both reply and replyto");
       const mime = (input.type || "").split(";")[0].toLowerCase();
@@ -59,6 +156,11 @@ export function createAndFSMediaClient(
         ...(replyto ? { replyto } : {}),
       });
       onStatus?.("Uploading verified AndFS attachment…");
+      const uploaded = { andfs: added.manifestHash, mime, media_size: input.size };
+      if (input.size > wholeUploadBytes) {
+        await uploadChunks(uploaded, { manifest: added.manifest,
+          readChunk: (_id, index) => input.slice(index * SIZE, (index + 1) * SIZE).arrayBuffer() });
+      } else {
       const response = await fetchImpl(endpoint, {
         method: "POST",
         body: input,
@@ -67,15 +169,8 @@ export function createAndFSMediaClient(
           "X-ANProto-Signature": await signPayload(authorization),
         },
       });
-      if (!response.ok) {
-        const detail = await response.text();
-        let message = detail;
-        try { message = JSON.parse(detail).error || detail; } catch {}
-        throw new Error(message || `Upload failed (${response.status})`);
-      }
-      const saved = await response.json();
-      if (saved.andfs !== added.manifestHash || saved.mime !== mime || saved.media_size !== input.size) {
-        throw new Error("Upload server did not confirm the expected AndFS attachment");
+      if (!response.ok) throw await uploadError(response);
+      confirm(await response.json(), uploaded);
       }
       onStatus?.("Ready to publish");
       const media_url = "/#" + added.manifestHash;
@@ -108,8 +203,7 @@ export function andfsSource(meta, baseURL = defaultMediaURL) {
   return url.href.replace(/\/$/, '');
 }
 
-async function readPhotoChunks(files, manifest, signal) {
-  const bytes = new Uint8Array(manifest.size);
+async function readChunks(files, manifest, signal, receive) {
   const controller = new AbortController();
   const scoped = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
   const concurrency = 4;
@@ -118,20 +212,18 @@ async function readPhotoChunks(files, manifest, signal) {
       await Promise.all(manifest.chunks.slice(start, start + concurrency).map(async (id, index) => {
         const offset = (start + index) * SIZE;
         const chunk = await files.getBlock(id, { signal: scoped });
-        if (chunk.length !== Math.min(SIZE, bytes.length - offset)) throw new Error('Chunk length mismatch');
-        bytes.set(chunk, offset);
+        if (chunk.length !== Math.min(SIZE, manifest.size - offset)) throw new Error('Chunk length mismatch');
+        receive(chunk, start + index);
       }));
     }
     scoped.throwIfAborted();
-    return bytes;
   } finally {
     controller.abort();
   }
 }
 
-export async function readAndFSMedia(meta, { store = memoryStore(), fetchImpl = fetch, fetchFile, signal, baseURL, maxBytes = 32 * 1024 * 1024 } = {}) {
-  const source = andfsSource(meta, baseURL);
-  const files = createAndFS({ store, sources: [{
+function sourceFiles(source, { store, fetchImpl }) {
+  return createAndFS({ store, sources: [{
     async get(id, { signal, maxBytes }) {
       const response = await fetchImpl(`${source}/blobs/${id}`, { signal });
       if (!response.ok) throw new Error(`AndFS source returned HTTP ${response.status}`);
@@ -152,14 +244,39 @@ export async function readAndFSMedia(meta, { store = memoryStore(), fetchImpl = 
       return bytes;
     }
   }] });
+}
+
+async function readManifest(files, meta, signal, maxBytes) {
+  const manifest = await files.manifest(meta.andfs, { signal });
+  if (manifest.size > maxBytes) throw new Error('AndFS media exceeds playback size limit');
+  if (meta.media_size !== undefined && manifest.size !== meta.media_size) {
+    throw new Error('AndFS size does not match signed metadata');
+  }
+  return manifest;
+}
+
+// Download and verify a whole attachment as a Blob, which browsers can keep on
+// disk. This is how playback works where verified streaming is unavailable.
+export async function readAndFSBlob(meta, { store = memoryStore(), fetchImpl = fetch, signal, baseURL, onProgress } = {}) {
+  const files = sourceFiles(andfsSource(meta, baseURL), { store, fetchImpl });
+  const manifest = await readManifest(files, meta, signal, MAX_MEDIA_BYTES);
+  const parts = new Array(manifest.chunks.length);
+  let done = 0;
+  await readChunks(files, manifest, signal, (chunk, index) => {
+    parts[index] = new Blob([chunk]);
+    onProgress?.(++done / parts.length);
+  });
+  return new Blob(parts, { type: meta.mime || '' });
+}
+
+export async function readAndFSMedia(meta, { store = memoryStore(), fetchImpl = fetch, fetchFile, signal, baseURL, maxBytes = 32 * 1024 * 1024 } = {}) {
+  const source = andfsSource(meta, baseURL);
+  const files = sourceFiles(source, { store, fetchImpl });
   try {
-    const manifest = await files.manifest(meta.andfs, { signal });
-    if (manifest.size > maxBytes) throw new Error('AndFS media exceeds playback size limit');
-    if (meta.media_size !== undefined && manifest.size !== meta.media_size) {
-      throw new Error('AndFS size does not match signed metadata');
-    }
-    if (meta.type === 'image') return await readPhotoChunks(files, manifest, signal);
-    return await files.get(meta.andfs, { signal });
+    const manifest = await readManifest(files, meta, signal, maxBytes);
+    const bytes = new Uint8Array(manifest.size);
+    await readChunks(files, manifest, signal, (chunk, index) => bytes.set(chunk, index * SIZE));
+    return bytes;
   } catch (error) {
     signal?.throwIfAborted();
     if (meta.type !== 'image' || !fetchFile) throw error;
