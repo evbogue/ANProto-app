@@ -528,3 +528,14 @@ test('Draft on a profile starts fresh after the other person left', async (t) =>
   assert.notEqual((await start(alice, bob, 'draft')).id, first.id)
   assert.notEqual((await start(bob, alice, 'draft')).id, first.id)
 })
+
+test('a conversation the server lost says so and stays readable', async (t) => {
+  relay(t)
+  const [alice, bob] = await people(2)
+  const { id } = await start(alice, bob)
+  await send(alice, id, 'kept here')
+  relay(t) // A different, empty server.
+  await assert.rejects(send(alice, id, 'lost'), /no longer has this conversation/)
+  const kept = await as(alice, (author) => app.withThread(author, (_api, db) => db.get('threads', id)))
+  assert.deepEqual(kept.model.messages.map((m) => m.text), ['kept here'])
+})

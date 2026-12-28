@@ -51,7 +51,9 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       signal: AbortSignal.timeout(12000),
     })
     if (!response.ok)
-      throw Object.assign(Error('Private sync returned ' + response.status), { status: response.status })
+      throw Object.assign(Error(response.status === 404
+        ? 'The server no longer has this conversation. You can still read it here, but nobody can send to it. Start a new one to keep talking.'
+        : 'Private sync returned ' + response.status), { status: response.status })
     return response.json()
   }
   // Extra fields are saved with the thread from its first write, so an
