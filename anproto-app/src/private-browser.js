@@ -1,6 +1,6 @@
 import { openDB } from 'idb'
 import { openIdentity, hostedPreview, publishPost, queuePrivateAdvertisement } from './social'
-import { newClient, newPackage, packageExpires, checkOffer, clientKey } from './private-mls'
+import { newClient, newPackage, packageExpires, checkOffer, clientKey, readOffer } from './private-mls'
 import { enrolled, refused, queuedIn } from './private-events'
 import { threadClient, verifyTicket, hash as sha256, lost } from './private-thread-client'
 import { privateInboxClient, claimPackage, depositTicket } from '../../shared/client/private-inbox.js'
@@ -444,6 +444,45 @@ function assertCanGrow(t, author, key) {
   if (!isGroup(t, author) && others.length && key !== author && !others.includes(key))
     throw Error('This conversation stays between the two of you. Start a group to include someone else.')
 }
+// The user sends this code to the owner through a channel they already use.
+export async function requestRejoin(author, id) {
+  return withThread(author, async (_api, db, _keys, { client }) => {
+    const thread = await db.get('threads', id)
+    if (!thread?.ready && !thread?.rejoinPending) throw Error('Open a saved conversation to request rejoining.')
+    const slot = 'rejoin:' + id
+    let keys = await db.get('local', slot)
+    if (!keys || packageExpires(keys) <= Date.now()) {
+      keys = await newPackage(client)
+      await db.put('local', keys, slot)
+    }
+    return JSON.stringify({ rejoin: 1, id, offer: keys.offer })
+  })
+}
+
+export async function approveRejoin(author, id, code) {
+  const request = JSON.parse(code)
+  if (request?.rejoin !== 1 || request.id !== id) throw Error('This rejoin request is for a different conversation.')
+  return withThread(author, async (api) => {
+    const { author: recipient } = await readOffer(request.offer)
+    return api.invite(id, request.offer, recipient, true, true)
+  })
+}
+
+export async function rejoinWithTicket(author, id, ticket) {
+  return withThread(author, async (api, db) => {
+    const saved = await db.get('threads', id)
+    const data = await verifyTicket(ticket, author)
+    if (!saved || data.id !== id || data.sender !== saved.model.owner || data.ownerRejoin !== true)
+      throw Error('This invitation is not an owner approval for this conversation.')
+    const keys = await db.get('local', 'rejoin:' + id)
+    if (!keys) throw Error('Create a rejoin request on this device first.')
+    const thread = await api.join(ticket, keys, saved.model.owner)
+    await db.delete('local', 'rejoin:' + id)
+    await announce(api, id)
+    return thread
+  })
+}
+
 export async function inviteByCode(author, id, { offer, recipient, replace }) {
   return withThread(author, async (api) => {
     assertCanGrow(await api.sync(id), author, recipient)

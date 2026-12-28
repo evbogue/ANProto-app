@@ -11,7 +11,7 @@ import { permalinkHref, shortPublicKey } from './messages'
 import { peopleNames } from './private-names'
 import { PrivateMembers, PrivateNotice } from './PrivateMembers'
 import { PrivateBadge, PrivateMessage } from './PrivateMessage'
-import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, joinWithTicket, leaveThread, inviteByCode, isGroup, othersIn, startOf } from './private-browser'
+import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, joinWithTicket, leaveThread, inviteByCode, requestRejoin, approveRejoin, rejoinWithTicket, isGroup, othersIn, startOf } from './private-browser'
 import { devicesOf, enrolled, privateMessageLimit, queuedIn } from './private-events'
 
 const field = 'w-full rounded-md border bg-background p-2'
@@ -43,6 +43,9 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
   const [offer, setOffer] = useState('')
   const [ticket, setTicket] = useState('')
   const [replace, setReplace] = useState(false)
+  const [rejoinCode, setRejoinCode] = useState('')
+  const [rejoinApproval, setRejoinApproval] = useState('')
+  const [rejoinRequest, setRejoinRequest] = useState('')
   const lock = useRef(false)
   const joining = id === 'join'
   const requesting = id === 'requests'
@@ -215,8 +218,10 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
   const recoverable = [
     ...(thread?.model.messages || []).filter((item) => item.author === author && unsent.has(item.id)),
     ...queued,
+    ...(thread?.recovered || []),
   ]
-  const recoveryNeeded = Boolean(recoverable.length && (syncIssue?.missing || syncIssue?.rejected ||
+  const recoveredIds = new Set((thread?.recovered || []).map((item) => item.id))
+  const recoveryNeeded = Boolean(recoverable.length && (thread?.recovered?.length || syncIssue?.missing || syncIssue?.rejected ||
     thread?.deliveryError === 'rejected' || thread?.blockedEpoch || start?.failed))
 
   return (
@@ -263,6 +268,13 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                     <Button key={invite.key} variant="outline" onClick={() => run(async (api) => setTicket(await api.invitation(thread, invite.key)))}>
                       Show invitation for {publicName(invite.recipient)}
                     </Button>)}
+                  <div className="space-y-2 border-t pt-3">
+                    {area('Request to rejoin from an existing device', rejoinRequest, setRejoinRequest)}
+                    <p className="text-xs text-muted-foreground">Confirm who sent the request before approving. This gives their device access to new messages.</p>
+                    <Button variant="outline" disabled={busy || !rejoinRequest.trim()} onClick={() => run(async () => {
+                      setTicket(await approveRejoin(author, id, rejoinRequest.trim()))
+                    }, false)}>Approve rejoin request</Button>
+                  </div>
                   {ticket && area('Send this invitation to the recipient', ticket, setTicket)}
         </div>
       </PrivateMembers>}
@@ -304,6 +316,21 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
       {thread?.blockedEpoch && <p role="status">{thread.left ? 'You left.' : thread.model.devices[thread.clientKey]?.retired
         ? 'This device was inactive and needs to reconnect. Open ANProto on another of your devices in this conversation to rejoin automatically.'
         : 'This device is no longer in the conversation. Ask for a new invitation to rejoin.'} Your saved messages are still here.</p>}
+      {(thread?.ready || thread?.rejoinPending) && !syncIssue?.missing && <details className={section} open={thread.blockedEpoch || thread.rejoinPending || undefined}>
+        <summary className="cursor-pointer font-medium">Request to rejoin</summary>
+        <p className="text-sm text-muted-foreground">If you can’t recover from another of your devices, send a rejoin code to the conversation owner. Your saved history stays here.</p>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => run(async () => {
+          setRejoinCode(await requestRejoin(author, id))
+        }, false)}>Get rejoin code</Button>
+        {rejoinCode && <Textarea readOnly value={rejoinCode} aria-label="Rejoin code" />}
+        {area('Approval from the conversation owner', rejoinApproval, setRejoinApproval)}
+        <Button disabled={busy || !rejoinApproval.trim()} onClick={async () => {
+          if (await run(() => rejoinWithTicket(author, id, rejoinApproval.trim()), false)) {
+            setRejoinCode('')
+            setRejoinApproval('')
+          }
+        }}>Rejoin conversation</Button>
+      </details>}
       {start && (
         <div role="status" className={section}>
           <p>
@@ -397,7 +424,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                 <ol aria-label="Private messages" className="space-y-3">
                   {thread.model.messages.flatMap((m, index) => [...noticesAt(index),
                     <li key={m.id}>
-                      <PrivateMessage message={m} waiting={unsent.has(m.id)} delivery={unsent.has(m.id) ? 'Waiting to send' : m.author === author ? 'Sent to server' : undefined} name={publicName(m.author)} image={profileOf(m.author)?.image?.value}
+                      <PrivateMessage message={m} waiting={unsent.has(m.id)} delivery={unsent.has(m.id) ? 'Waiting to send' : recoveredIds.has(m.id) ? 'Recovered unsent text' : m.author === author ? 'Sent to server' : undefined} name={publicName(m.author)} image={profileOf(m.author)?.image?.value}
                         profiles={profiles} identity={author} reactions={reactionsTo(m.id)} replyContext={replyContext(m.reply)}
                         disabled={thread.blockedEpoch || uninvited} onReact={react}
                         onReply={(target) => { setReply(target); composer.current?.focus() }} />
@@ -422,7 +449,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                         <Button variant="ghost" size="icon-xs" aria-label="Cancel reply" title="Cancel reply" onClick={() => setReply(null)}><X /></Button>
                       </p>
                     )}
-                    <Textarea ref={composer} rows={1} className="max-h-40 min-h-10 resize-none" aria-label="Message" value={message} readOnly={sending} disabled={thread.blockedEpoch}
+                    <Textarea ref={composer} rows={1} className="max-h-40 min-h-10 resize-none" aria-label="Message" value={message} readOnly={sending} disabled={!canCompose}
                       placeholder={heading ? `Send private message to ${heading}…` : 'Send private message…'}
                       onChange={(event) => setMessage(event.target.value)}
                       onKeyDown={(event) => {
@@ -434,7 +461,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                   </CardContent>
                   <CardFooter className="justify-between gap-3 bg-transparent py-0">
                     <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Lock aria-hidden="true" className="size-3.5" />Encrypted, never posted publicly</span>
-                    <Button disabled={sending || thread.blockedEpoch || !message.trim()} aria-label="Send message" onClick={submit}><Send aria-hidden="true" />Send</Button>
+                    <Button disabled={sending || !canCompose || !message.trim()} aria-label="Send message" onClick={submit}><Send aria-hidden="true" />Send</Button>
                   </CardFooter>
                 </Card>
                 </div>

@@ -849,3 +849,37 @@ test('an inactive sibling retires and automatically rejoins with its saved histo
   assert.deepEqual(await read(phone, id), ['saved on both devices', 'after rejoining', 'back on my phone'])
   assert.deepEqual(await read(friend, id), ['saved on both devices', 'sent while retired', 'after rejoining', 'back on my phone'])
 })
+
+test('only owner approval lets a removed device rejoin with saved history and unsent text', async (t) => {
+  relay(t)
+  const owner = await device(), member = await device()
+  await check(member, owner)
+  const { id } = await start(owner, member)
+  const [request] = await poll(member)
+  await accept(member, request)
+  await check(owner, member)
+  await send(owner, id, 'saved history')
+  await read(member, id)
+  // Keep an outbox item locally while this device is offline.
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => { throw new TypeError('offline') }
+  try { await send(member, id, 'unsent text') } finally { globalThis.fetch = originalFetch }
+
+  const key = (await as(member, (author) => app.withThread(author, (_api, db) => db.get('threads', id)))).clientKey
+  await as(owner, (author) => app.withThread(author, (api) => api.remove(id, member.author, key)))
+  await send(owner, id, 'during removal')
+  const code = await as(member, (author) => app.requestRejoin(author, id))
+  assert.equal(await as(member, (author) => app.requestRejoin(author, id)), code)
+  await assert.rejects(as(member, (author) => app.approveRejoin(author, id, code)), /Only the owner/)
+  const approval = await as(owner, (author) => app.approveRejoin(author, id, code))
+  assert.deepEqual(JSON.parse(await as(owner, (author) => app.approveRejoin(author, id, code))).data, JSON.parse(approval).data)
+
+  const recovered = await as(member, (author) => app.rejoinWithTicket(author, id, approval))
+  assert.deepEqual(recovered.model.messages.map((message) => message.text), ['saved history', 'unsent text'])
+  assert.deepEqual(recovered.recovered.map((message) => message.text), ['unsent text'])
+  await assert.rejects(as(member, (author) => app.rejoinWithTicket(author, id, approval)), /Create a rejoin request/)
+  await send(member, id, 'back')
+  await send(owner, id, 'welcome back')
+  assert.deepEqual(await read(member, id), ['saved history', 'unsent text', 'back', 'welcome back'])
+  assert.deepEqual(await read(owner, id), ['saved history', 'during removal', 'back', 'welcome back'])
+})

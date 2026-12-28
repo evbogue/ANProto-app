@@ -259,6 +259,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     const inside = enrolled(t.model, clientKey)
     if (first && inside) {
       t.ready = true
+      delete t.rejoinPending
       notice(t.model, { id: 'here:' + t.seq, type: t.joining, author, at: tick(t) })
     } else if (!first && !inside) forget(t)
   }
@@ -386,25 +387,33 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     return t
   }
 
-  async function invite(id, offer, recipient, approveReplacement = false) {
+  async function invite(id, offer, recipient, approveReplacement = false, ownerRejoin = false) {
+    if (ownerRejoin && !(await open(id)).manager) throw Error('Only the owner can approve rejoining.')
     const t = await sync(id)
     if (!t.ready || t.blockedEpoch || (!t.manager && recipient !== author)) throw Error('Only the owner can invite clients')
     const { author: whose, key, usable } = await mls.readOffer(offer)
     if (whose !== recipient) throw Error('Key package belongs to a different identity')
     if (!usable) throw Error('This key package has expired')
-    if (enrolled(t.model, key)) throw Error('Duplicate client')
     const { people, devices } = t.model
+    const offerHash = await hash(offer)
+    if (ownerRejoin) {
+      if (!t.manager || key === clientKey || devices[key]?.author !== recipient)
+        throw Error('Only the owner can approve rejoining an existing device.')
+      if (t.invites[key]?.ownerRejoin && t.invites[key].offerHash === offerHash) return invitation(t, key)
+      if (t.rejoinOffers?.[offerHash]) throw Error('This rejoin request has already been used.')
+    } else if (enrolled(t.model, key)) throw Error('Duplicate client')
     if (!approveReplacement && Object.values(devices).some((d) => d.author === recipient && !d.on && !d.void))
       throw Error('Explicitly approve this replacement client')
     const at = tick(t), after = t.seq
-    const recovery = recipient === author && devices[key]?.retired ? at : undefined
+    const recovery = ownerRejoin || (recipient === author && devices[key]?.retired) ? at : undefined
     await say(t, {
       type: 'state',
       ...(people[recipient]?.on ? {} : { people: { [recipient]: { on: true, at, off: people[recipient]?.off || 0 } } }),
       devices: { [key]: { author: recipient, on: true, at, offer, fresh: at } },
     })
     await reconcile(t)
-    t.invites[key] = { key, recipient, offerHash: await hash(offer), after, ...(recovery ? { recovery } : {}) }
+    t.invites[key] = { key, recipient, offerHash, after, ...(recovery ? { recovery } : {}), ...(ownerRejoin ? { ownerRejoin: true } : {}) }
+    if (ownerRejoin) (t.rejoinOffers ||= {})[offerHash] = true
     await save(id, t)
     await flush(t)
     return invitation(t, key)
@@ -424,11 +433,12 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     if (data.owner !== expectedOwner) throw Error('Invalid owner invitation')
     if (!keys || (await hash(keys.offer)) !== data.offerHash) throw Error('This invitation was for a different key package.')
     const former = await load(data.id)
-    const recovery = former?.ready && data.sender === author && data.key === clientKey &&
+    const ownerRejoin = data.ownerRejoin === true && data.sender === expectedOwner
+    const recovery = former?.ready && (ownerRejoin || data.sender === author) && data.key === clientKey &&
       Number.isSafeInteger(data.recovery) && data.recovery > (former.model.devices[clientKey]?.at || 0)
     if (former && former.model.owner !== expectedOwner) throw Error('Already joined on this device')
     if (former?.blockedEpoch && data.recovery && !recovery) throw Error('This recovery invitation is out of date.')
-    if (former && (recovery || former.blockedEpoch) && former.out.length) await flush(former)
+    if (former && !ownerRejoin && (recovery || former.blockedEpoch) && former.out.length) await flush(former)
     if (former && !former.blockedEpoch && !recovery) {
       // Two of my devices may both have invited this one.
       if (!former.packages.some((own) => own.offer === keys.offer)) former.packages.push(keys)
@@ -440,6 +450,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     const t = blank({ id: data.id, token: data.token, origin: data.origin, owner: data.owner, seq: data.after, peer: data.owner, inviter: data.sender })
     t.packages = [keys]
     t.joining = former ? 'returned' : data.sender === author ? 'device' : 'here'
+    if (ownerRejoin) t.rejoinPending = true
     if (former) {
       // What this device already received stays. The time away leaves a gap.
       const { messages, reactions, unreacted, notices, count } = former.model
@@ -448,6 +459,12 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       t.seen = former.seen
       t.archived = former.archived
       t.active = former.active
+      t.recovered = former.recovered || []
+      if (ownerRejoin) {
+        const unsent = new Set(former.out.map((row) => row.shows || row.id))
+        t.recovered = [...t.recovered, ...messages.filter((message) => message.author === author && unsent.has(message.id)),
+          ...queuedIn(former.model)]
+      }
     }
     await save(t.id, t)
     await catchUp(t)
