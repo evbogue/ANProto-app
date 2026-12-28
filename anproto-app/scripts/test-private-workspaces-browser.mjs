@@ -8,19 +8,17 @@ import { chromium } from './isolated-browser.mjs'
 import { an } from '../../shared/vendor/anproto/an.js'
 import { privateOrder } from '../../shared/server/private-order.js'
 import { createNodeServer } from '../../shared/server/node-http.js'
-import { yaml } from '../../shared/vendor/apds/yaml.js'
 
 const dir = await mkdtemp(join(tmpdir(), 'private-workspace-ui-'))
 const order = privateOrder(dir)
 const posts = []
-let failPublication = false
 const server = createNodeServer(async (req) => {
   const { pathname } = new URL(req.url)
   if (pathname.startsWith('/api/private-threads/')) return order(req)
   if (pathname === '/api/application' && req.method === 'POST') {
     const post = await req.json()
     posts.push(post)
-    return Response.json({ saved: true, relayed: !failPublication, id: post.id })
+    return Response.json({ saved: true, relayed: true, id: post.id })
   }
   if (pathname === '/api/application') return Response.json({ records: [] })
   if (pathname === '/records/sync') return Response.json({ records: [], ids: [], more: false })
@@ -97,12 +95,13 @@ try {
     await page.reload()
     const toggle = page.getByRole('button', { name: 'Workspaces', exact: true })
     await toggle.click()
-    await page.getByRole('button', { name: 'New shared draft', exact: true }).waitFor()
+    await page.getByRole('button', { name: 'New conversation', exact: true }).waitFor()
     await toggle.click()
     await toggle.click()
     await page.getByRole('button', { name: 'New conversation', exact: true }).click()
     await page.getByRole('button', { name: 'Start empty and invite by hand' }).click()
     await page.getByRole('heading', { name: 'Private conversation' }).waitFor()
+    assert.equal(await page.getByRole('button', { name: /^(Conversation|Add draft|New shared draft)$/ }).count(), 0)
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('local private reply')
     await page.getByRole('button', { name: 'Send message' }).click()
     await page.getByText('local private reply', { exact: true }).waitFor()
@@ -125,30 +124,10 @@ try {
       const read = await agent({ action: 'read', thread: joined.thread })
       assert.equal(read.model.messages.at(-1).text, 'reply to agent')
     }
-    if (width < 768) await toggle.click()
-    await page.getByRole('button', { name: 'New shared draft', exact: true }).click()
-    await page.getByRole('button', { name: 'Start empty and invite by hand' }).click()
-    await page.getByRole('heading', { name: 'Shared draft' }).waitFor()
-    await page.getByLabel('Draft text').fill('selected text only')
-    await page.getByRole('button', { name: 'Save revision' }).click()
-    await page.getByText('selected text only', { exact: true }).waitFor()
-    assert.equal(posts.length, 0)
-    await page.getByRole('button', { name: 'Preview public post' }).click()
-    failPublication = true
-    await page.getByRole('button', { name: 'Publish post' }).click()
-    await page.getByRole('button', { name: 'Retry signed post' }).waitFor()
-    failPublication = false
-    await page.getByRole('button', { name: 'Retry signed post' }).click()
-    await page.getByText(/^Published post /).waitFor()
-    assert.equal(posts.length, 2)
-    assert.deepEqual(posts[0], posts[1])
-    const parsed = await yaml.parse(posts[0].content)
-    assert.equal(parsed.body, 'selected text only')
-    assert.ok(!Object.keys(parsed).some((k) => /thread|member|revision/.test(k)))
-    posts.length = 0
+    assert.equal(posts.length, 0, 'nothing private is posted')
     await context.close()
   }
-  console.log('Desktop and mobile creation, private messages and retry-safe publication passed.')
+  console.log('Desktop and mobile creation, private messages and code invitations passed.')
 } finally {
   await browser.close()
   await new Promise((resolve) => server.close(resolve))

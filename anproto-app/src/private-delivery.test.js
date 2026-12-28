@@ -73,8 +73,8 @@ async function as(who, action) {
 const enable = (who) => as(who, (author) => app.enablePrivateMessages(author, 'Name'))
 const poll = (who) => as(who, (author) => app.pollPrivateInbox(author))
 const accept = (who, request) => as(who, (author) => app.acceptRequest(author, request, 'Sender'))
-const start = (who, peer, kind = 'conversation') => as(who, (author) => app.startPrivateWith(author, {
-  peer: peer.author, peerName: 'Peer', ownerName: 'Me', advertisement: { inbox: 'http://localhost' }, kind,
+const start = (who, peer) => as(who, (author) => app.startPrivateWith(author, {
+  peer: peer.author, peerName: 'Peer', ownerName: 'Me', advertisement: { inbox: 'http://localhost' },
 }))
 const send = (who, id, text) => as(who, (author) => app.withThread(author, (api) => api.send(id, { type: 'message', text })))
 const read = async (who, id) =>
@@ -235,21 +235,6 @@ for (const when of [null, 'before', 'after']) {
   })
 }
 
-test('a draft written before someone can be reached is shared with them', async (t) => {
-  relay(t)
-  const alice = await device(), bob = await device()
-  const { id } = await start(alice, bob, 'draft')
-  await as(alice, (author) => app.withThread(author, (api) => api.send(id, { type: 'save', text: 'first words', base: null })))
-  await enable(bob)
-  await poll(alice)
-  await accept(bob, (await poll(bob))[0])
-  const seen = await as(bob, (author) => app.withThread(author, (api) => api.sync(id)))
-  assert.equal(seen.model.draft.text, 'first words')
-  await as(bob, (author) => app.withThread(author, (api) => api.send(id, { type: 'save', text: 'better words', base: seen.model.draft.id })))
-  await sweep(alice)
-  assert.equal((await list(alice))[0].unread, 1)
-})
-
 test('archived threads leave the list and return when someone writes', async (t) => {
   relay(t)
   const alice = await device(), bob = await device()
@@ -278,18 +263,17 @@ test('Message opens the existing conversation, including one made by hand', asyn
   const alice = await device(), bob = await device(), carol = await device()
   let offer, keys
   await as(bob, (author) => app.withThread(author, async (_api, _db, joining) => { keys = await joining(); offer = keys.offer }))
-  const { id } = await as(alice, (author) => app.withThread(author, (api) => api.create('conversation')))
-  const ticket = await as(alice, (author) => app.withThread(author, (api) => api.invite(id, offer, bob.author, 'member', null)))
+  const { id } = await as(alice, (author) => app.withThread(author, (api) => api.create()))
+  const ticket = await as(alice, (author) => app.withThread(author, (api) => api.invite(id, offer, bob.author, false)))
   await as(bob, (author) => app.withThread(author, (api) => api.join(ticket, keys, alice.author)))
   const opened = await start(alice, bob)
   assert.equal(opened.id, id)
   assert.equal(opened.peerName, 'Peer')
   assert.equal((await start(bob, alice)).id, id)
-  assert.notEqual((await start(alice, bob, 'draft')).id, id)
 
   // Once someone else joins, it is no longer a direct conversation.
   await as(carol, (author) => app.withThread(author, async (_api, _db, joining) => { offer = (await joining()).offer }))
-  await as(alice, (author) => app.withThread(author, (api) => api.invite(id, offer, carol.author, 'member', null)))
+  await as(alice, (author) => app.withThread(author, (api) => api.invite(id, offer, carol.author, false)))
   const direct = await start(alice, bob)
   assert.notEqual(direct.id, id)
   assert.equal((await start(alice, bob)).id, direct.id)
@@ -333,7 +317,7 @@ test('messages carry a time, and reactions follow the relay order', async (t) =>
 
 const inboxed = (who, name) => ({ key: who.author, name, inbox: 'http://localhost' })
 const group = (who, people, title) => as(who, (author) => app.startGroupWith(author, { people, title, ownerName: 'Me' }))
-const add = (who, id, people, options) => as(who, (author) => app.addPeople(author, id, people, options))
+const add = (who, id, people) => as(who, (author) => app.addPeople(author, id, people))
 const look = (who, id) => as(who, (author) => app.withThread(author, (api) => api.sync(id)))
 const acceptOnly = async (who) => {
   const requests = await poll(who)
@@ -354,7 +338,7 @@ test('including someone else starts a new group and leaves the private chat alon
   await acceptOnly(bob)
   await send(alice, chat.id, 'between us')
   await assert.rejects(add(alice, chat.id, [inboxed(carol, 'Carol')]), /stays between the two of you/)
-  await assert.rejects(as(alice, (author) => app.inviteByCode(author, chat.id, { offer: 'x', recipient: carol.author, role: 'member' })), /stays between/)
+  await assert.rejects(as(alice, (author) => app.inviteByCode(author, chat.id, { offer: 'x', recipient: carol.author })), /stays between/)
   // Bob did not start the chat, and can still start the group.
   const party = await group(bob, [inboxed(alice, 'Alice'), inboxed(carol, 'Carol')])
   assert.notEqual(party.id, chat.id)
@@ -386,20 +370,6 @@ test('someone added to a group gets nothing sent before they joined', async (t) 
   assert.equal(seen.model.title, 'Secret plans')
   assert.deepEqual(seen.model.notices.filter((entry) => entry.type === 'here').length, 1)
   assert.ok((await look(alice, id)).model.notices.some((entry) => entry.type === 'joined' && entry.author === carol.author && entry.after === 1))
-})
-
-test('a shared draft reaches a new member only when the owner chooses it', async (t) => {
-  relay(t)
-  const [alice, bob, carol, dan] = await people(4)
-  const { id } = await start(alice, bob, 'draft')
-  await acceptOnly(bob)
-  await as(alice, (author) => app.withThread(author, (api) => api.send(id, { type: 'save', text: 'the draft', base: null })))
-  await add(alice, id, [inboxed(carol, 'Carol')])
-  await acceptOnly(carol)
-  assert.equal((await look(carol, id)).model.draft, null)
-  await add(alice, id, [inboxed(dan, 'Dan')], { share: true })
-  await acceptOnly(dan)
-  assert.equal((await look(dan, id)).model.draft.text, 'the draft')
 })
 
 test('someone without private messages joins later, or the invitation is withdrawn', async (t) => {
@@ -483,7 +453,7 @@ test('leaving covers every device of the person', async (t) => {
   const { id } = await group(alice, [inboxed(bob, 'Bob')])
   await acceptOnly(bob)
   const offer = await as(laptop, (author) => app.withThread(author, async (_api, _db, keys) => (await keys()).offer))
-  const ticket = await as(alice, (author) => app.inviteByCode(author, id, { offer, recipient: bob.author, role: 'member' }))
+  const ticket = await as(alice, (author) => app.inviteByCode(author, id, { offer, recipient: bob.author }))
   await as(laptop, (author) => app.joinWithTicket(author, ticket, alice.author))
   assert.equal((await enrolled(alice, id)).length, 3)
   await leave(bob, id)
@@ -517,17 +487,6 @@ for (const when of ['before', 'after']) {
     assert.deepEqual(await enrolled(carol, id), [alice.author, carol.author].sort())
   })
 }
-
-test('Draft on a profile starts fresh after the other person left', async (t) => {
-  relay(t)
-  const [alice, bob] = await people(2)
-  const first = await start(alice, bob, 'draft')
-  await acceptOnly(bob)
-  await leave(bob, first.id)
-  await look(alice, first.id)
-  assert.notEqual((await start(alice, bob, 'draft')).id, first.id)
-  assert.notEqual((await start(bob, alice, 'draft')).id, first.id)
-})
 
 test('a conversation the server lost says so and stays readable', async (t) => {
   relay(t)

@@ -2,7 +2,7 @@ import { validEmoji } from '../../shared/client/interactions.js'
 
 // `at` is the sender's own clock. Order always comes from the relay position.
 export function newThread(owner) {
-  return { owner, roles: {}, messages: [], draft: null, suggestions: [], conflicts: [], reactions: [], notices: [], joined: {}, left: {} }
+  return { owner, roles: {}, messages: [], reactions: [], notices: [], joined: {}, left: {} }
 }
 
 // Membership changes shown between messages. `after` is how many messages came first.
@@ -24,7 +24,6 @@ function apply(thread, author, event, id) {
   const owner = thread.owner === author
   const role = owner ? 'owner' : thread.roles[author]
   if (!role || !event || typeof event !== 'object') return false
-  const edit = owner || role === 'editor'
   const at = Number.isSafeInteger(event.at) && event.at > 0 ? event.at : null
   const validText = typeof event.text === 'string' && event.text.length <= 16000
   if (
@@ -34,11 +33,10 @@ function apply(thread, author, event, id) {
     event.author !== author
   ) {
     const before = thread.roles[event.author]
-    if (['member', 'editor'].includes(event.role)) {
+    if (event.role === 'member') {
       thread.roles[event.author] = event.role
       if (thread.left) delete thread.left[event.author]
       if (!before) notice(thread, { id, type: 'added', author: event.author, at })
-      else if (before !== event.role) notice(thread, { id, type: event.role, author: event.author, at })
     } else if (event.role === null) {
       delete thread.roles[event.author]
       if (thread.joined) delete thread.joined[event.author]
@@ -69,22 +67,6 @@ function apply(thread, author, event, id) {
       (item) => item.target !== target || item.author !== author || item.emoji !== emoji,
     )
     if (event.active) thread.reactions.push({ id, target, author, emoji, at })
-  } else if (event.type === 'suggest' && validText && thread.draft) {
-    thread.suggestions.push({ id, author, text: event.text, base: event.base })
-  } else if (event.type === 'dismiss' && edit) {
-    thread.suggestions = thread.suggestions.filter((item) => item.id !== event.suggestion)
-  } else if (event.type === 'discard' && edit) {
-    thread.conflicts = thread.conflicts.filter((item) => item.id !== event.conflict)
-  } else if (event.type === 'save' && edit && validText) {
-    if (event.base !== (thread.draft?.id ?? thread.base ?? null)) {
-      thread.conflicts.push({ id, author, text: event.text })
-    } else {
-      thread.draft = { id, author, text: event.text, at }
-      thread.suggestions = thread.suggestions.filter((item) => item.id !== event.suggestion)
-      thread.conflicts = thread.conflicts.filter((item) => item.id !== event.conflict)
-    }
-  } else if (event.type === 'snapshot' && owner && validText && typeof event.revision === 'string') {
-    if (!thread.draft) thread.draft = { id: event.revision, author, text: event.text, at }
   } else return false
   return true
 }

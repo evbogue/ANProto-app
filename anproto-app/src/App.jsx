@@ -40,7 +40,7 @@ function WorkspaceSidebar({ active, profile, threads, requests, enabled, enableP
   const row = thread => <SidebarMenuItem key={thread.id} className="flex items-center gap-1">
     <SidebarMenuButton asChild isActive={current === thread.id} className="min-w-0 flex-1">
       <a href={'#private/' + thread.id} onClick={closeDrawer}>
-        {thread.kind === 'draft' ? <SquarePen /> : thread.others ? <Users /> : <MessagesSquare />}
+        {thread.others ? <Users /> : <MessagesSquare />}
         <span className={'min-w-0 flex-1 truncate' + (thread.unread ? ' font-semibold' : '')}>{thread.title}</span>
         {thread.unread > 0 && <span className="shrink-0 rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{thread.unread}<span className="sr-only"> new</span></span>}
       </a>
@@ -59,9 +59,9 @@ function WorkspaceSidebar({ active, profile, threads, requests, enabled, enableP
         <SidebarGroup>
           <SidebarMenu>
             <SidebarMenuItem><SidebarMenuButton asChild isActive={active}><a href="#" onClick={closeDrawer}><MessagesSquare /> Feed</a></SidebarMenuButton></SidebarMenuItem>
-            {['conversation', 'draft'].map(kind => <SidebarMenuItem key={kind}><SidebarMenuButton onClick={() => { closeDrawer(); startPrivate(kind) }}>
-              {kind === 'conversation' ? <MessagesSquare /> : <SquarePen />}{kind === 'conversation' ? 'New conversation' : 'New shared draft'}
-            </SidebarMenuButton></SidebarMenuItem>)}
+            <SidebarMenuItem><SidebarMenuButton onClick={() => { closeDrawer(); startPrivate() }}>
+              <MessagesSquare /> New conversation
+            </SidebarMenuButton></SidebarMenuItem>
             {!enabled && <SidebarMenuItem><SidebarMenuButton onClick={() => { closeDrawer(); enablePrivate() }}>
               <Mail /> Enable private messages
             </SidebarMenuButton></SidebarMenuItem>}
@@ -193,9 +193,9 @@ export default function App() {
       window.dispatchEvent(new Event('private-threads-changed'))
     } catch (error) { toast.error(error.message) }
   }
-  function choosePerson(kind) {
+  function choosePerson() {
     if (!identity) setChoosingKey(true)
-    else setChoosingPerson(kind)
+    else setChoosingPerson('person')
   }
   async function archiveThread({ id, archived }) {
     try {
@@ -217,14 +217,14 @@ export default function App() {
   }
   // Groups are named here because only the app knows everyone's profile.
   const namedThreads = (threadList?.identity === identity ? threadList?.threads || [] : []).map(thread => thread.others
-    ? { ...thread, title: (thread.kind === 'draft' ? 'Draft with ' : '') + (thread.name || peopleNames(thread.others.map(key => profiles?.get(key)?.name?.value || shortPublicKey(key))) || 'Private group') } : thread)
-  async function startPrivate(kind, peer, peerName) {
+    ? { ...thread, title: thread.name || peopleNames(thread.others.map(key => profiles?.get(key)?.name?.value || shortPublicKey(key))) || 'Private group' } : thread)
+  async function startPrivate(peer, peerName) {
     try {
       const { withThread, startPrivateWith } = await import('./private-browser')
       const t = peer
-        ? await startPrivateWith(identity, { peer, peerName, kind, ownerName: ownProfile?.name || name.trim(),
+        ? await startPrivateWith(identity, { peer, peerName, ownerName: ownProfile?.name || name.trim(),
           advertisement: profiles?.get(peer)?.private?.value })
-        : await withThread(identity, api => api.create(kind, { seen: 0, active: Date.now() }))
+        : await withThread(identity, api => api.create({ seen: 0, active: Date.now() }))
       window.dispatchEvent(new Event('private-threads-changed'))
       window.location.assign('#private/' + t.id)
       setChoosingPerson(null)
@@ -422,9 +422,9 @@ export default function App() {
             {choosingPerson === 'group'
               ? <ChoosePerson key="group" title="New group" description="Everyone you choose can read what is sent after you add them." profiles={profiles} identity={identity}
                   onClose={() => setChoosingPerson(null)} actions={[{ label: 'Start group', run: startGroup }]} />
-              : choosingPerson && <ChoosePerson key={choosingPerson} title={choosingPerson === 'draft' ? 'Draft with…' : 'Message…'} description="Private and encrypted between you and the person you choose."
-                  profiles={profiles} identity={identity} onClose={() => setChoosingPerson(null)} onGroup={choosingPerson === 'conversation' ? () => setChoosingPerson('group') : undefined}
-                  onChoose={(peer, peerName) => startPrivate(choosingPerson, peer, peerName)} onEmpty={() => startPrivate(choosingPerson)} />}
+              : choosingPerson && <ChoosePerson key={choosingPerson} title="Message…" description="Private and encrypted between you and the person you choose."
+                  profiles={profiles} identity={identity} onClose={() => setChoosingPerson(null)} onGroup={() => setChoosingPerson('group')}
+                  onChoose={startPrivate} onEmpty={() => startPrivate()} />}
             {!identity && (identity !== undefined || identityError) &&
               <ChoosePublicKey open={choosingKey} setOpen={changeKeyDialog} unavailable={identityError && identity === undefined}
                 onReady={setIdentity} onChoose={finishKeySetup} onRestore={joining ? finishInteractionSetup : openIdentityProfile} />}

@@ -3,17 +3,16 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
-import { FileText, Lock, MessagesSquare, Send, Users, X } from 'lucide-react'
+import { Lock, Send, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { AuthorAvatar } from './AuthorAvatar'
 import { recordEmoji } from './emoji-history'
 import { permalinkHref, shortPublicKey } from './messages'
 import { peopleNames } from './private-names'
 import { PrivateMembers, PrivateNotice } from './PrivateMembers'
-import { PrivateBadge, PrivateMessage, PrivateTime } from './PrivateMessage'
+import { PrivateBadge, PrivateMessage } from './PrivateMessage'
 import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, joinWithTicket, leaveThread, inviteByCode, isGroup, othersIn } from './private-browser'
 import { roster } from './private-mls'
-import { hostedPreview, publishPost, retryPost } from './social'
 
 const field = 'w-full rounded-md border bg-background p-2'
 const section = 'space-y-3 rounded-lg border p-4'
@@ -30,34 +29,20 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
       return {}
     }
   })
-  const [workingEdit, setEditing] = useState(saved.editing)
   const [message, setMessage] = useState(saved.message || '')
   const [reply, setReply] = useState(saved.reply || null)
-  const editing =
-    workingEdit === undefined && thread?.kind === 'draft' && !thread.model.draft
-      ? { text: '', base: null }
-      : workingEdit
   useEffect(() => {
-    if (author) sessionStorage.setItem(inputKey, JSON.stringify({ editing: workingEdit, message, reply }))
-  }, [author, inputKey, workingEdit, message, reply])
-  const [tab, setTab] = useState(saved.editing ? 'draft' : '')
+    if (author) sessionStorage.setItem(inputKey, JSON.stringify({ message, reply }))
+  }, [author, inputKey, message, reply])
   const [recipient, setRecipient] = useState('')
   const [offer, setOffer] = useState('')
   const [ticket, setTicket] = useState('')
-  const [role, setRole] = useState('member')
-  const [share, setShare] = useState(false)
   const [replace, setReplace] = useState(false)
-  const [preview, setPreview] = useState(null)
-  const [publication, setPublication] = useState(null)
   const lock = useRef(false)
-  const owner = thread?.model.owner === author
-  const editor = owner || thread?.model.roles[author] === 'editor'
-  const draft = thread?.model.draft
   const joining = id === 'join'
   const requesting = id === 'requests'
   const [requests, setRequests] = useState([])
   const nameOf = (key) => key === author ? 'You' : thread?.peerName && key === thread?.peer ? thread.peerName : key.slice(0, 8) + '…'
-  const pane = tab || thread?.kind || 'conversation'
   const [sending, setSending] = useState(false)
   const composer = useRef(null)
   const composerCard = useRef(null)
@@ -66,13 +51,13 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
   useEffect(() => {
     // Open at the latest message. After that follow new ones only for a reader who
     // is already near the end, or who just wrote one.
-    if (!messageCount || messageCount === shown.current || !composerCard.current?.offsetParent || pane !== 'conversation') return
+    if (!messageCount || messageCount === shown.current || !composerCard.current?.offsetParent) return
     const page = document.documentElement
     const nearEnd = page.scrollHeight - window.innerHeight - window.scrollY < 480
     const mine = thread.outbox?.length || thread.model.messages.at(-1)?.author === author
     if (!shown.current || nearEnd || mine) window.scrollTo({ top: page.scrollHeight, behavior: 'instant' })
     shown.current = messageCount
-  }, [messageCount, pane, thread, author])
+  }, [messageCount, thread, author])
   const profileOf = (key) => profiles?.get(key)
   const publicName = (key) => profileOf(key)?.name?.value || (key === thread?.peer && thread.peerName) || shortPublicKey(key)
   const reactionsTo = (target) => {
@@ -134,13 +119,12 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
     await withThread(author, async (api, db) => {
       const cached = await db.get('threads', id)
       if (cached) setThread(cached)
-      setPublication(await db.get('local', 'post:' + id))
       const t = await api.sync(id)
       setThread(t)
       setMembers(t.group ? await roster(t.group) : [])
       return t
     }).then(async (t) => {
-      if (document.hidden || (t.seen === t.model.messages.length && t.seenDraft === t.model.draft?.id)) return
+      if (document.hidden || t.seen === t.model.messages.length) return
       await markThreadRead(author, id)
       window.dispatchEvent(new Event('private-threads-list'))
     })
@@ -195,12 +179,6 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
     }
   }
   const send = (event) => run((api) => api.send(id, event))
-  const canPublish = owner && draft && !publication?.pending && publication?.revision !== draft.id
-  const showDraft = Boolean(thread && (pane === 'draft' || draft || thread.kind === 'draft'))
-  function startEdit(text = draft?.text || '', extra = {}) {
-    setEditing({ text, base: draft?.id ?? thread?.model.base ?? null, ...extra })
-    setTab('draft')
-  }
   const area = (label, value, set) => (
     <label className="block">
       {label}
@@ -208,23 +186,22 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
     </label>
   )
   return (
-    <section className={'mx-auto flex w-full flex-1 flex-col gap-4 px-4 pt-4 sm:px-6 sm:pt-6 ' + (showDraft ? 'max-w-5xl' : 'max-w-2xl')}>
+    <section className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 pt-4 sm:px-6 sm:pt-6">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
       {group && <span className="flex size-8 items-center justify-center rounded-full bg-muted"><Users aria-hidden="true" className="size-4" /></span>}
       {!group && thread?.peer && <a href={permalinkHref(thread.peer)} aria-label={'Profile for ' + publicName(thread.peer)}>
         <AuthorAvatar name={publicName(thread.peer)} image={profileOf(thread.peer)?.image?.value} />
       </a>}
       <h1 className="text-xl font-semibold">
-        {requesting ? 'Message requests' : joining ? 'Join a private thread' : heading ? (pane === 'draft' ? `Draft with ${heading}` : heading) : pane === 'draft' ? 'Shared draft' : 'Private conversation'}
+        {requesting ? 'Message requests' : joining ? 'Join a private thread' : heading || 'Private conversation'}
       </h1>
       <PrivateBadge />
       {thread && <PrivateMembers thread={thread} author={author} profiles={profiles} devices={members} nameOf={memberName} group={group} busy={busy}
         onStartGroup={startGroup}
-        onAdd={(people, share) => run(() => addPeople(author, id, people, { share }), false)}
+        onAdd={(people) => run(() => addPeople(author, id, people), false)}
         onRemove={(key) => run(() => removePerson(author, id, key), false)}
         onRemoveDevice={(key, device) => run((api) => api.remove(id, key, device))}
         onLeave={() => run(() => leaveThread(author, id), false)}
-        onRole={(key, role) => send({ type: 'role', author: key, role })}
         onRename={(text) => send({ type: 'title', text })}>
         <div className="space-y-3 pt-3">
           <p className="text-muted-foreground">For agents, or anyone whose app cannot be reached. Ask for their join request, then send back the invitation privately.</p>
@@ -235,28 +212,6 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                     onChange={(e) => setRecipient(e.target.value)}
                   />
                   {area('Invitee’s join request', offer, setOffer)}
-                  <label>
-                    Role{' '}
-                    <select value={role} onChange={(e) => setRole(e.target.value)}>
-                      <option>member</option>
-                      <option>editor</option>
-                    </select>
-                  </label>
-                  {draft && (
-                    <label className="block">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(share)}
-                        onChange={(e) => setShare(e.target.checked ? { ...draft } : null)}
-                      />{' '}
-                      Share this draft revision
-                      {share && (
-                        <span className="block whitespace-pre-wrap">
-                          {share.id} · {share.text}
-                        </span>
-                      )}
-                    </label>
-                  )}
                   <label className="block">
                     <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />{' '}
                     Approve replacement for a revoked client
@@ -264,7 +219,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                   <Button
                     onClick={() =>
                       run(async () =>
-                        setTicket(await inviteByCode(author, id, { offer: offer.trim(), recipient: recipient.trim(), role, share, replace })),
+                        setTicket(await inviteByCode(author, id, { offer: offer.trim(), recipient: recipient.trim(), replace })),
                       false)
                     }
                   >
@@ -287,7 +242,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
               ? `This invitation can't be delivered. Start again from ${thread.peerName || 'their'}${thread.peerName ? '’s' : ''} profile.`
               : thread.start.ticket
                 ? `The invitation to ${thread.peerName || 'them'} hasn't been delivered yet. It will retry automatically.`
-                : `${thread.peerName || 'This person'} ${thread.start.code === 'not-enabled' ? "hasn't turned on private messages yet" : "can't be reached yet"}. ${thread.kind === 'draft' ? 'Start writing now and they can join' : 'Write now and it sends'} when they can be reached. Keep this browser’s data, and open the app now and then.`}
+                : `${thread.peerName || 'This person'} ${thread.start.code === 'not-enabled' ? "hasn't turned on private messages yet" : "can't be reached yet"}. Write now and it sends when they can be reached. Keep this browser’s data, and open the app now and then.`}
           </p>
           {thread.start.error && thread.start.code !== 'not-enabled' && <p className="text-sm text-muted-foreground">{thread.start.error}</p>}
           {!thread.start.failed && (
@@ -299,7 +254,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
       )}
       {thread?.unsent?.text && (
         <div>
-          <h2>Unsent edit</h2>
+          <h2>Unsent message</h2>
           <p className="whitespace-pre-wrap">{thread.unsent.text}</p>
         </div>
       )}
@@ -307,7 +262,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
         <Button onClick={choose}>Choose identity</Button>
       ) : requesting ? (
         <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">People who started a conversation or draft with you from your profile. Accepting joins with this device; declining sends nothing back.</p>
+          <p className="text-sm text-muted-foreground">People who started a conversation with you from your profile. Accepting joins with this device; declining sends nothing back.</p>
           {!requests.length && <p>No requests.</p>}
           {requests.map((request) => {
             // The name in the invitation is only a claim. Use their signed profile and show the key.
@@ -317,7 +272,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
             const others = members.length > 0 && ' with ' + peopleNames(members.map((key) => profiles?.get(key)?.name?.value || shortPublicKey(key)))
             return (
               <div key={request.id} className={section}>
-                <p><strong>{profileName || shortKey}</strong>{profileName && <small className="text-muted-foreground" title={request.owner}> {shortKey}</small>} wants to {request.kind === 'draft' ? 'draft with you' : others ? 'add you to a group' : 'message you'}{others}</p>
+                <p><strong>{profileName || shortKey}</strong>{profileName && <small className="text-muted-foreground" title={request.owner}> {shortKey}</small>} wants to {others ? 'add you to a group' : 'message you'}{others}</p>
                 <div className="flex gap-2">
                   <Button disabled={busy} onClick={async () => {
                     setBusy(true); setError('')
@@ -373,25 +328,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
       ) : (
         thread && (
           <>
-            <div className="flex gap-2">
-              <Button variant={pane === 'conversation' ? 'secondary' : 'ghost'} aria-pressed={pane === 'conversation'} onClick={() => setTab('conversation')}>
-                <MessagesSquare aria-hidden="true" />Conversation
-              </Button>
-              {(editor || draft) && (
-                <Button
-                  variant={pane === 'draft' ? 'secondary' : 'ghost'}
-                  aria-pressed={pane === 'draft'}
-                  onClick={() => {
-                    if (draft || editing) setTab('draft')
-                    else startEdit()
-                  }}
-                >
-                  <FileText aria-hidden="true" />{draft || thread.kind === 'draft' ? 'Draft' : 'Add draft'}
-                </Button>
-              )}
-            </div>
-            <div className={'grid flex-1 gap-4' + (showDraft ? ' md:grid-cols-2' : '')}>
-              <div className={'min-w-0 flex-col gap-3 ' + (pane === 'conversation' ? 'flex' : 'hidden md:flex')}>
+            <div className="flex min-w-0 flex-1 flex-col gap-3">
                 <h2 className="sr-only">Messages</h2>
                 {!messageCount && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Lock aria-hidden="true" className="size-4" />Only people in this conversation can read what you write here.</p>}
                 <ol aria-label="Private messages" className="space-y-3">
@@ -438,141 +375,6 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                   </CardFooter>
                 </Card>
                 </div>
-              </div>
-              <fieldset disabled={busy || thread.blockedEpoch} className={showDraft ? 'min-w-0 pb-4' : 'hidden'}>
-              {showDraft && (
-                <div className={section + (pane === 'draft' ? '' : ' hidden md:block')}>
-                  <h2 className="font-semibold">Draft</h2>
-                  {draft?.author && <p className="text-xs text-muted-foreground">Saved by {nameOf(draft.author)} · <PrivateTime at={draft.at} /></p>}
-                  {!editing && <p className="whitespace-pre-wrap break-words">{draft?.text}</p>}
-                  {editing && (editing.conflict || editing.suggestion) && (
-                    <div>
-                      <h3>Current revision</h3>
-                      <p className="whitespace-pre-wrap">{draft?.text}</p>
-                    </div>
-                  )}
-                  {editing ? (
-                    <>
-                      {area('Draft text', editing.text, (text) => setEditing({ ...editing, text }))}
-                      <Button
-                        onClick={() =>
-                          run(async (api) => {
-                            await api.send(id, { ...editing, type: editor ? 'save' : 'suggest' })
-                            setEditing(null)
-                          })
-                        }
-                      >
-                        {editor ? 'Save revision' : 'Submit suggestion'}
-                      </Button>
-                      <Button variant="ghost" onClick={() => setEditing(null)}>
-                        Cancel
-                      </Button>
-                    </>
-                  ) : (
-                    (editor || draft) && (
-                      <Button onClick={() => startEdit()}>{editor ? 'Edit draft' : 'Suggest changes'}</Button>
-                    )
-                  )}
-                  {thread.model.suggestions.map((s) => (
-                    <div key={s.id}>
-                      <p className="whitespace-pre-wrap">{s.text}</p>
-                      {editor && (
-                        <>
-                          <Button variant="outline" onClick={() => startEdit(s.text, { suggestion: s.id })}>
-                            {s.base === draft?.id ? 'Review suggestion' : 'Review stale suggestion'}
-                          </Button>
-                          <Button variant="ghost" onClick={() => send({ type: 'dismiss', suggestion: s.id })}>
-                            Reject
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  ))}
-                  {thread.model.conflicts.map((c) => (
-                    <div key={c.id}>
-                      <p>Conflicting revision</p>
-                      <p className="whitespace-pre-wrap">{c.text}</p>
-                      {editor && (
-                        <Button onClick={() => startEdit(c.text, { conflict: c.id })}>Resolve edit</Button>
-                      )}{' '}
-                      {editor && (
-                        <Button variant="ghost" onClick={() => send({ type: 'discard', conflict: c.id })}>
-                          Discard edit
-                        </Button>
-                      )}
-                    </div>
-                  ))}
-                  {canPublish && (
-                    <Button variant="outline" onClick={() => setPreview({ ...draft })}>
-                      Preview public post
-                    </Button>
-                  )}
-                  {preview && canPublish && (
-                    <div>
-                      <p>Public post preview</p>
-                      <p className="whitespace-pre-wrap">{preview.text}</p>
-                      <Button
-                        onClick={() =>
-                          run(async (_api, db) => {
-                            const key = 'post:' + id
-                            const existing = await db.get('local', key)
-                            if (existing?.pending || existing?.revision === preview.id)
-                              throw Error('Publication already staged')
-                            const result = await publishPost(
-                              hostedPreview,
-                              author,
-                              preview.text,
-                              {},
-                              {
-                                privateRevision: preview.id,
-                                onStaged: async (r) => {
-                                  const link = { id: r.id, revision: preview.id, pending: true }
-                                  await db.put('local', link, key)
-                                  setPublication(link)
-                                },
-                              },
-                            )
-                            const link = {
-                              id: result.id,
-                              revision: preview.id,
-                              pending: result.relayed !== true,
-                            }
-                            await db.put('local', link, key)
-                            setPublication(link)
-                            setPreview(null)
-                          })
-                        }
-                      >
-                        Publish post
-                      </Button>
-                      <Button variant="ghost" onClick={() => setPreview(null)}>
-                        Cancel
-                      </Button>
-                    </div>
-                  )}
-                  {publication && (
-                    <p>
-                      {publication.pending ? (
-                        <Button
-                          onClick={() =>
-                            run(async (_api, db) => {
-                              const sent = await retryPost(hostedPreview)
-                              if (sent && sent.id !== publication.id)
-                                throw Error('An earlier pending post was retried. Retry again.')
-                              await db.put('local', { ...publication, pending: false }, 'post:' + id)
-                            })
-                          }
-                        >
-                          Retry signed post
-                        </Button>
-                      ) : (
-                        'Published post ' + publication.id
-                      )}
-                    </p>
-                  )}
-                </div>
-              )}
-              </fieldset>
             </div>
           </>
         )

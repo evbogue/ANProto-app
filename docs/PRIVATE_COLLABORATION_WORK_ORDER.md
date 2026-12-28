@@ -1,5 +1,7 @@
 # Private conversations and shared drafts work order
 
+**Status, 28 December 2026:** Shared drafts were removed at Ev's request. The last commit with them is `8d13d087`. Everything below about drafts, editors, suggestions, snapshots and publishing describes that removed version. [Private Workspaces](PRIVATE_WORKSPACES.md) describes the current behavior.
+
 ## Outcome
 
 Add **New conversation** and **New shared draft** to the existing Workspaces sidebar that the navbar’s **Workspaces** button opens and closes. Put both actions in `WorkspaceSidebar` in `anproto-app/src/App.jsx`, including its mobile drawer. Both create the same kind of private thread. A conversation opens on messages with an **Add draft** action. A shared draft opens on the editor with the conversation alongside it. Start with one draft per thread. On mobile, let people switch between the conversation and editor.

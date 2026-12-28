@@ -943,13 +943,13 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
               <FollowButton name={profileName} selected={follows.has(route.id)} onClick={() => choose(route.id, !follows.has(route.id))} />}
             onMessage={!readOnly && route.id !== identity
               ? event => beginComposition('message', null, '', event, route.id) : undefined}
-            onPrivate={!readOnly && route.id !== identity ? async kind => {
+            onPrivate={!readOnly && route.id !== identity ? async () => {
               if (!identity) { onChooseKey?.(); return }
               try {
                 const { startPrivateWith } = await import('./private-browser')
                 const thread = await startPrivateWith(identity, {
                   peer: route.id, peerName: profileName, ownerName: ownName || name.trim(),
-                  advertisement: profile?.private?.value, kind,
+                  advertisement: profile?.private?.value,
                 })
                 window.dispatchEvent(new Event('private-threads-changed'))
                 location.hash = 'private/' + thread.id

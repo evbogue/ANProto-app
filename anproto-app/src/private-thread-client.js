@@ -58,7 +58,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
   }
   // Extra fields are saved with the thread from its first write, so an
   // interrupted start always knows whom it was for.
-  async function create(kind, extra = {}) {
+  async function create(extra = {}) {
     const token = random(),
       id = await hash(token)
     const thread = {
@@ -69,7 +69,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       pos: 0,
       model: newThread(author),
       group: await mls.startGroup(client, id),
-      kind,
+      kind: 'conversation',
       invites: {},
       revoked: [],
     }
@@ -148,7 +148,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
         t.unsent = event
         delete t.retryEvent
         await save(id, t)
-        throw Error('Membership or permissions changed. Your unsent edit is saved on this device.')
+        throw Error('Membership or permissions changed. Your unsent message is saved on this device.')
       }
       const sealed = await mls.seal(structuredClone(t.group), event)
       delete t.retryEvent
@@ -213,12 +213,9 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     }
     return t
   }
-  async function invite(id, offer, recipient, role, share, approveReplacement = false) {
+  async function invite(id, offer, recipient, approveReplacement = false) {
     let t = await sync(id)
     if (!t.manager || t.model.owner !== author) throw Error('Only the owner can invite clients')
-    if (share && (share.id !== t.model.draft?.id || share.text !== t.model.draft.text))
-      throw Error('The draft changed. Review the snapshot again.')
-    if (!['editor', 'member'].includes(role)) throw Error('Invalid invitation role')
     const change = await mls.addClient(structuredClone(t.group), offer, recipient)
     const prior = await mls.roster(t.group)
     const added = (await mls.roster(change.newState)).find(
@@ -229,20 +226,19 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       throw Error('Explicitly approve this replacement client')
     const roles = {
       ...t.model.roles,
-      [recipient]: recipient === author ? 'owner' : t.model.roles[recipient] || role,
+      [recipient]: recipient === author ? 'owner' : 'member',
     }
     const welcome = mls.pack(change.welcome)
     const controls = []
     if (recipient !== author) controls.push({ type: 'role', author: recipient, role: roles[recipient] })
     // The name goes to the new member encrypted, never in the invitation the relay can read.
     if (t.model.isGroup) controls.push({ type: 'title', text: t.model.title || '' })
-    if (share) controls.push({ type: 'snapshot', text: share.text, revision: share.id, at: share.at })
     t = await stage(t, {
       next: change.newState,
       rejectedState: change.newStateOnReject,
       envelope: mls.pack(change.commit),
       controls,
-      invite: { key: added.key, welcome, recipient, roles, base: t.model.draft?.id ?? null, offerHash: await hash(offer) },
+      invite: { key: added.key, welcome, recipient, roles, offerHash: await hash(offer) },
     })
     return invitation(t, added.key)
   }
@@ -268,7 +264,6 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     if (!roomFrom(group, data.id)) throw Error('Unexpected group')
     const model = newThread(expectedOwner)
     model.roles = data.roles
-    model.base = data.base
     if (former) {
       // What this device already received stays. The time away leaves a gap.
       model.messages = former.messages
@@ -282,7 +277,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       group,
       pos: data.pos,
       model,
-      kind: data.kind === 'draft' ? 'draft' : 'conversation',
+      kind: 'conversation',
       origin: data.origin,
       peer: expectedOwner,
       clientKey: data.key,

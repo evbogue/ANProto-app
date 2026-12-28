@@ -22,14 +22,7 @@ async function store(author) {
     close: () => db.close(),
   }
 }
-const titleOf = (t) =>
-  t.peerName
-    ? t.kind === 'draft'
-      ? `Draft with ${t.peerName}`
-      : t.peerName
-    : t.kind === 'draft'
-      ? 'Shared draft'
-      : 'Private conversation'
+const titleOf = (t) => t.peerName || 'Private conversation'
 export function othersIn(t, author) {
   const others = new Set([t.model.owner, ...Object.keys(t.model.roles), ...Object.keys(t.adding || {})])
   others.delete(author)
@@ -39,13 +32,10 @@ export const isGroup = (t, author) => Boolean(t.model.isGroup) || othersIn(t, au
 // Counts what others added since this device last showed the thread.
 function unreadIn(t, author) {
   if (t.seen === undefined) return 0
-  const { messages, draft } = t.model
-  const edited = draft?.author && draft.author !== author && draft.id !== t.seenDraft
-  return messages.slice(t.seen).filter((message) => message.author !== author).length + (edited ? 1 : 0)
+  return t.model.messages.slice(t.seen).filter((message) => message.author !== author).length
 }
 function markSeen(t) {
   t.seen = t.model.messages.length
-  t.seenDraft = t.model.draft?.id
 }
 async function updateThread(author, id, change) {
   return withThread(author, async (_api, db) => {
@@ -92,7 +82,7 @@ export async function privateThreads(author) {
     for (const id of await db.keys()) {
       const t = await db.get('threads', id)
       if (t) summaries.push({
-        id, title: titleOf(t), name: t.model.title || '', others: isGroup(t, author) ? othersIn(t, author) : null, kind: t.kind, peer: t.peer, archived: Boolean(t.archived),
+        id, title: titleOf(t), name: t.model.title || '', others: isGroup(t, author) ? othersIn(t, author) : null, peer: t.peer, archived: Boolean(t.archived),
         unread: unreadIn(t, author), active: t.active || 0,
       })
     }
@@ -254,12 +244,9 @@ async function deliver(api, db, id, peer, inboxOf) {
             Object.assign(slot, { inbox, offer, claimed: Date.now() })
           })
         }
-        const { offer, share } = slotOf(thread)
+        const { offer } = slotOf(thread)
         try {
-          // Someone a draft was started with sees what was saved for them. Anyone
-          // added later sees it only if the owner chose that.
-          const snapshot = first(thread) || share ? thread.model.draft : null
-          await api.invite(id, offer, peer, thread.kind === 'draft' ? 'editor' : 'member', snapshot, !first(thread))
+          await api.invite(id, offer, peer, !first(thread))
         } catch (error) {
           thread = await db.get('threads', id)
           // Nothing was staged and the relay answered: the package itself is unusable.
@@ -325,10 +312,10 @@ export const unqueueMessage = (author, id, key) =>
     if (waiting(t)) t.outbox = (t.outbox || []).filter((item) => item.key !== key)
   })
 
-// Profile Message / Draft with…: no keys are copied by either person; first
+// Profile Message: no keys are copied by either person; first
 // contact lands as a request on their side. The thread opens even while its
 // invitation is still on the way, and says so.
-// The two-person thread of this kind with `peer`, however it began. A group, or a
+// The two-person thread with `peer`, however it began. A group, or a
 // thread either side was removed from, is not a direct conversation with them.
 function isDirect(t, author, peer) {
   if (t.blockedEpoch || isGroup(t, author)) return false
@@ -336,12 +323,12 @@ function isDirect(t, author, peer) {
   if (others.length) return others[0] === peer
   return t.peer === peer && !t.model.left?.[peer] && !t.revoked?.some((client) => client.author === peer)
 }
-export async function startPrivateWith(author, { peer, peerName, ownerName, advertisement, kind }) {
+export async function startPrivateWith(author, { peer, peerName, ownerName, advertisement }) {
   return withThread(author, async (api, db) => {
     const threads = []
     for (const id of await db.keys()) {
       const t = await db.get('threads', id)
-      if (t?.kind === kind && !t.start?.failed && isDirect(t, author, peer)) threads.push(t)
+      if (t && !t.start?.failed && isDirect(t, author, peer)) threads.push(t)
     }
     for (const existing of threads.sort((a, b) => (b.active || 0) - (a.active || 0))) {
       const { id } = existing
@@ -357,7 +344,7 @@ export async function startPrivateWith(author, { peer, peerName, ownerName, adve
       return resumeStart(api, db, id, () => advertisement?.inbox)
     }
     // Without an advertisement, watch this site's inbox until they turn messages on.
-    const thread = await api.create(kind, {
+    const thread = await api.create({
       peer, peerName, ownerName, seen: 0, active: Date.now(),
       start: { inbox: advertisement?.inbox || location.origin },
     })
@@ -365,13 +352,13 @@ export async function startPrivateWith(author, { peer, peerName, ownerName, adve
   })
 }
 
-const invitees = (people, share) => Object.fromEntries(
-  people.map(({ key, name, inbox }) => [key, { name, inbox: inbox || location.origin, ...(share ? { share } : {}) }]))
+const invitees = (people) => Object.fromEntries(
+  people.map(({ key, name, inbox }) => [key, { name, inbox: inbox || location.origin }]))
 
 // A group is always a new thread, so nothing said one-to-one can reach it.
 export async function startGroupWith(author, { people, ownerName, title = '' }) {
   return withThread(author, async (api, db) => {
-    const { id } = await api.create('conversation', { ownerName, seen: 0, active: Date.now(), adding: invitees(people) })
+    const { id } = await api.create({ ownerName, seen: 0, active: Date.now(), adding: invitees(people) })
     await api.send(id, { type: 'title', text: title })
     return resumeAll(api, db, id)
   })
@@ -379,17 +366,17 @@ export async function startGroupWith(author, { people, ownerName, title = '' }) 
 // A one-to-one conversation stays one-to-one, whichever way someone is invited.
 function assertCanGrow(t, author, key) {
   const others = othersIn(t, author)
-  if (t.kind === 'conversation' && !isGroup(t, author) && others.length && !others.includes(key))
+  if (!isGroup(t, author) && others.length && !others.includes(key))
     throw Error('This conversation stays between the two of you. Start a group to include someone else.')
 }
-export async function inviteByCode(author, id, { offer, recipient, role, share, replace }) {
+export async function inviteByCode(author, id, { offer, recipient, replace }) {
   return withThread(author, async (api) => {
     assertCanGrow(await api.sync(id), author, recipient)
-    return api.invite(id, offer, recipient, role, share, replace)
+    return api.invite(id, offer, recipient, replace)
   })
 }
 // New members join at the next epoch and hold no key for anything before it.
-export async function addPeople(author, id, people, { share = false } = {}) {
+export async function addPeople(author, id, people) {
   return withThread(author, async (api, db) => {
     let t = await api.sync(id)
     if (!t.manager) throw Error('Only the owner can add people')
@@ -397,7 +384,7 @@ export async function addPeople(author, id, people, { share = false } = {}) {
     for (const { key } of people) // An undeliverable invitation holds a seat nobody can take.
       if (t.adding?.[key]?.failed && t.model.roles[key]) t = await api.remove(id, key)
     const wanted = people.filter(({ key }) => key !== author && !t.model.roles[key])
-    t.adding = { ...t.adding, ...invitees(wanted, share) }
+    t.adding = { ...t.adding, ...invitees(wanted) }
     await db.put('threads', t, id)
     return resumeAll(api, db, id)
   })
@@ -454,7 +441,7 @@ export async function pollPrivateInbox(author, inboxOf) {
       if (!(await heldPackage(db, data.offerHash))) continue
       await db.put(
         'local',
-        { ticket: deposit.ticket, owner: data.owner, kind: data.kind === 'draft' ? 'draft' : 'conversation', received: deposit.created },
+        { ticket: deposit.ticket, owner: data.owner, received: deposit.created },
         'request:' + deposit.id,
       )
       acked.push(deposit.id)

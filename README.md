@@ -7,7 +7,7 @@ ANProto App is the source of truth for the shared ANProto experience. It brings 
 ## Start here
 
 - [ANProto App development and features](anproto-app/README.md) covers setup, Social, Workspace, and configuration.
-- [Private Workspaces](docs/PRIVATE_WORKSPACES.md) covers conversations, shared drafts, client enrollment, and the agent interface.
+- [Private Workspaces](docs/PRIVATE_WORKSPACES.md) covers conversations, groups, client enrollment, and the agent interface.
 - [Runtime and releases](docs/RUNTIME_OPERATIONS.md#anproto-app-runtime) covers the standalone app server and the existing rollout environment at shadcn.anproto.com.
 - [Shared runtime](shared/README.md) covers the server and browser modules used by ANProto App and its public share pages.
 

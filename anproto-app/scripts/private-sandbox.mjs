@@ -94,9 +94,9 @@ async function runBot(name, keypair, bots) {
   async function inviteTo(person) {
     try {
       const { offer } = await claimPackage(origin, person)
-      const { id } = await api.create('conversation', { ownerName: name })
+      const { id } = await api.create({ ownerName: name })
       await api.send(id, { type: 'title', text: name + '’s group' })
-      await depositTicket(origin, person, await api.invite(id, offer, person, 'member', null))
+      await depositTicket(origin, person, await api.invite(id, offer, person))
       await say(id, 'Welcome to my group. Open Members to leave it.')
       return 'Done. Look under Requests in Workspaces.'
     } catch (error) {

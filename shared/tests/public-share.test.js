@@ -197,7 +197,7 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert(profileHTML.includes('My site'))
   assert(profileHTML.includes('Join the conversation'))
   assert(profileHTML.includes('>Message</a>'))
-  assert(profileHTML.includes('>Draft</a>'))
+  assert(!profileHTML.includes('>Draft</a>'))
   assert(profileHTML.includes('href="/?enter=shared&amp;interact=follow#' + reply.author + '"'))
   assert(profileHTML.includes('/anproto-app-512.png?v=2'))
   assert(!profileHTML.includes('/wiredove-share-bird.png'))

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Clock, Crown, Ellipsis, Lock, LogOut, PenLine, Pencil, UserCheck, UserMinus, UserPlus, Users } from 'lucide-react'
+import { Clock, Crown, Ellipsis, Lock, LogOut, Pencil, UserCheck, UserMinus, UserPlus, Users } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -21,8 +21,6 @@ export function PrivateNotice({ entry, nameOf, owner, isGroup }) {
     joined: [UserCheck, `${name} joined`],
     removed: [UserMinus, `${nameOf(owner)} removed ${you ? 'you' : name}`],
     left: [LogOut, `${name} left`],
-    editor: [PenLine, `${name} can edit the draft`],
-    member: [PenLine, `${name} can no longer edit the draft`],
     title: [Pencil, `${nameOf(owner)} named the group “${entry.text}”`],
     here: isGroup ? [Lock, 'You can’t see messages from before you were added.'] : [],
     returned: [Lock, 'You were added back. You can’t see messages sent while you were away.'],
@@ -33,7 +31,7 @@ export function PrivateNotice({ entry, nameOf, owner, isGroup }) {
   </p>
 }
 
-export function PrivateMembers({ thread, author, profiles, devices, nameOf, group, busy, onAdd, onStartGroup, onRemove, onRemoveDevice, onRole, onRename, onLeave, children }) {
+export function PrivateMembers({ thread, author, profiles, devices, nameOf, group, busy, onAdd, onStartGroup, onRemove, onRemoveDevice, onRename, onLeave, children }) {
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState(null)
   const [name, setName] = useState(null)
@@ -44,7 +42,7 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
   const keys = [...new Set([model.owner, ...Object.keys(model.roles), ...Object.keys(pending)])]
   const earlier = model.messages.length
   // A one-to-one conversation never grows. Adding someone starts a group instead.
-  const direct = thread.kind === 'conversation' && !group && keys.length === 2
+  const direct = !group && keys.length === 2
   const peer = direct && keys.find((key) => key !== author)
   const canAdd = !thread.blockedEpoch && (direct || manage)
 
@@ -61,10 +59,7 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
   const close = () => setAdding(false)
   const actions = direct
     ? [{ label: 'Start group', run: async (people) => { if (await onStartGroup([peer], people)) close() } }]
-    : model.draft
-      ? [{ label: 'Add without the draft', variant: 'outline', run: async (people) => { if (await onAdd(people, false)) close() } },
-        { label: 'Add and share the draft', run: async (people) => { if (await onAdd(people, true)) close() } }]
-      : [{ label: 'Add', run: async (people) => { if (await onAdd(people, false)) close() } }]
+    : [{ label: 'Add', run: async (people) => { if (await onAdd(people)) close() } }]
 
   return <Sheet>
     <SheetTrigger asChild>
@@ -73,7 +68,7 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
     <SheetContent className="flex min-h-0 flex-col gap-0 overflow-y-auto">
       <SheetHeader>
         <SheetTitle>Members</SheetTitle>
-        <SheetDescription>Only these people can read this {thread.kind === 'draft' ? 'draft' : 'conversation'}.</SheetDescription>
+        <SheetDescription>Only these people can read this conversation.</SheetDescription>
       </SheetHeader>
       {group && manage && <form className="flex gap-2 px-4 pb-3" onSubmit={async (event) => {
         event.preventDefault()
@@ -93,7 +88,6 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
           const label = profiles?.get(key)?.name?.value || (key === author ? shortPublicKey(key) : nameOf(key))
           const mine = devices.filter((device) => device.author === key)
           const own = key === author
-          const role = model.roles[key]
           const state = status(key)
           const others = mine.filter((device) => device.key !== thread.clientKey)
           const removable = manage && !own
@@ -104,7 +98,6 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
                 <a className="truncate font-medium hover:underline focus-visible:underline" href={permalinkHref(key)}>{label}</a>
                 {own && <span className="text-xs text-muted-foreground">You</span>}
                 {key === model.owner && <Badge variant="secondary"><Crown aria-hidden="true" />Owner</Badge>}
-                {role === 'editor' && <Badge variant="outline"><PenLine aria-hidden="true" />Can edit</Badge>}
               </div>
               {state
                 ? <p className="flex items-center gap-1 text-xs text-muted-foreground"><Clock aria-hidden="true" className="size-3.5 shrink-0" />{state}</p>
@@ -115,10 +108,7 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
                 <Button variant="ghost" size="icon-sm" disabled={busy} aria-label={'Manage ' + label} title="Manage"><Ellipsis /></Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-52">
-                {removable && pending[key]?.failed && <DropdownMenuItem onSelect={() => onAdd([{ key, name: label, inbox: pending[key].inbox }], false)}><UserPlus />Invite again</DropdownMenuItem>}
-                {removable && role && (thread.kind === 'draft' || model.draft) && <DropdownMenuItem onSelect={() => onRole(key, role === 'editor' ? 'member' : 'editor')}>
-                  <PenLine />{role === 'editor' ? 'Stop draft editing' : 'Allow draft editing'}
-                </DropdownMenuItem>}
+                {removable && pending[key]?.failed && <DropdownMenuItem onSelect={() => onAdd([{ key, name: label, inbox: pending[key].inbox }])}><UserPlus />Invite again</DropdownMenuItem>}
                 {mine.length > 1 && others.map((device) => <DropdownMenuItem key={device.key} onSelect={() => setRemoving({ key, label, device: device.key })}>
                   <UserMinus />Remove device {device.key.slice(0, 6)}
                 </DropdownMenuItem>)}
@@ -133,7 +123,7 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
       </ul>
       {!direct && !thread.blockedEpoch && (author !== model.owner
         ? <div className="px-4 pt-3"><Button variant="outline" className="w-full justify-start text-destructive" disabled={busy} onClick={() => setLeaving(true)}>
-            <LogOut aria-hidden="true" />Leave {thread.kind === 'draft' ? 'draft' : 'group'}
+            <LogOut aria-hidden="true" />Leave group
           </Button></div>
         : group && <p className="px-4 py-2 text-xs text-muted-foreground">Owners can’t leave. Archive the group to hide it.</p>)}
       {!manage && !direct && !thread.blockedEpoch && <p className="px-4 py-2 text-xs text-muted-foreground">Only {nameOf(model.owner) === 'You' ? 'the device that started this' : nameOf(model.owner)} can add or remove people.</p>}
@@ -149,7 +139,7 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
       <Dialog open={leaving} onOpenChange={setLeaving}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Leave this {thread.kind === 'draft' ? 'draft' : 'group'}?</DialogTitle>
+            <DialogTitle>Leave this group?</DialogTitle>
             <DialogDescription>You keep what you already received, but can’t read or send anything new on any of your devices. Everyone will see that you left. Only {nameOf(model.owner)} can add you back.</DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-2">

@@ -72,7 +72,7 @@ async function main() {
         result = await api.send(result.id, { type: 'joined' })
         break
       case 'create':
-        result = await api.create(command.kind === 'draft' ? 'draft' : 'conversation')
+        result = await api.create()
         break
       case 'read':
         result = await api.sync(id)
@@ -86,8 +86,6 @@ async function main() {
             id,
             command.offer,
             command.recipient,
-            command.role,
-            command.snapshot,
             command.approveReplacement,
           ),
         }
