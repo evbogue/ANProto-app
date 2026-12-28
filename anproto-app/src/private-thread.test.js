@@ -241,3 +241,25 @@ test('a removed device stays out until approved, and a returning person reads on
   assert.deepEqual(await texts(a, id), ['one', 'while away', 'three', 'back'])
   assert.equal(devicesOf(state(a, id).model).length, 2, 'their other devices do not return by themselves')
 })
+
+test('an oversized waiting message is rejected before it enters the outbox', async (t) => {
+  const net = relay(t), a = await net.device()
+  const { id } = await a.api.create()
+  const key = 'a'.repeat(64)
+  await assert.rejects(a.api.send(id, { type: 'queue', key, text: 'x'.repeat(16001) }))
+  assert.equal(state(a, id).model.queued[key], undefined)
+  await a.api.send(id, { type: 'queue', key, text: 'x'.repeat(16000) })
+  assert.equal(state(a, id).model.queued[key].text.length, 16000)
+})
+
+test('a relay rejection after saving leaves one message for retry', async (t) => {
+  const net = relay(t), a = await net.device()
+  const { id } = await a.api.create()
+  a.drop = ({ method }) => { if (method === 'POST') throw Object.assign(Error('Relay rejected the message'), { status: 429 }) }
+  const result = await say(a, id, 'Keep my message')
+  assert.match(result.deliveryError, /Relay rejected/)
+  assert.equal(state(a, id).out.length, 1)
+  a.drop = null
+  assert.deepEqual(await texts(a, id), ['Keep my message'])
+  assert.equal(state(a, id).out.length, 0)
+})

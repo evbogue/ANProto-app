@@ -318,6 +318,11 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     kind: 'conversation', manager: owner === author, clientKey, model: newThread(owner), ...rest,
   })
 
+  async function prepareSend(t) {
+    await reconcile(t, true)
+    if (members(t).length && (Date.now() - t.send.renewed > renewAfter || t.send.count >= renewCount)) await renew(t)
+  }
+
   // Works offline: what is written is kept and follows once the relay answers.
   async function send(id, content) {
     const t = await open(id)
@@ -337,13 +342,15 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
         !applyEvent(structuredClone(t.model), { author, key: clientKey, trusted: true }, { at: Date.now(), ...content }, 'preview')) throw denied()
     // Someone else is here now, so nothing may wait where they could read it.
     if (content.type === 'queue' && Object.keys(t.model.roles).length) content = { ...content, type: 'message' }
-    await reconcile(t, true)
-    if (members(t).length && (Date.now() - t.send.renewed > renewAfter || t.send.count >= renewCount)) await renew(t)
+    await prepareSend(t)
     await say(t, content)
     t.active = Date.now()
     if (!enrolled(t.model, clientKey)) forget(t)
     await save(id, t)
-    await flush(t).catch((error) => { if (!lost(error)) throw error })
+    // The message is already saved. Retry the same outbox row after a relay failure.
+    await flush(t).catch((error) => {
+      t.deliveryError = lost(error) ? 'Waiting for a connection to send.' : error.message
+    })
     return t
   }
   // Send messages written before the recipient could be invited.
@@ -351,7 +358,10 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     const t = await sync(id)
     const waiting = queuedIn(t.model)
     if (waiting.length && !t.blockedEpoch && Object.keys(t.model.roles).length) {
-      for (const item of waiting) await say(t, { ...item, type: 'message' })
+      for (const item of waiting) {
+        await prepareSend(t)
+        await say(t, { ...item, type: 'message' })
+      }
       await save(id, t)
       await flush(t)
     }

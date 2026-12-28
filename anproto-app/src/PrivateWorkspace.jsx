@@ -12,7 +12,7 @@ import { peopleNames } from './private-names'
 import { PrivateMembers, PrivateNotice } from './PrivateMembers'
 import { PrivateBadge, PrivateMessage } from './PrivateMessage'
 import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, joinWithTicket, leaveThread, inviteByCode, isGroup, othersIn, startOf } from './private-browser'
-import { devicesOf, enrolled, queuedIn } from './private-events'
+import { devicesOf, enrolled, privateMessageLimit, queuedIn } from './private-events'
 
 const field = 'w-full rounded-md border bg-background p-2'
 const section = 'space-y-3 rounded-lg border p-4'
@@ -108,6 +108,10 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
   }
   async function submit() {
     if (sending || !message.trim()) return
+    if (message.length > privateMessageLimit) {
+      setError(`Messages can be up to ${privateMessageLimit.toLocaleString()} characters. Shorten your message and try again.`)
+      return
+    }
     setSending(true)
     setError('')
     try {
@@ -238,6 +242,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
       </PrivateMembers>}
       </header>
       {error && <p role="alert">{error}</p>}
+      {thread?.deliveryError && !error && <p role="status">{thread.deliveryError}</p>}
       {thread?.blockedEpoch && <p role="status">{thread.left ? 'You left.' : 'You are no longer in this conversation.'} You can still read what you received before.</p>}
       {start && (
         <div role="status" className={section}>

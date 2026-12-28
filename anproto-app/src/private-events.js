@@ -84,12 +84,14 @@ function mergeDevices(thread, sender, devices, trusted) {
 // Messages written before the other person can be invited. Only my own devices hear
 // of them. Whichever device gets through sends them, so each has a key that stays
 // the same however many devices do.
+export const privateMessageLimit = 16000
+const validMessage = (text) => typeof text === 'string' && text.length <= privateMessageLimit && Boolean(text.trim())
 const queueKey = /^[a-f0-9]{64}$/
 export const queuedIn = (thread) =>
   Object.entries(thread.queued).map(([key, item]) => ({ key, ...item })).sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1))
 function queue(thread, key, { text, reply, at }) {
   if (!queueKey.test(key) || thread.unqueued[key] || !validTime(at)) return
-  if (typeof text !== 'string' || text.length > 16000 || !text.trim()) return
+  if (!validMessage(text)) return
   thread.queued[key] = { text, reply: typeof reply === 'string' ? reply : null, at }
 }
 function unqueue(thread, key) {
@@ -130,13 +132,14 @@ export function applyEvent(thread, from, event, id) {
     return true
   }
   if (event.type === 'queue' || event.type === 'unqueue') {
-    if (!from.trusted) return false
+    if (!from.trusted || !queueKey.test(event.key)) return false
+    if (event.type === 'queue' && !validMessage(event.text)) return false
     if (event.type === 'queue') queue(thread, event.key, event)
     else unqueue(thread, event.key)
     return true
   }
   if (event.type === 'message') {
-    if (typeof event.text !== 'string' || event.text.length > 16000 || !event.text.trim()) return false
+    if (!validMessage(event.text)) return false
     if (from.trusted && event.key) unqueue(thread, event.key)
     if (thread.messages.some((message) => message.id === id)) return false
     thread.messages.push({ id, author, text: event.text, reply: typeof event.reply === 'string' ? event.reply : null, at, n: ++thread.count })
