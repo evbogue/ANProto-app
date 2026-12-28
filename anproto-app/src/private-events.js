@@ -56,6 +56,10 @@ function apply(thread, author, event, id) {
     notice(thread, { id, type: 'left', author, at })
   } else if (event.type === 'joined') {
     return true
+  } else if (event.type === 'device') {
+    // A member asks for another of their own devices. The owner's device acts on it.
+    return typeof event.offer === 'string' && event.offer.length <= 8192 &&
+      typeof event.approval === 'string' && event.approval.length <= 1024
   } else if (event.type === 'message' && validText && event.text.trim()) {
     thread.messages.push({ id, author, text: event.text, reply: event.reply || null, at })
   } else if (

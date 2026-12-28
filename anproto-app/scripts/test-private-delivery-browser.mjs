@@ -380,8 +380,68 @@ try {
     await erin.page.getByRole('button', { name: /^Members, 1/ }).waitFor()
     mark('groups and membership')
   }
-  await Promise.all([deliverAndArchive(), writeBeforeEnabled(), groups()])
-  console.log('Cross-site invitation, delivery retry and two-device routing, archiving, waiting messages and groups passed.')
+  async function ownDevices() {
+    // One identity on a laptop and a phone. Neither copies a code or accepts anything.
+    const mine = await an.gen(), theirs = await an.gen()
+    for (const [key, name] of [[mine, 'Heidi'], [theirs, 'Ivan']]) {
+      const saved = await fetch(here + '/api/application', { method: 'POST',
+        body: JSON.stringify(await createProtocol({ an, yaml }).compose(key, 'I am ' + name, { name })) })
+      assert.ok(saved.ok, await saved.text())
+    }
+    const check = page => page.evaluate(() => window.dispatchEvent(new Event('online')))
+    const say = async (page, text) => {
+      await page.getByRole('textbox', { name: 'Message', exact: true }).fill(text)
+      await page.getByRole('button', { name: 'Send message' }).click()
+      await sent(page, text).waitFor()
+    }
+    const thread = async (page, hash) => {
+      for (let i = 0; i < 40; i++) {
+        await check(page)
+        await page.waitForTimeout(250)
+        if (!(await page.locator(`a[href$="${hash}"]`).count())) continue
+        await page.goto(here + '/' + hash)
+        return page.reload() // Closes the phone's Workspaces drawer, and shows the keys were stored.
+      }
+      throw Error('The conversation never reached this device')
+    }
+    const phone = await open(here, mine, 390)
+    await enable(phone)
+    const friendPhone = await open(here, theirs, 390)
+    await enable(friendPhone)
+    const friend = await open(here, theirs)
+    await enable(friend, 40)
+    const laptop = await open(here, mine)
+    await enable(laptop, 40)
+    await laptop.goto(here + '/#' + theirs.slice(0, 44))
+    await laptop.getByRole('button', { name: 'Message', exact: true }).click()
+    await say(laptop, 'from the laptop')
+    const { hash } = new URL(laptop.url())
+    await friend.goto(here + '/#private/requests')
+    await friend.reload()
+    await friend.getByRole('button', { name: 'Accept' }).click()
+    await sent(friend, 'from the laptop').waitFor()
+    await check(laptop)
+    for (const page of [phone, friendPhone]) {
+      await showWorkspaces(page)
+      await check(friend)
+      await laptop.waitForTimeout(500)
+      await check(laptop)
+      await thread(page, hash)
+      await page.getByText('This device was added.', { exact: false }).waitFor()
+    }
+    await say(phone, 'from the phone')
+    await say(friendPhone, 'from their phone')
+    await say(laptop, 'laptop again')
+    for (const page of [laptop, phone, friend, friendPhone])
+      for (const text of ['from the phone', 'from their phone', 'laptop again']) await sent(page, text).waitFor()
+    await shot(phone, 'own-device-phone')
+    await laptop.getByRole('button', { name: /^Members, 2/ }).click()
+    assert.equal(await laptop.getByText('· 2 devices', { exact: false }).count(), 2)
+    await shot(laptop, 'own-device-laptop')
+    mark('two devices each, exchanging keys by themselves')
+  }
+  await Promise.all([deliverAndArchive(), writeBeforeEnabled(), groups(), ownDevices()])
+  console.log('Cross-site invitation, delivery retry and two-device routing, key exchange between own devices, archiving, waiting messages and groups passed.')
 } finally {
   await browser?.close()
   for (const app of apps) if (app.exitCode === null && app.signalCode === null) {

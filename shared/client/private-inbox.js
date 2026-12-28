@@ -45,6 +45,8 @@ export function privateInboxClient({ inbox, author, keypair, request = fetch }) 
     setAccepting: (accepting) => call('accepting', { accepting }, true),
     ack: (ids) => call('ack', { ids }, true),
     claim: () => call('claim', {}),
+    // A package of one other device of this same identity, to share a conversation with it.
+    claimOwn: (device, target) => call('claim-own', { device, target }, true),
     deposit: (ticket) => call('deposit', { ticket }),
   }
 }

@@ -207,7 +207,8 @@ export default function App() {
   }
   // Groups are named here because only the app knows everyone's profile.
   const namedThreads = (threadList?.identity === identity ? threadList?.threads || [] : []).map(thread => thread.others
-    ? { ...thread, title: thread.name || peopleNames(thread.others.map(key => profiles?.get(key)?.name?.value || shortPublicKey(key))) || 'Private group' } : thread)
+    ? { ...thread, title: thread.name || peopleNames(thread.others.map(key => profiles?.get(key)?.name?.value || shortPublicKey(key))) || 'Private group' }
+    : thread.unnamed && thread.peer ? { ...thread, title: profiles?.get(thread.peer)?.name?.value || shortPublicKey(thread.peer) } : thread)
   async function startPrivate(peer, peerName) {
     try {
       const { withThread, startPrivateWith } = await import('./private-browser')

@@ -13,13 +13,26 @@ Private messages are on by default. Once someone has an identity, each of their 
 ### Delivery
 
 - Each device keeps 20 packages in the pool, valid for 90 days, and tops them up whenever the app checks its inbox (on load, every minute while visible, and on reconnect). The relay hands out each package once and refuses to take a claimed one back.
-- An invitation goes to the device that checked in most recently. Other devices of the same identity do not see it. A pending invitation expires from the relay after 30 days.
+- An invitation goes to the device that checked in most recently. Other devices of the same identity do not see the request, but they get the conversation once it is accepted. A pending invitation expires from the relay after 30 days.
 - The relay accepts one deposit per claimed package. Clients verify the owner's signature before showing a request, and show the name from the owner's signed profile together with their key.
 - A thread opens even if its invitation has not been delivered. It says so and keeps retrying.
 - Messages to someone who has not opened an updated app yet, or who turned new conversations off, wait in the sender's browser and follow the invitation once they can be reached.
 - The app fetches new activity for every thread when it checks its inbox, and shows unread counts in Workspaces.
 - Archiving hides a thread on this device only and tells nobody. It returns when someone else writes, or when you write in it.
 - Members can join from a different site than the owner's: the thread stays on the relay where it was created.
+
+### Your own devices
+
+Devices signed in with the same ANProto identity on the same site share conversations by themselves. Nothing is accepted or copied.
+
+- Each device learns of the others from the relay's signed `poll`, and claims one of their packages with a signed `claim-own`. Only the identity itself can do either. Devices not seen for 30 days are skipped.
+- The device that started a conversation adds its siblings directly. Any other device sends an encrypted `device` event with the sibling's package and a signed approval, and the owner's device adds it at its next check. If the owner's device is away, the new device waits.
+- A device joins without asking only when the owner is the same identity, or the invitation carries an approval signed by that identity for that thread and package. Everything else stays a request.
+- A new device reads from the epoch that adds it. Earlier messages stay on the devices that received them.
+- A device the owner removed is not added again. When a person is removed and later invited again, their devices follow.
+- Turning new conversations off does not stop this. The relay keeps refusing claims from other people.
+- Devices using different sites do not find each other yet. Each checks only the inbox of the site it is on.
+- Anyone holding the identity key can add a device this way. **Members** shows the number of devices for each person.
 
 ### Messages
 
@@ -68,3 +81,7 @@ node anproto-app/scripts/private-workspace-agent.mjs "$RELAY_ORIGIN" "$PRIVATE_S
 To try it by hand, build the app and run `node anproto-app/scripts/private-sandbox.mjs`. It serves a disposable copy at `http://localhost:8820` with public relays blocked and a sample person who answers.
 
 Run `npm --prefix anproto-app test` for disposable-identity checks covering membership changes, interrupted writes and simultaneous messages. Build with `npm --prefix anproto-app run build`, then run `node anproto-app/scripts/test-private-workspaces-browser.mjs` from the checkout. Run `node anproto-app/scripts/test-private-delivery-browser.mjs` as well: it covers two sites, two devices for one identity, and an interrupted delivery against disposable servers. The browser fixture uses a local ordering service. It exercises the navbar panel at desktop and mobile widths, and a separate agent process.
+
+## Design source
+
+The source for multi-device design is [Distributed MLS](https://www.ietf.org/archive/id/draft-xue-distributed-mls-02.html). The app does not implement it yet. See [the comparison and proposed design](DISTRIBUTED_MLS.md).

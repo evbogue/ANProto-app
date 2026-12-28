@@ -20,6 +20,7 @@ const claimMargin = 2 * day // Leave a sender time to finish an interrupted star
 const legacyLifetime = 14 * day // Uploads without an expiry, from older clients.
 const maxLifetime = 100 * day
 const depositLifetime = 30 * day
+const deviceActive = 30 * day // Devices away longer are not offered to the others.
 const authorId = /^[A-Za-z0-9+/]{43}=$/
 const digest = (value) => createHash('sha256').update(value).digest('hex')
 const headers = {
@@ -92,7 +93,7 @@ export function privateInbox(directory) {
     const sql = database()
     if (request.method === 'GET' && action === 'status') {
       const known = sql.prepare('SELECT author FROM inboxes WHERE author=?').get(author)
-      return reply({ enabled: Boolean(known), packages: claimable(sql, author) })
+      return reply({ enabled: Boolean(known), packages: isClosed(sql, author) ? 0 : claimable(sql, author) })
     }
     if (request.method !== 'POST') return reply({}, 405)
     const body = await request.text()
@@ -169,7 +170,7 @@ export function privateInbox(directory) {
       }
       return reply({ id })
     }
-    if (!['packages', 'poll', 'ack', 'accepting'].includes(action)) return reply({}, 404)
+    if (!['packages', 'poll', 'ack', 'accepting', 'claim-own'].includes(action)) return reply({}, 404)
     // The proof signs the body without the proof itself.
     const { proof, timestamp, ...unsigned } = data
     if (!(await authorized(action, author, JSON.stringify(unsigned), proof, timestamp))) return reply({}, 403)
@@ -191,7 +192,7 @@ export function privateInbox(directory) {
       return reply({ closed: !data.accepting })
     }
     if (action === 'packages') {
-      if (isClosed(sql, author)) return reply({ error: 'closed' }, 403)
+      // Kept while closed too: claims are refused, but the person's own devices still need them.
       const now = Date.now()
       const offers = (Array.isArray(data.packages) ? data.packages : []).map((item) =>
         typeof item === 'string' ? { offer: item, expires: now + legacyLifetime } : item)
@@ -220,8 +221,38 @@ export function privateInbox(directory) {
       }
       return reply({ packages: claimable(sql, author), available: claimable(sql, author, device) })
     }
+    if (action === 'claim-own') {
+      // Works while the inbox is closed to others: no new person is involved.
+      if (!device || !/^[a-f0-9]{64}$/.test(data.target)) return reply({}, 400)
+      const now = Date.now()
+      sql.exec('BEGIN IMMEDIATE')
+      try {
+        const pkg = sql
+          .prepare(`SELECT p.offer ${pool} WHERE p.author=? AND o.device=? AND ${expiry}>? ORDER BY p.created LIMIT 1`)
+          .get(author, data.target, now + claimMargin)
+        if (pkg) {
+          sql.prepare('DELETE FROM packages WHERE author=? AND offer=?').run(author, pkg.offer)
+          sql.prepare('UPDATE offers SET claimed=? WHERE author=? AND hash=?').run(now, author, digest(pkg.offer))
+        }
+        sql.exec('COMMIT')
+        return pkg ? reply({ offer: pkg.offer }) : reply({ error: 'exhausted' }, 404)
+      } catch (error) {
+        sql.exec('ROLLBACK')
+        throw error
+      }
+    }
     if (action === 'poll') {
+      const now = Date.now()
       return reply({
+        // Other devices of this identity that can be given keys. Only the identity itself may ask.
+        devices: device
+          ? sql
+            .prepare(
+              `SELECT DISTINCT d.device ${pool} JOIN devices d ON d.author=p.author AND d.device=o.device
+              WHERE p.author=? AND d.device<>? AND d.seen>? AND ${expiry}>?`,
+            )
+            .all(author, device, now - deviceActive, now + claimMargin).map((row) => row.device)
+          : [],
         available: device ? claimable(sql, author, device) : 0,
         closed: isClosed(sql, author),
         deposits: sql

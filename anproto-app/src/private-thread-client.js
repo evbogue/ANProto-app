@@ -11,6 +11,23 @@ const hash = async (input) =>
 const roomFrom = (group, id) => new TextDecoder().decode(group.groupContext.groupId) === id
 const welcomePayload = (data) => 'ANProto private workspace welcome v1\n' + JSON.stringify(data)
 
+// Signed by a person to let one more of their own devices into one thread. That
+// device joins without asking only if it finds this, so nobody else can place
+// it in a conversation by calling the invitation a device.
+const devicePayload = (id, offerHash) => 'ANProto private device v1\n' + id + '\n' + offerHash
+export const approveDevice = async (id, offer, keypair) =>
+  an.sign(await an.hash(devicePayload(id, await hash(offer))), keypair)
+// Whether an already verified invitation comes from this person's own device.
+export async function fromOwnDevice(data, author) {
+  if (data.owner === author) return true
+  if (typeof data.approval !== 'string' || data.approval.slice(0, 44) !== author) return false
+  try {
+    return (await an.open(data.approval)).slice(13) === (await an.hash(devicePayload(data.id, data.offerHash)))
+  } catch {
+    return false
+  }
+}
+
 // Throws unless the named owner signed this exact invitation for this recipient.
 export async function verifyTicket(ticket, recipient) {
   const { data, proof } = JSON.parse(ticket)
@@ -94,7 +111,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
         if (p.event && !p.control && !p.outbox) t.retryEvent = p.event
         await save(id, t)
         if (!p.event && !p.departed)
-          throw Error('Membership changed concurrently. Review the current roster before retrying.')
+          throw Object.assign(Error('Membership changed concurrently. Review the current roster before retrying.'), { code: 'concurrent' })
       }
       if (receipt) {
         if (receipt.pos !== t.pos + 1 || receipt.id !== (await hash(p.envelope)))
@@ -126,7 +143,11 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
           t.group = result.state
           // The commit that removes this client opens normally and ends its access.
           if (result.state.groupActiveState.kind === 'removedFromGroup') t.blockedEpoch = true
-          if (result.event) applyEvent(t.model, result.author, result.event, row.id)
+          if (result.event && applyEvent(t.model, result.author, result.event, row.id) &&
+              result.event.type === 'device' && t.manager) {
+            const { offer, approval, inbox } = result.event
+            t.devices = { [mls.offerKey(offer)]: { recipient: result.author, offer, approval, inbox }, ...t.devices }
+          }
         } catch {
           // Only the manager can submit a commit to the ordering service. A removed
           // client cannot open it. Never retry writes against that obsolete epoch.
@@ -168,7 +189,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     // Someone left. Only this device can change the keys, so finish it here.
     const departed = t.manager && Object.keys(t.model.left || {}).length
       ? (await mls.roster(t.group)).filter((person) => t.model.left[person.author]) : []
-    if (departed.length) return stage(t, { ...(await removal(t, departed)), departed: true })
+    if (departed.length) return stage(t, { ...(await removal(t, departed, true)), departed: true })
     return t
   }
   // Forget the keys, so nothing sent from now on can be read here.
@@ -178,13 +199,13 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     await save(t.id, t)
     return t
   }
-  async function removal(t, members) {
+  async function removal(t, members, readmit = false) {
     const change = await mls.removeClients(structuredClone(t.group), members.map((p) => p.index))
     return {
       next: change.newState,
       rejectedState: change.newStateOnReject,
       envelope: mls.pack(change.commit),
-      revoked: members,
+      revoked: readmit ? members.map((member) => ({ ...member, readmit })) : members,
     }
   }
   async function stage(t, p) {
@@ -213,7 +234,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     }
     return t
   }
-  async function invite(id, offer, recipient, approveReplacement = false) {
+  async function invite(id, offer, recipient, approveReplacement = false, approval) {
     let t = await sync(id)
     if (!t.manager || t.model.owner !== author) throw Error('Only the owner can invite clients')
     const change = await mls.addClient(structuredClone(t.group), offer, recipient)
@@ -238,7 +259,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       rejectedState: change.newStateOnReject,
       envelope: mls.pack(change.commit),
       controls,
-      invite: { key: added.key, welcome, recipient, roles, offerHash: await hash(offer) },
+      invite: { key: added.key, welcome, recipient, roles, offerHash: await hash(offer), approval },
     })
     return invitation(t, added.key)
   }
@@ -248,7 +269,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     const data = { id: t.id, token: t.token, owner: author, ownerName: t.ownerName, origin: t.origin || origin, kind: t.kind, ...saved }
     return JSON.stringify({ data, proof: await an.sign(await an.hash(welcomePayload(data)), keypair) })
   }
-  async function join(ticket, keys, expectedOwner) {
+  async function join(ticket, keys, expectedOwner, device = false) {
     const data = await verifyTicket(ticket, author)
     if (data.owner !== expectedOwner) throw Error('Invalid owner invitation')
     const existing = await load(data.id)
@@ -270,7 +291,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       model.reactions = former.reactions || []
       model.notices = former.notices || []
     }
-    notice(model, { id: 'here:' + data.pos, type: former ? 'returned' : 'here', author, at: Date.now() })
+    notice(model, { id: 'here:' + data.pos, type: device ? 'device' : former ? 'returned' : 'here', author, at: Date.now() })
     const t = {
       id: data.id,
       token: data.token,
@@ -285,7 +306,9 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     await save(t.id, t)
     return sync(t.id)
   }
-  async function remove(id, recipient, key) {
+  // Removing one device on purpose keeps it out. Removing a person does not
+  // count against their devices if they are invited again.
+  async function remove(id, recipient, key, readmit = !key) {
     let t = await sync(id)
     if (!t.manager || (recipient === author && !key)) throw Error('Only the owner can remove another member')
     const members = (await mls.roster(t.group)).filter(
@@ -295,7 +318,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     if (members.some((m) => m.index === t.group.privatePath.leafIndex))
       throw Error('The active owner client must remain enrolled')
     t = await stage(t, {
-      ...(await removal(t, members)),
+      ...(await removal(t, members, readmit)),
       controls: key ? [] : [{ type: 'role', author: recipient, role: null }],
     })
     return t

@@ -489,6 +489,133 @@ for (const when of ['before', 'after']) {
   })
 }
 
+const threadsOf = (who) => as(who, (author) => app.privateThreads(author))
+// One round of what each open app does every minute.
+const check = async (...devices) => {
+  for (const who of devices) {
+    await poll(who)
+    await as(who, (author) => app.syncPrivateThreads(author))
+  }
+}
+
+test('my conversations reach my other device, whoever started them', async (t) => {
+  relay(t)
+  const laptop = await device(), phone = await device(laptop.keypair), friend = await device(), friendPhone = await device(friend.keypair)
+  await check(friendPhone, friend, phone, laptop)
+  const { id } = await start(laptop, friend)
+  await send(laptop, id, 'before')
+  await check(laptop, phone)
+  assert.equal((await as(phone, app.privateRequests)).length, 0) // Mine already, so nothing to accept.
+  const [mine] = await threadsOf(phone)
+  assert.equal(mine.id, id)
+  assert.equal(mine.peer, friend.author)
+  assert.equal((await start(phone, friend)).id, id) // Message on their profile opens the same one.
+  const [request] = await poll(friend)
+  await accept(friend, request)
+  // The friend's device asks and the owner's laptop adds it.
+  await check(friend, laptop, friendPhone)
+  assert.equal((await as(friendPhone, app.privateRequests)).length, 0)
+  assert.equal((await threadsOf(friendPhone))[0].peer, laptop.author)
+  assert.equal((await enrolled(laptop, id)).length, 4)
+  for (const [who, text] of [[laptop, 'a'], [phone, 'b'], [friend, 'c'], [friendPhone, 'd']]) await send(who, id, text)
+  assert.deepEqual(await read(phone, id), ['a', 'b', 'c', 'd'])
+  assert.deepEqual(await read(friendPhone, id), ['a', 'b', 'c', 'd'])
+  assert.deepEqual(await read(laptop, id), ['before', 'a', 'b', 'c', 'd'])
+  // Settled: later checks add nobody and write nothing.
+  const { pos } = await look(laptop, id)
+  await check(friend, laptop, phone, friendPhone)
+  assert.equal((await look(laptop, id)).pos, pos)
+})
+
+test('a device added later gets every conversation and group, and messages off does not stop it', async (t) => {
+  relay(t)
+  const [alice, bob] = await people(2)
+  const direct = await start(alice, bob)
+  const { id } = await group(alice, [inboxed(bob, 'Bob')])
+  for (const request of await poll(bob)) await accept(bob, request)
+  await as(bob, (author) => app.setPrivateAccepting(author, false, 'Bob'))
+  const tablet = await device(bob.keypair)
+  await check(tablet, bob, alice, tablet)
+  assert.deepEqual((await threadsOf(tablet)).map((item) => item.id).sort(), [direct.id, id].sort())
+  await send(alice, id, 'to the group')
+  assert.deepEqual(await read(tablet, id), ['to the group'])
+  assert.equal((await start(await device(), bob)).start.code, 'closed') // Still closed to others.
+})
+
+test('a removed device stays out, and a person invited again gets their devices back', async (t) => {
+  relay(t)
+  const [alice, bob] = await people(2), phone = await device(bob.keypair)
+  const { id } = await group(alice, [inboxed(bob, 'Bob')])
+  await acceptOnly(bob)
+  await check(phone, bob, alice, phone)
+  assert.equal((await enrolled(alice, id)).length, 3)
+  const key = (await look(phone, id)).clientKey
+  await as(alice, (author) => app.withThread(author, (api) => api.remove(id, bob.author, key)))
+  bob.rows.forEach((value, name) => { if (name.startsWith('threads|')) delete value.asked })
+  await check(phone, bob, alice, phone)
+  assert.equal((await enrolled(alice, id)).length, 2)
+
+  const carol = await device(), carolPhone = await device(carol.keypair)
+  await check(carolPhone, carol)
+  await as(alice, (author) => app.addPeople(author, id, [inboxed(carol, 'Carol')]))
+  await acceptOnly(carol)
+  await check(carol, alice, carolPhone)
+  assert.equal((await enrolled(alice, id)).length, 4)
+  await as(alice, (author) => app.removePerson(author, id, carol.author))
+  await check(carolPhone, carol)
+  await as(alice, (author) => app.addPeople(author, id, [inboxed(carol, 'Carol')]))
+  await acceptOnly(carol)
+  await check(carol, alice, carolPhone)
+  await send(alice, id, 'welcome back')
+  assert.ok((await read(carolPhone, id)).includes('welcome back'))
+})
+
+for (const [step, matches] of [
+  ['claiming a package', (path) => path.endsWith('/claim-own')],
+  ['writing to the conversation', (path, o) => path.includes('private-threads') && o.method === 'POST'],
+  ['depositing the ticket', (path) => path.endsWith('/deposit')],
+]) for (const when of ['before', 'after']) {
+  test(`adding a device survives a connection lost ${when} the relay handles ${step}`, async (t) => {
+    const state = relay(t)
+    const [alice, bob] = await people(2), alicePhone = await device(alice.keypair), bobPhone = await device(bob.keypair)
+    const { id } = await start(alice, bob)
+    await accept(bob, (await poll(bob))[0])
+    await check(alicePhone, bobPhone)
+    state.drop = (path, options) => matches(path, options) && when
+    await check(bob, alice)
+    state.drop = null
+    await check(bob, alice) // Both may have a write to finish, and only one can win.
+    await check(bob, alice, alicePhone, bobPhone)
+    assert.equal((await enrolled(alice, id)).length, 4)
+    await send(alicePhone, id, 'everywhere')
+    for (const who of [alice, bob, bobPhone]) assert.ok((await read(who, id)).includes('everywhere'))
+  })
+}
+
+test('only my own devices skip the request, and only I can list or claim them', async (t) => {
+  const state = relay(t), mallory = await device(), phone = await device(), laptop = await device(phone.keypair)
+  await check(laptop, phone)
+  // Mallory passes an approval signed by the wrong person.
+  const real = globalThis.fetch
+  await start(mallory, phone)
+  const { verifyTicket, approveDevice, fromOwnDevice } = await import('./private-thread-client.js')
+  const [request] = await poll(phone)
+  assert.ok(request) // Shown as a request, never joined by itself.
+  assert.equal((await threadsOf(phone)).length, 0)
+  const data = await verifyTicket(request.ticket, phone.author)
+  assert.equal(await fromOwnDevice(data, phone.author), false)
+  const offer = state.claims[0]
+  assert.equal(await fromOwnDevice({ ...data, approval: await approveDevice(data.id, offer, mallory.keypair) }, phone.author), false)
+  const approval = await approveDevice(data.id, offer, phone.keypair)
+  assert.equal(await fromOwnDevice({ ...data, approval }, phone.author), true)
+  assert.equal(await fromOwnDevice({ ...data, id: '0'.repeat(64), approval }, phone.author), false) // Not for another thread.
+  for (const action of ['poll', 'claim-own']) {
+    const response = await real('http://localhost/api/private-inbox/' + encodeURIComponent(phone.author) + '/' + action,
+      { method: 'POST', body: JSON.stringify({ device: 'a'.repeat(64), target: 'b'.repeat(64) }) })
+    assert.equal(response.status, 403)
+  }
+})
+
 test('a conversation the server lost says so and stays readable', async (t) => {
   relay(t)
   const [alice, bob] = await people(2)

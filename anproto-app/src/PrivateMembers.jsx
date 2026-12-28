@@ -23,11 +23,12 @@ export function PrivateNotice({ entry, nameOf, owner, isGroup }) {
     left: [LogOut, `${name} left`],
     title: [Pencil, `${nameOf(owner)} named the group “${entry.text}”`],
     here: isGroup ? [Lock, 'You can’t see messages from before you were added.'] : [],
+    device: [Lock, 'This device was added. Earlier messages stay on your other devices.'],
     returned: [Lock, 'You were added back. You can’t see messages sent while you were away.'],
   }[entry.type] || []
   if (!text) return null
   return <p className="flex flex-wrap items-center justify-center gap-x-1.5 px-4 text-center text-xs text-muted-foreground">
-    <Icon aria-hidden="true" className="size-3.5" />{text}{!['here', 'returned'].includes(entry.type) && Number.isSafeInteger(entry.at) && <> · <PrivateTime at={entry.at} /></>}
+    <Icon aria-hidden="true" className="size-3.5" />{text}{!['here', 'returned', 'device'].includes(entry.type) && Number.isSafeInteger(entry.at) && <> · <PrivateTime at={entry.at} /></>}
   </p>
 }
 

@@ -94,6 +94,9 @@ export async function checkOffer(offer, expectedAuthor) {
     throw Error('Key package belongs to a different identity')
   return Number(leafNode.lifetime.notAfter) * 1000 > Date.now()
 }
+// The device a package belongs to. addClient verifies the credential.
+export const offerKey = (offer) =>
+  base64(unpack(offer, wireformats.mls_key_package).keyPackage.leafNode.signaturePublicKey)
 export async function startGroup(client, id) {
   const keys = await newPackage(client)
   return createGroup({
@@ -151,6 +154,9 @@ export async function receive(state, envelope, owner) {
     event: result.kind === 'applicationMessage' ? JSON.parse(text.decode(result.message)) : null,
   }
 }
+// Every enrolled device, without re-verifying credentials the group already checked.
+export const deviceKeys = (state) =>
+  state.ratchetTree.filter((node) => node?.leaf).map((node) => base64(node.leaf.signaturePublicKey))
 export async function roster(state) {
   const members = []
   for (const [index, node] of state.ratchetTree.entries()) {
