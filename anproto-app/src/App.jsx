@@ -1,6 +1,7 @@
 import { gitHref } from './git-route.js'
 import { AnprotoMark } from './AnprotoMark'
 import { About } from './About'
+import { AuthorAvatar } from './AuthorAvatar'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Archive, ArchiveRestore, ArrowLeft, FolderGit2, Info, Mail, Menu, MessagesSquare, Radio, Users, Search, Settings as SettingsIcon, SquarePen } from 'lucide-react'
@@ -32,23 +33,34 @@ const Peers = lazy(() => import('./Peers'))
 const Repository = lazy(() => import('./Workspace').then(module => ({ default: module.Repository })))
 
 const PrivateWorkspace = lazy(() => import('./PrivateWorkspace'))
-function WorkspaceSidebar({ active, profile, threads, requests, startPrivate, archiveThread, current }) {
+function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, archiveThread, current }) {
   const { setOpenMobile } = useSidebar()
   const closeDrawer = () => setOpenMobile(false)
   const [showArchived, setShowArchived] = useState(false)
   const archived = threads.filter(thread => thread.archived)
-  const row = thread => <SidebarMenuItem key={thread.id} className="flex items-center gap-1">
-    <SidebarMenuButton asChild isActive={current === thread.id} className="min-w-0 flex-1">
-      <a href={'#private/' + thread.id} onClick={closeDrawer}>
-        {thread.others ? <Users /> : <MessagesSquare />}
-        <span className={'min-w-0 flex-1 truncate' + (thread.unread ? ' font-semibold' : '')}>{thread.title}</span>
-        {thread.unread > 0 && <span className="shrink-0 rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{thread.unread}<span className="sr-only"> new</span></span>}
-      </a>
-    </SidebarMenuButton>
-    <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground"
-      aria-label={(thread.archived ? 'Restore ' : 'Archive ') + thread.title} title={thread.archived ? 'Restore' : 'Archive'}
-      onClick={() => archiveThread(thread)}>{thread.archived ? <ArchiveRestore /> : <Archive />}</Button>
-  </SidebarMenuItem>
+  const row = thread => {
+    const participants = thread.others?.length ? thread.others : thread.peer ? [thread.peer] : []
+    return <SidebarMenuItem key={thread.id} className="flex items-center gap-1">
+      <SidebarMenuButton asChild isActive={current === thread.id} className="min-w-0 flex-1">
+        <a href={'#private/' + thread.id} onClick={closeDrawer}>
+          {participants.length ? (
+            <span aria-hidden="true" className="flex shrink-0 items-center -space-x-2">
+              {participants.slice(0, 3).map(key => {
+                const person = profiles?.get(key)
+                return <AuthorAvatar key={key} name={person?.name?.value || shortPublicKey(key)} image={person?.image?.value}
+                  className="size-6 ring-1 ring-sidebar" fallbackClassName="text-[10px]" />
+              })}
+            </span>
+          ) : thread.others ? <Users aria-hidden="true" /> : <MessagesSquare aria-hidden="true" />}
+          <span className={'min-w-0 flex-1 truncate' + (thread.unread ? ' font-semibold' : '')}>{thread.title}</span>
+          {thread.unread > 0 && <span className="shrink-0 rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{thread.unread}<span className="sr-only"> new</span></span>}
+        </a>
+      </SidebarMenuButton>
+      <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground"
+        aria-label={(thread.archived ? 'Restore ' : 'Archive ') + thread.title} title={thread.archived ? 'Restore' : 'Archive'}
+        onClick={() => archiveThread(thread)}>{thread.archived ? <ArchiveRestore /> : <Archive />}</Button>
+    </SidebarMenuItem>
+  }
   return (
     <Sidebar side="left" className="top-12 h-[calc(100svh-3rem)]">
       <SidebarHeader className="flex-row items-center justify-between">
@@ -58,7 +70,6 @@ function WorkspaceSidebar({ active, profile, threads, requests, startPrivate, ar
       <SidebarContent>
         <SidebarGroup>
           <SidebarMenu>
-            <SidebarMenuItem><SidebarMenuButton asChild isActive={active}><a href="#" onClick={closeDrawer}><MessagesSquare /> Feed</a></SidebarMenuButton></SidebarMenuItem>
             <SidebarMenuItem><SidebarMenuButton onClick={() => { closeDrawer(); startPrivate() }}>
               <SquarePen /> New message
             </SidebarMenuButton></SidebarMenuItem>
@@ -68,7 +79,6 @@ function WorkspaceSidebar({ active, profile, threads, requests, startPrivate, ar
               <Archive /> Archived ({archived.length})
             </SidebarMenuButton></SidebarMenuItem>}
             {showArchived && archived.map(row)}
-            <SidebarMenuItem><SidebarMenuButton asChild><a href="#private/join" onClick={closeDrawer}>Join with an invitation</a></SidebarMenuButton></SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroup>
       </SidebarContent>
@@ -424,7 +434,7 @@ export default function App() {
           </div>
         </header>
         <div className="flex min-h-[calc(100svh-3rem)] w-full">
-          <WorkspaceSidebar active={!repository && !peers && !about && !privateView} profile={profile} startPrivate={choosePerson} archiveThread={archiveThread} current={privateView ? hash.slice(8) : ''} threads={namedThreads}
+          <WorkspaceSidebar profile={profile} profiles={profiles} startPrivate={choosePerson} archiveThread={archiveThread} current={privateView ? hash.slice(8) : ''} threads={namedThreads}
             requests={threadList?.identity === identity ? threadList?.requests || 0 : 0} />
           <SidebarInset className="min-w-0">
             {!privateView && !readOnly && <DeleteRequest />}
