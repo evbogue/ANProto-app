@@ -9,6 +9,7 @@ import { shortPublicKey } from './messages'
 import { ShareLink } from './ShareLink'
 
 export function AuthorProfile({ id, name, profile, blocked, onUnblock, onMessage, onPrivate, followControl, profileEditControl, messageDisabled, saveStatus, headingRef }) {
+  const accepts = profile?.private?.value.accepts
   const links = profile?.links?.value || []
   async function copyKey() {
     try {
@@ -28,7 +29,7 @@ export function AuthorProfile({ id, name, profile, blocked, onUnblock, onMessage
             <h1 ref={headingRef} tabIndex={-1} className="scroll-mt-16 break-words text-2xl font-semibold leading-tight">{name}</h1>
             <div className="profile-key-row text-xs text-muted-foreground">
               <code title={id}>{shortPublicKey(id)}</code>
-              {onPrivate && <span>{profile?.private?.value ? ' · accepts private messages' : " · hasn't enabled private messages"}</span>}
+              {onPrivate && accepts && <span>{accepts === 'none' ? ' · not accepting private messages' : ' · accepts private messages'}</span>}
               <Button variant="ghost" size="icon-xs" aria-label="Copy public key" title="Copy public key" onClick={copyKey}><Copy /></Button>
             </div>
           </div>
@@ -36,9 +37,9 @@ export function AuthorProfile({ id, name, profile, blocked, onUnblock, onMessage
             ? <Button variant="outline" size="sm" onClick={onUnblock}>Unblock author</Button>
             : <div className="profile-controls">
                 {followControl}
-                {onPrivate &&
+                {onPrivate && accepts !== 'none' &&
                   <Button variant="outline" size="sm"
-                    title={profile?.private?.value ? `Private conversation with ${name}` : `Write to ${name} now. It sends once they turn on private messages.`}
+                    title={`Private conversation with ${name}`}
                     onClick={() => onPrivate()}><Mail /> Message</Button>}
                 {profileEditControl}
                 {onMessage && <Button variant="outline" size="icon-sm" aria-label="Write public post mentioning them" title="Write public post mentioning them"

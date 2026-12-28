@@ -84,10 +84,39 @@ try {
     await toggle.waitFor()
     if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
   }
-  const enable = async page => {
-    await showWorkspaces(page)
-    await page.getByRole('button', { name: 'Enable private messages' }).click()
-    await page.getByText('Private messages enabled.', { exact: false }).waitFor()
+  const enable = async (page, expected = 1) => {
+    // On by default, so wait for the keys this device uploads by itself.
+    const author = await page.evaluate(() => new Promise((done, fail) => {
+      const open = indexedDB.open('wiredove-shadcn-preview-archive-private-v1', 1)
+      open.onerror = () => fail(open.error)
+      open.onsuccess = () => {
+        const get = open.result.transaction('kv').objectStore('kv').get('keypair')
+        get.onsuccess = () => { open.result.close(); done(get.result.slice(0, 44)) }
+      }
+    }))
+    for (let i = 0; i < 100; i++) {
+      const { packages } = await (await fetch(new URL('/api/private-inbox/' + encodeURIComponent(author) + '/status', page.url()))).json()
+      if (packages >= expected) return
+      await page.waitForTimeout(100)
+    }
+    throw Error('The app never became reachable')
+  }
+  const letPeopleMessage = async (page, on) => {
+    const button = page.getByRole('button', { name: 'Settings', exact: true })
+    if (page.viewportSize().width >= 640) await button.click()
+    else {
+      await page.getByRole('button', { name: /menu/i }).first().click()
+      await page.getByText('Settings', { exact: true }).click()
+    }
+    const control = page.getByRole('switch', { name: 'Let people message you' })
+    await page.locator('#private-messages:not([disabled])').waitFor()
+    assert.equal(await control.isChecked(), !on)
+    await control.click()
+    await page.locator(`#private-messages[data-state=${on ? 'checked' : 'unchecked'}]:not([disabled])`).waitFor()
+    assert.equal(await page.getByText('Could not change this', { exact: false }).count(), 0)
+    await shot(page, 'setting-' + (on ? 'on' : 'off') + '-' + page.viewportSize().width)
+    await page.keyboard.press('Escape')
+    await control.waitFor({ state: 'detached' })
   }
   const bobKey = await an.gen(), aliceKey = await an.gen()
   const started = Date.now()
@@ -101,7 +130,10 @@ try {
     let laptopOffline = true
     await laptop.route('**/api/private-inbox/**', route => laptopOffline ? route.abort() : route.fallback())
     const phone = await open(there, bobKey)
-    await enable(phone)
+    await enable(phone, 21)
+    // Local copies never advertise by themselves. Choosing it does, which the other site needs.
+    await letPeopleMessage(phone, false)
+    await letPeopleMessage(phone, true)
 
     // Alice uses the other site and has never enabled messages herself. Her first
     // delivery attempt fails.
@@ -222,7 +254,7 @@ try {
     const dave = await open(here, await an.gen(), 390)
     await dave.goto(here + '/#' + carolKey.slice(0, 44))
     await dave.getByRole('button', { name: 'Message', exact: true }).click()
-    await dave.getByText("hasn't turned on private messages yet", { exact: false }).waitFor()
+    await dave.getByText("can't be reached yet", { exact: false }).waitFor()
     await dave.getByRole('textbox', { name: 'Message', exact: true }).fill('for when you are around')
     await dave.getByRole('button', { name: 'Send message' }).click()
     await dave.getByText('Waiting to send').waitFor()
@@ -234,13 +266,22 @@ try {
     await carol.goto(here + '/#private/requests')
     await carol.getByRole('button', { name: 'Accept' }).click()
     await sent(carol, 'for when you are around').waitFor()
+    await showWorkspaces(carol)
     await carol.getByRole('button', { name: 'New conversation' }).click()
-    await carol.getByRole('textbox', { name: 'Search people' }).fill(bobKey.slice(0, 44))
+    await carol.getByRole('textbox', { name: 'Search people' }).fill((await an.gen()).slice(0, 44)) // Nobody else in this test
     await carol.waitForTimeout(400)
     await shot(carol, 'picker')
     await carol.getByRole('list', { name: 'People' }).getByRole('button').click()
     await carol.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
-    mark('waiting messages and people picker')
+    await carol.setViewportSize({ width: 390, height: 880 })
+    await letPeopleMessage(carol, false)
+    await dave.goto(here + '/#')
+    await dave.goto(here + '/#' + carolKey.slice(0, 44))
+    await dave.reload()
+    await dave.getByText('not accepting private messages', { exact: false }).waitFor()
+    assert.equal(await dave.getByRole('button', { name: 'Message', exact: true }).count(), 0)
+    await shot(dave, 'off-profile')
+    mark('waiting messages, people picker and the off switch')
   }
   async function groups() {
     const protocol = createProtocol({ an, yaml })

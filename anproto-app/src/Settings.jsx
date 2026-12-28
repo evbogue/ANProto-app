@@ -6,10 +6,11 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { PrivateMessagesSetting } from './PrivateMessagesSetting'
 import { HelpPopover } from './HelpPopover'
 import { requestPreviewReset } from './reset-preview'
 
-export function Settings({ theme, setTheme, open, onOpenChange, hideTrigger }) {
+export function Settings({ theme, setTheme, identity, name, open, onOpenChange, hideTrigger }) {
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState(null)
 
@@ -55,6 +56,7 @@ export function Settings({ theme, setTheme, open, onOpenChange, hideTrigger }) {
           </select>
         </Field>
         <PostNotifications />
+        {identity && <PrivateMessagesSetting key={identity} author={identity} name={name} />}
         <div className="space-y-3 border-t pt-4">
           <div className="flex items-center gap-1">
             <Button variant="outline" size="sm" disabled={confirming} onClick={() => setConfirming(true)}>Delete local data</Button>

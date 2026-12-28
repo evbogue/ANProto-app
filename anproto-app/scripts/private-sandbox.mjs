@@ -1,7 +1,7 @@
 // Try private messages by hand without touching public relays. Build first, then:
 //   node anproto-app/scripts/private-sandbox.mjs
 // Everything is disposable: identities, posts and messages vanish when it stops.
-// Casey and Jordan accept invitations and answer. Robin has not enabled private messages.
+// Casey and Jordan accept invitations and answer. Robin has never opened the app.
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -65,7 +65,7 @@ try {
     if (!response.ok) throw Error('Could not add ' + name)
     return keypair
   }
-  await introduce('Robin', "I'm Robin. I haven't turned on private messages.")
+  await introduce('Robin', "I'm Robin. I haven't opened the app, so a message to me waits until I do.")
   const casey = await introduce('Casey', "I'm Casey. Message me from my profile and I'll answer. Say “later” and I'll write again after 20 seconds, so you can try archiving.",
     { private: { v: 1, accepts: 'request', inbox: origin } })
   const jordan = await introduce('Jordan', "I'm Jordan. Add me and Casey to a group to try one. Say “invite me” and I'll add you to a group of mine, so you can try leaving.",
@@ -100,7 +100,8 @@ async function runBot(name, keypair, bots) {
       await say(id, 'Welcome to my group. Open Members to leave it.')
       return 'Done. Look under Requests in Workspaces.'
     } catch (error) {
-      return error.code === 'not-enabled' ? 'Choose “Enable private messages” in Workspaces first, then ask me again.' : 'That did not work: ' + error.message
+      return error.code === 'not-enabled' ? 'Your app is still setting up private messages. Ask me again in a minute.'
+        : error.code === 'closed' ? 'You turned off “Let people message you” in Settings. Turn it on, then ask me again.' : 'That did not work: ' + error.message
     }
   }
   while (packages.length < 40) packages.push(await newPackage(client))

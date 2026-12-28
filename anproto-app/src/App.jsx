@@ -32,7 +32,7 @@ const Peers = lazy(() => import('./Peers'))
 const Repository = lazy(() => import('./Workspace').then(module => ({ default: module.Repository })))
 
 const PrivateWorkspace = lazy(() => import('./PrivateWorkspace'))
-function WorkspaceSidebar({ active, profile, threads, requests, enabled, enablePrivate, startPrivate, archiveThread, current }) {
+function WorkspaceSidebar({ active, profile, threads, requests, startPrivate, archiveThread, current }) {
   const { setOpenMobile } = useSidebar()
   const closeDrawer = () => setOpenMobile(false)
   const [showArchived, setShowArchived] = useState(false)
@@ -62,9 +62,6 @@ function WorkspaceSidebar({ active, profile, threads, requests, enabled, enableP
             <SidebarMenuItem><SidebarMenuButton onClick={() => { closeDrawer(); startPrivate() }}>
               <MessagesSquare /> New conversation
             </SidebarMenuButton></SidebarMenuItem>
-            {!enabled && <SidebarMenuItem><SidebarMenuButton onClick={() => { closeDrawer(); enablePrivate() }}>
-              <Mail /> Enable private messages
-            </SidebarMenuButton></SidebarMenuItem>}
             {requests > 0 && <SidebarMenuItem><SidebarMenuButton asChild><a href="#private/requests" onClick={closeDrawer}><Mail /> Requests ({requests})</a></SidebarMenuButton></SidebarMenuItem>}
             {threads.filter(thread => !thread.archived).map(row)}
             {archived.length > 0 && <SidebarMenuItem><SidebarMenuButton aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>
@@ -148,10 +145,10 @@ export default function App() {
     async function refresh() {
       if (!identity) return
       const browser = await import('./private-browser')
-      const [threads, requests, enabled] = await Promise.all([
-        browser.privateThreads(identity), browser.privateRequests(identity), browser.privateEnabled(identity),
+      const [threads, requests] = await Promise.all([
+        browser.privateThreads(identity), browser.privateRequests(identity),
       ])
-      if (current) setThreadList({ identity, threads, requests: requests.length, enabled })
+      if (current) setThreadList({ identity, threads, requests: requests.length })
     }
     // Also finishes interrupted invitations, so it runs for people who only send.
     let polling = false
@@ -160,7 +157,9 @@ export default function App() {
       polling = true
       try {
         const browser = await import('./private-browser')
-        await browser.pollPrivateInbox(identity, id => latestProfiles.current?.get(id)?.private?.value?.inbox)
+        const known = latestProfiles.current
+        await browser.pollPrivateInbox(identity, id => known?.get(id)?.private?.value?.inbox,
+          known ? known.get(identity)?.private || null : undefined).catch(() => {}) // Open conversations still sync.
         await browser.syncPrivateThreads(identity)
         if (current) await refresh()
       } catch {} // Offline or relay trouble. The next poll retries.
@@ -184,15 +183,6 @@ export default function App() {
       document.removeEventListener('visibilitychange', visible)
     }
   }, [identity])
-  async function enablePrivate() {
-    if (!identity) { setChoosingKey(true); return }
-    try {
-      const { enablePrivateMessages } = await import('./private-browser')
-      await enablePrivateMessages(identity, ownProfile?.name || name.trim())
-      toast.success('Private messages enabled. People can message you from your profile.')
-      window.dispatchEvent(new Event('private-threads-changed'))
-    } catch (error) { toast.error(error.message) }
-  }
   function choosePerson() {
     if (!identity) setChoosingKey(true)
     else setChoosingPerson('person')
@@ -377,7 +367,7 @@ export default function App() {
                   <TooltipContent>Source code</TooltipContent>
                 </Tooltip>
               )}
-              <Settings theme={theme} setTheme={setTheme} />
+              <Settings theme={theme} setTheme={setTheme} identity={identity} name={ownProfile?.name || name.trim()} />
             </div>
             <div className="sm:hidden">
               <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
@@ -418,7 +408,7 @@ export default function App() {
                 </SheetContent>
               </Sheet>
             </div>
-            <Settings theme={theme} setTheme={setTheme} open={settingsOpen} onOpenChange={setSettingsOpen} hideTrigger />
+            <Settings theme={theme} setTheme={setTheme} identity={identity} name={ownProfile?.name || name.trim()} open={settingsOpen} onOpenChange={setSettingsOpen} hideTrigger />
             {choosingPerson === 'group'
               ? <ChoosePerson key="group" title="New group" description="Everyone you choose can read what is sent after you add them." profiles={profiles} identity={identity}
                   onClose={() => setChoosingPerson(null)} actions={[{ label: 'Start group', run: startGroup }]} />
@@ -433,9 +423,7 @@ export default function App() {
         </header>
         <div className="flex min-h-[calc(100svh-3rem)] w-full">
           <WorkspaceSidebar active={!repository && !peers && !about && !privateView} profile={profile} startPrivate={choosePerson} archiveThread={archiveThread} current={privateView ? hash.slice(8) : ''} threads={namedThreads}
-            requests={threadList?.identity === identity ? threadList?.requests || 0 : 0}
-            enabled={threadList?.identity === identity && threadList?.enabled}
-            enablePrivate={enablePrivate} />
+            requests={threadList?.identity === identity ? threadList?.requests || 0 : 0} />
           <SidebarInset className="min-w-0">
             {!privateView && !readOnly && <DeleteRequest />}
             <section aria-label="Social feed" hidden={repository || peers || about || privateView} className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">

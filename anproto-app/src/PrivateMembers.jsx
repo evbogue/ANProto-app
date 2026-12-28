@@ -50,8 +50,8 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
     if (key === model.owner) return null
     const slot = pending[key]
     if (slot?.failed) return 'Invitation could not be delivered'
-    if (slot && !slot.ticket) return slot.code === 'not-enabled' ? 'Waiting for them to turn on private messages'
-      : slot.code === 'exhausted' ? 'Waiting for them to open the app' : 'Inviting…'
+    if (slot && !slot.ticket) return slot.code === 'closed' ? 'Not accepting new private conversations'
+      : ['exhausted', 'not-enabled'].includes(slot.code) ? 'Waiting for them to open the app' : 'Inviting…'
     if (slot) return 'Invitation on its way'
     const heard = model.joined?.[key] || model.messages.some((message) => message.author === key)
     return manage && !heard ? 'Invited, not joined yet' : null

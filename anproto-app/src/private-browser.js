@@ -1,5 +1,5 @@
 import { openDB } from 'idb'
-import { openIdentity, hostedPreview, publishPost } from './social'
+import { openIdentity, hostedPreview, publishPost, queuePrivateAdvertisement } from './social'
 import { newClient, newPackage, packageExpires, checkOffer } from './private-mls'
 import { threadClient, verifyTicket } from './private-thread-client'
 import { privateInboxClient, claimPackage, depositTicket } from '../../shared/client/private-inbox.js'
@@ -166,30 +166,48 @@ async function replenish(db, author, client, inbox, available) {
   await db.put('local', packages, 'packages')
 }
 
-export async function enablePrivateMessages(author, name) {
-  return withThread(author, async (_api, db, _keys, { client, inbox }) => {
-    const { available } = await inbox.poll(await deviceId(client))
-    await replenish(db, author, client, inbox, available)
-    await publishPost(
-      hostedPreview,
-      author,
-      '',
-      {
-        ...(name ? { name } : {}),
-        private: { v: 1, accepts: 'request', inbox: location.origin },
-      },
-      { fallbackProfile: { name } },
-    )
-    await db.put('local', true, 'enabled')
-  })
+// Private messages are on unless the person turned them off. The relay holds that
+// choice for all their devices. Their signed profile carries it to other sites.
+function isAccepting(closed, choice, own) {
+  if (closed) return false
+  return own?.value.accepts !== 'none' || own.timestamp <= (choice?.at || 0)
 }
-export async function privateEnabled(author) {
-  if (!author) return false
+export async function privateAccepting(author) {
   const db = await store(author)
   try {
-    return Boolean(await db.get('local', 'enabled'))
+    return (await db.get('local', 'accepting'))?.on !== false
   } finally {
     db.close()
+  }
+}
+const advertisement = (on) => ({ v: 1, accepts: on ? 'request' : 'none', inbox: location.origin })
+// `own` is what their profile says now: undefined until profiles have loaded.
+async function advertise(db, author, own) {
+  const state = (await db.get('local', 'advertised')) || (await db.get('local', 'enabled'))
+  if (own?.value) {
+    if (state === 'queued') await queuePrivateAdvertisement(author, null)
+    if (state !== true) await db.put('local', true, 'advertised')
+    return
+  }
+  // A local copy must never point the public at an inbox nobody else can reach.
+  if (own === undefined || state || location.protocol !== 'https:') return
+  await queuePrivateAdvertisement(author, advertisement(true))
+  await db.put('local', 'queued', 'advertised')
+}
+// Returns whether the profile was updated now. If not, the next post carries it.
+export async function setPrivateAccepting(author, on, name) {
+  await withThread(author, async (_api, db, _keys, { client, inbox }) => {
+    await inbox.setAccepting(on)
+    await db.put('local', { on, at: Date.now() }, 'accepting')
+    await db.put('local', true, 'advertised')
+    await queuePrivateAdvertisement(author, advertisement(on))
+    if (on) await replenish(db, author, client, inbox, (await inbox.poll(await deviceId(client))).available)
+  })
+  try {
+    await publishPost(hostedPreview, author, '', name ? { name } : {}, { fallbackProfile: { name } })
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -203,7 +221,8 @@ async function claimFor(inbox, peer, peerName) {
       if (await checkOffer(offer, peer)) return offer
     }
   } catch (error) {
-    if (error.code === 'not-enabled') throw unavailable(`${who} hasn't enabled private messages yet.`, error.code)
+    if (error.code === 'not-enabled') throw unavailable(`${who} isn't set up for private messages yet.`, error.code)
+    if (error.code === 'closed') throw unavailable(`${who} isn't accepting new private conversations.`, error.code)
     if (error.code === 'rate-limited') throw Error(`${who} got too many new invitations this hour. Try again later.`)
     if (error.code !== 'exhausted') throw error
   }
@@ -414,20 +433,13 @@ export async function joinWithTicket(author, ticket, owner) {
 
 // Finish interrupted starts, collect requests for this device (never
 // auto-joined), and top up the KeyPackage pool. Returns the current requests.
-export async function pollPrivateInbox(author, inboxOf) {
-  const local = await store(author)
-  let active
-  try {
-    active = await local.get('local', 'enabled')
-    for (const id of active ? [] : await local.keys()) if (unfinished(await local.get('threads', id))) active = true
-    if (!active) return await listRequests(local, author)
-  } finally {
-    local.close()
-  }
+export async function pollPrivateInbox(author, inboxOf, own) {
   return withThread(author, async (api, db, _keys, { client, inbox }) => {
     for (const id of await db.keys()) if (unfinished(await db.get('threads', id))) await resumeAll(api, db, id, inboxOf)
-    if (!(await db.get('local', 'enabled'))) return listRequests(db, author)
-    const { deposits, available } = await inbox.poll(await deviceId(client))
+    const { deposits, available, closed } = await inbox.poll(await deviceId(client))
+    const choice = await db.get('local', 'accepting')
+    const on = isAccepting(closed, choice, own)
+    if (choice ? choice.on !== on : !on) await db.put('local', { at: choice?.at || 0, on }, 'accepting')
     const acked = []
     for (const deposit of deposits) {
       let data
@@ -447,7 +459,10 @@ export async function pollPrivateInbox(author, inboxOf) {
       acked.push(deposit.id)
     }
     if (acked.length) await inbox.ack(acked)
-    await replenish(db, author, client, inbox, available).catch(() => {}) // The next poll retries.
+    if (on) try {
+      await replenish(db, author, client, inbox, available)
+      await advertise(db, author, own)
+    } catch {} // The next poll retries.
     return listRequests(db, author)
   })
 }

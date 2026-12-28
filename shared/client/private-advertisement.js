@@ -2,9 +2,10 @@
 // lives and how first contact works. One-time MLS KeyPackages never belong in
 // a signed profile record; they live in the relay pool (private-inbox.js),
 // where claiming one is atomic and replenishing is not a profile post.
+// `none` means the person turned off new private conversations.
 export function normalizePrivateAdvertisement(value) {
   if (!value || typeof value !== 'object' || value.v !== 1) return null
-  if (!['anyone', 'request', 'following'].includes(value.accepts)) return null
+  if (!['anyone', 'request', 'following', 'none'].includes(value.accepts)) return null
   let inbox
   try {
     inbox = new URL(value.inbox)

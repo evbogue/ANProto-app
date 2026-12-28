@@ -422,6 +422,23 @@ async function withProfilePhoto(metadata, photo, store, author) {
   return { ...metadata, image: crop.media_url, image_original: original.media_url, image_crop: photo.crop }
 }
 
+// What the profile says about private messages rides along with the next post or
+// profile this person publishes, so turning them on never makes a post of its own.
+const advertisementKey = author => 'private-advertisement:' + author
+export async function queuePrivateAdvertisement(author, advertisement) {
+  const store = identityStore(hostedPreview)
+  if (advertisement) await store.set(advertisementKey(author), advertisement)
+  else await store.delete(advertisementKey(author))
+}
+async function publishSocial(session, store, author, body, metadata, ...rest) {
+  // Profiles are read only from posts that stand alone.
+  const standalone = !metadata.edit && !metadata.reply && !metadata.replyHash && !isOperation(metadata)
+  const advertisement = standalone && await store.get(advertisementKey(author))
+  const result = await session.publish(body, advertisement ? { private: advertisement, ...metadata } : metadata, ...rest)
+  if (advertisement) await store.delete(advertisementKey(author))
+  return result
+}
+
 const localProfileKey = author => 'local-profile:' + author
 
 async function restorePublishingHead(hosted, author, { apds, session, store }) {
@@ -461,7 +478,7 @@ export async function publishProfile(hosted, author, metadata, photo) {
         await stageMedia(new File([bytes], 'profile-photo', { type: imageMime(bytes) }), files, store, author)
       }
     }
-    return session.publish('', await withProfilePhoto(metadata, photo, store, author))
+    return publishSocial(session, store, author, '', await withProfilePhoto(metadata, photo, store, author))
   })
 }
 
@@ -539,7 +556,7 @@ export async function publishPost(hosted, expectedKey, body, metadata, { editAut
       body = [body, images, playable?.media_url].filter(Boolean).join('\n\n')
       if (playable) metadata = { ...metadata, ...playable }
     }
-    return session.publish(body, metadata, onStaged, fallbackProfile)
+    return publishSocial(session, store, author, body, metadata, onStaged, fallbackProfile)
   })
 }
 

@@ -42,6 +42,7 @@ export function privateInboxClient({ inbox, author, keypair, request = fetch }) 
   return {
     uploadPackages: (packages, device) => call('packages', { packages, device }, true),
     poll: (device) => call('poll', { device }, true),
+    setAccepting: (accepting) => call('accepting', { accepting }, true),
     ack: (ids) => call('ack', { ids }, true),
     claim: () => call('claim', {}),
     deposit: (ticket) => call('deposit', { ticket }),

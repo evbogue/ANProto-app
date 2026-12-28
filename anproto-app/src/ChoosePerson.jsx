@@ -21,8 +21,8 @@ export function ChoosePerson({ title, description, profiles, identity, exclude =
   const needle = query.trim().toLowerCase()
   const person = (id) => {
     const profile = profiles?.get(id)
-    const inbox = profile?.private?.value?.inbox
-    return { key: id, name: profile?.name?.value || shortPublicKey(id), image: profile?.image?.value, inbox }
+    const { inbox, accepts } = profile?.private?.value || {}
+    return { key: id, name: profile?.name?.value || shortPublicKey(id), image: profile?.image?.value, inbox, off: accepts === 'none' }
   }
   const people = []
   for (const [id, profile] of profiles || []) {
@@ -30,7 +30,7 @@ export function ChoosePerson({ title, description, profiles, identity, exclude =
     if (skip.has(id) || !name) continue
     if (name.toLowerCase().includes(needle) || id.toLowerCase().includes(needle)) people.push(person(id))
   }
-  people.sort((a, b) => Boolean(b.inbox) - Boolean(a.inbox) || a.name.localeCompare(b.name))
+  people.sort((a, b) => a.off - b.off || Boolean(b.inbox) - Boolean(a.inbox) || a.name.localeCompare(b.name))
   const pasted = query.trim()
   if (publicKey.test(pasted) && !skip.has(pasted) && !people.some(({ key }) => key === pasted)) people.push(person(pasted))
   const chosen = (key) => selected.some((item) => item.key === key)
@@ -51,14 +51,14 @@ export function ChoosePerson({ title, description, profiles, identity, exclude =
         <ul aria-label="People" className="min-h-0 overflow-y-auto">
           {people.slice(0, 50).map((item) => (
             <li key={item.key}>
-              <Button variant="ghost" disabled={opening} aria-pressed={actions ? chosen(item.key) : undefined}
+              <Button variant="ghost" disabled={opening || item.off} aria-pressed={actions ? chosen(item.key) : undefined}
                 className="h-auto w-full justify-start gap-3 py-2 text-left"
                 onClick={() => actions ? toggle(item) : open(() => onChoose(item.key, item.name))}>
                 <AuthorAvatar name={item.name} image={item.image} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{item.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    {shortPublicKey(item.key)}{!item.inbox && ' · private messages not on yet'}
+                    {shortPublicKey(item.key)}{item.off && ' · not accepting private messages'}
                   </span>
                 </span>
                 {actions && <span aria-hidden="true" className={'flex size-5 items-center justify-center rounded-full border ' + (chosen(item.key) ? 'border-primary bg-primary text-primary-foreground' : '')}>

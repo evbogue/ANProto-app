@@ -55,9 +55,11 @@ export function privateInbox(directory) {
       CREATE TABLE IF NOT EXISTS offers(author TEXT, hash TEXT, offer TEXT, device TEXT, expires INTEGER, claimed INTEGER, ticket TEXT, deposit TEXT, PRIMARY KEY(author,hash));
       CREATE INDEX IF NOT EXISTS offer_text ON offers(author,offer);
       CREATE INDEX IF NOT EXISTS offer_deposit ON offers(deposit);
-      CREATE TABLE IF NOT EXISTS devices(author TEXT, device TEXT, seen INTEGER, PRIMARY KEY(author,device));`)
+      CREATE TABLE IF NOT EXISTS devices(author TEXT, device TEXT, seen INTEGER, PRIMARY KEY(author,device));
+      CREATE TABLE IF NOT EXISTS closed(author TEXT PRIMARY KEY, since INTEGER);`)
     return db
   }
+  const isClosed = (sql, author) => Boolean(sql.prepare('SELECT 1 FROM closed WHERE author=?').get(author))
   const expiry = `COALESCE(o.expires, p.created+${legacyLifetime})`
   const pool = 'FROM packages p LEFT JOIN offers o ON o.author=p.author AND o.offer=p.offer'
   const claimable = (sql, author, device) => {
@@ -103,6 +105,7 @@ export function privateInbox(directory) {
     }
     if (!data || typeof data !== 'object') return reply({}, 400)
     if (action === 'claim') {
+      if (isClosed(sql, author)) return reply({ error: 'closed' }, 403)
       // Claiming burns a one-time package, so bound how fast a pool drains.
       const hour = Math.floor(Date.now() / 3600000)
       sql.exec('BEGIN IMMEDIATE')
@@ -166,7 +169,7 @@ export function privateInbox(directory) {
       }
       return reply({ id })
     }
-    if (!['packages', 'poll', 'ack'].includes(action)) return reply({}, 404)
+    if (!['packages', 'poll', 'ack', 'accepting'].includes(action)) return reply({}, 404)
     // The proof signs the body without the proof itself.
     const { proof, timestamp, ...unsigned } = data
     if (!(await authorized(action, author, JSON.stringify(unsigned), proof, timestamp))) return reply({}, 403)
@@ -177,7 +180,18 @@ export function privateInbox(directory) {
       if (device)
         sql.prepare('INSERT INTO devices VALUES(?,?,?) ON CONFLICT(author,device) DO UPDATE SET seen=excluded.seen').run(author, device, Date.now())
     }
+    if (action === 'accepting') {
+      // One choice for the whole identity, so another device cannot reopen it by topping up.
+      if (typeof data.accepting !== 'boolean') return reply({}, 400)
+      if (data.accepting) sql.prepare('DELETE FROM closed WHERE author=?').run(author)
+      else {
+        sql.prepare('INSERT OR IGNORE INTO closed VALUES(?,?)').run(author, Date.now())
+        sql.prepare('DELETE FROM packages WHERE author=?').run(author)
+      }
+      return reply({ closed: !data.accepting })
+    }
     if (action === 'packages') {
+      if (isClosed(sql, author)) return reply({ error: 'closed' }, 403)
       const now = Date.now()
       const offers = (Array.isArray(data.packages) ? data.packages : []).map((item) =>
         typeof item === 'string' ? { offer: item, expires: now + legacyLifetime } : item)
@@ -209,6 +223,7 @@ export function privateInbox(directory) {
     if (action === 'poll') {
       return reply({
         available: device ? claimable(sql, author, device) : 0,
+        closed: isClosed(sql, author),
         deposits: sql
           .prepare(
             `SELECT d.id, d.ticket, d.created FROM deposits d LEFT JOIN offers o ON o.author=d.author AND o.deposit=d.id

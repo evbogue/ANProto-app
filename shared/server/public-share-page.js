@@ -378,7 +378,7 @@ export function renderSharePage({ canonicalOrigin, canonical, shareLinks = new M
     : escape(Array.from(name).slice(0, 2).join('').toUpperCase())
   const followHref = homepage || sitePage ? '/app?interact=follow#' + id : appHref(id).replace('#', (appHref(id).includes('?') ? '&' : '?') + 'interact=follow#')
   const privateAdvertisement = authorProfiles[id]?.private
-  const privateControls = privateAdvertisement
+  const privateControls = privateAdvertisement && privateAdvertisement.accepts !== 'none'
     ? `<a class="profile-follow" href="${escape(appHref(id))}">Message</a>`
     : ''
   const shortKey = id.slice(0, 8) + '…' + id.slice(-5)

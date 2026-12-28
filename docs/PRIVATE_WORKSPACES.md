@@ -4,7 +4,11 @@ Open **Workspaces** in the navbar and choose **New conversation**. Pick a person
 
 ## Messaging from a profile
 
-Choose **Enable private messages** in Workspaces once. Your device uploads a pool of one-time MLS KeyPackages to this relay's inbox and publishes a signed profile advertisement (`private: {v: 1, accepts: "request", inbox: <origin>}`) — capability only, never raw keys. Every profile shows a **Message** button (the public mention button is separate, so Message only ever means private). Someone clicking Message claims one of your device KeyPackages, creates the thread, and deposits the Welcome ticket in your inbox; it arrives under **Requests** in Workspaces. Accepting joins with this device; declining sends nothing back. Nobody copies keys. Tickets are signed but readable by the relay, so it can learn who invited whom, as well as timing and sizes. It cannot read thread content. Private threads stay undiscoverable: there is no directory of conversations to join, only invitations and requests.
+Private messages are on by default. Once someone has an identity, each of their devices uploads a pool of one-time MLS KeyPackages to this relay's inbox. On an https site, their next post or profile update also carries a signed advertisement (`private: {v: 1, accepts: "request", inbox: <origin>}`), which other sites use to find that inbox. It names the capability, never raw keys, and turning messages on by default never creates a post of its own. A copy served over plain HTTP does not advertise itself. An existing advertisement is left alone, even if it names another site. Switching the setting off and on points it at the current site.
+
+**Settings → Let people message you** turns new conversations off or on. The relay stores the choice for the whole identity, deletes the unused packages, and refuses claims, so another device cannot reopen it. The app also publishes `accepts: "none"` at once, or with the next post if an earlier one is still pending. Existing conversations and requests already received keep working. A profile that says `none` has no **Message** button.
+
+ Every profile shows a **Message** button (the public mention button is separate, so Message only ever means private). Someone clicking Message claims one of your device KeyPackages, creates the thread, and deposits the Welcome ticket in your inbox; it arrives under **Requests** in Workspaces. Accepting joins with this device; declining sends nothing back. Nobody copies keys. Tickets are signed but readable by the relay, so it can learn who invited whom, as well as timing and sizes. It cannot read thread content. Private threads stay undiscoverable: there is no directory of conversations to join, only invitations and requests.
 
 ### Delivery
 
@@ -12,7 +16,7 @@ Choose **Enable private messages** in Workspaces once. Your device uploads a poo
 - An invitation goes to the device that checked in most recently. Other devices of the same identity do not see it. A pending invitation expires from the relay after 30 days.
 - The relay accepts one deposit per claimed package. Clients verify the owner's signature before showing a request, and show the name from the owner's signed profile together with their key.
 - A thread opens even if its invitation has not been delivered. It says so and keeps retrying.
-- Messages to someone who has not enabled private messages wait in the sender's browser and follow the invitation once they do.
+- Messages to someone who has not opened an updated app yet, or who turned new conversations off, wait in the sender's browser and follow the invitation once they can be reached.
 - The app fetches new activity for every thread when it checks its inbox, and shows unread counts in Workspaces.
 - Archiving hides a thread on this device only and tells nobody. It returns when someone else writes, or when you write in it.
 - Members can join from a different site than the owner's: the thread stays on the relay where it was created.

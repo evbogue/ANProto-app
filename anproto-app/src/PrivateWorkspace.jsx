@@ -242,9 +242,9 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
               ? `This invitation can't be delivered. Start again from ${thread.peerName || 'their'}${thread.peerName ? '’s' : ''} profile.`
               : thread.start.ticket
                 ? `The invitation to ${thread.peerName || 'them'} hasn't been delivered yet. It will retry automatically.`
-                : `${thread.peerName || 'This person'} ${thread.start.code === 'not-enabled' ? "hasn't turned on private messages yet" : "can't be reached yet"}. Write now and it sends when they can be reached. Keep this browser’s data, and open the app now and then.`}
+                : `${thread.peerName || 'This person'} ${thread.start.code === 'closed' ? "isn't accepting new private conversations" : "can't be reached yet"}. Write now and it sends when they can be reached. Keep this browser’s data, and open the app now and then.`}
           </p>
-          {thread.start.error && thread.start.code !== 'not-enabled' && <p className="text-sm text-muted-foreground">{thread.start.error}</p>}
+          {thread.start.error && !['not-enabled', 'closed'].includes(thread.start.code) && <p className="text-sm text-muted-foreground">{thread.start.error}</p>}
           {!thread.start.failed && (
             <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => retryStart(author, id, inboxOf), false)}>
               Retry now

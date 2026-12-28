@@ -15,7 +15,8 @@ const stub = (source) => 'data:text/javascript,' + encodeURIComponent(source)
 const stubs = {
   './social': stub(`export const hostedPreview = false
     export const openIdentity = async () => ({ keypair: async () => globalThis.device.keypair })
-    export const publishPost = async () => ({ id: 'profile' })`),
+    export const publishPost = async () => { if (globalThis.device.outbox) throw Error('pending'); return { id: 'profile' } }
+    export const queuePrivateAdvertisement = async (_author, value) => { globalThis.device.queued = value }`),
   idb: stub(`export async function openDB() {
     const rows = globalThis.device.rows, at = (table, key) => table + '|' + JSON.stringify(key)
     return {
@@ -70,8 +71,8 @@ async function as(who, action) {
   globalThis.device = who
   return action(who.author)
 }
-const enable = (who) => as(who, (author) => app.enablePrivateMessages(author, 'Name'))
-const poll = (who) => as(who, (author) => app.pollPrivateInbox(author))
+const enable = (who) => as(who, (author) => app.setPrivateAccepting(author, true, 'Name'))
+const poll = (who, own) => as(who, (author) => app.pollPrivateInbox(author, undefined, own))
 const accept = (who, request) => as(who, (author) => app.acceptRequest(author, request, 'Sender'))
 const start = (who, peer) => as(who, (author) => app.startPrivateWith(author, {
   peer: peer.author, peerName: 'Peer', ownerName: 'Me', advertisement: { inbox: 'http://localhost' },
@@ -497,4 +498,78 @@ test('a conversation the server lost says so and stays readable', async (t) => {
   await assert.rejects(send(alice, id, 'lost'), /no longer has this conversation/)
   const kept = await as(alice, (author) => app.withThread(author, (_api, db) => db.get('threads', id)))
   assert.deepEqual(kept.model.messages.map((m) => m.text), ['kept here'])
+})
+
+test('everyone is reachable without choosing anything', async (t) => {
+  relay(t)
+  const alice = await device(), bob = await device()
+  assert.equal((await start(alice, bob)).start.code, 'not-enabled')
+  await poll(bob) // Only opening the app.
+  await poll(alice)
+  assert.equal((await poll(bob)).length, 1)
+  assert.equal(await as(bob, app.privateAccepting), true)
+  assert.equal(bob.queued, undefined, 'a local copy never advertises itself')
+})
+
+test('a real site adds the profile note to the next post, once', async (t) => {
+  relay(t)
+  globalThis.location = { origin: 'https://site.example', protocol: 'https:' }
+  t.after(() => { globalThis.location = { origin: 'http://localhost' } })
+  const bob = await device(), ad = (accepts, timestamp) => ({ value: { v: 1, accepts, inbox: 'https://elsewhere.example' }, timestamp })
+  await poll(bob)
+  assert.equal(bob.queued, undefined, 'not before the profile is known')
+  await poll(bob, null)
+  assert.deepEqual(bob.queued, { v: 1, accepts: 'request', inbox: 'https://site.example' })
+  bob.queued = 'untouched'
+  await poll(bob, null)
+  assert.equal(bob.queued, 'untouched')
+  await poll(bob, ad('request', 5)) // Another device published first.
+  assert.equal(bob.queued, null)
+  const carol = await device()
+  await poll(carol, ad('request', 5))
+  assert.equal(carol.queued, undefined)
+})
+
+test('turning messages off holds on every device and keeps existing chats', async (t) => {
+  relay(t)
+  const [alice, bob] = await people(2), laptop = await device(bob.keypair), carol = await device()
+  await poll(laptop)
+  const { id } = await start(alice, bob)
+  await acceptOnly(laptop) // It checked in last.
+  bob.outbox = true // An earlier post is still waiting to be sent.
+  assert.equal(await as(bob, (author) => app.setPrivateAccepting(author, false, 'Bob')), false)
+  assert.equal(bob.queued.accepts, 'none', 'the next post carries it')
+  await poll(laptop)
+  await poll(bob)
+  assert.equal(await as(laptop, app.privateAccepting), false)
+  const blocked = await start(carol, bob)
+  assert.equal(blocked.start.code, 'closed')
+  await write(carol, blocked.id, 'in case you change your mind')
+  await send(alice, id, 'still us')
+  assert.deepEqual(await read(laptop, id), ['still us'])
+  bob.outbox = false
+  assert.equal(await as(bob, (author) => app.setPrivateAccepting(author, true, 'Bob')), true)
+  await poll(laptop)
+  assert.equal(await as(laptop, app.privateAccepting), true)
+  await poll(carol)
+  assert.equal((await poll(bob)).length + (await poll(laptop)).length, 1)
+})
+
+test('a profile that says no is respected on another site', async (t) => {
+  relay(t)
+  const bob = await device(), no = { value: { v: 1, accepts: 'none', inbox: 'https://elsewhere.example' }, timestamp: Date.now() - 1000 }
+  await poll(bob, no)
+  assert.equal(await as(bob, app.privateAccepting), false)
+  assert.equal((await start(await device(), bob)).start.code, 'not-enabled')
+  await enable(bob)
+  await poll(bob, no) // The profile seen here is older than the choice.
+  assert.equal(await as(bob, app.privateAccepting), true)
+})
+
+test('only the owner can close an inbox', async (t) => {
+  relay(t)
+  const [bob] = await people(1), mallory = await device()
+  const { privateInboxClient } = await import('../../shared/client/private-inbox.js')
+  await assert.rejects(privateInboxClient({ inbox: 'http://localhost', author: bob.author, keypair: mallory.keypair }).setAccepting(false), /403/)
+  assert.equal((await start(await device(), bob)).start, undefined)
 })

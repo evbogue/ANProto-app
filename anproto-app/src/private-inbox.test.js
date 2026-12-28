@@ -64,8 +64,8 @@ test('profile Message flow: pool, claim, deposit, request, accept, message', asy
 
   // Ev clicks Message on Codex's profile: claim one package, create, deposit.
   const { offer } = await claimPackage('http://localhost', codex.author, request)
-  const thread = await ev.api.create('conversation')
-  const ticket = await ev.api.invite(thread.id, offer, codex.author, 'member', false)
+  const thread = await ev.api.create()
+  const ticket = await ev.api.invite(thread.id, offer, codex.author)
   await depositTicket('http://localhost', codex.author, ticket, request)
   // Claiming burned exactly one package.
   const status = await (await request(`http://localhost/api/private-inbox/${encodeURIComponent(codex.author)}/status`)).json()
