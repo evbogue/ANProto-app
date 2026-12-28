@@ -7,6 +7,7 @@ const renewAfter = day // A sender renews its keys before writing if they are ol
 const renewCount = 100 // or have protected this many messages.
 const offerLife = 30 * day // Replace this device's KeyPackage even if it never writes.
 const keepRetired = 30 * day // Someone may still use the previous KeyPackage meanwhile.
+const retireAfter = 120 * day
 const keepUpdates = 8
 const maxHeld = 5000
 
@@ -279,12 +280,26 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     if (t.model.people[author]?.left) t.left = true
   }
 
+  async function retireInactiveSiblings(t) {
+    if (!t.ready || t.blockedEpoch || !enrolled(t.model, clientKey)) return
+    // A device that just returned cannot decide which siblings are inactive.
+    if (!t.send || Date.now() - t.send.renewed > offerLife + day) return
+    const cutoff = Date.now() - retireAfter
+    const inactive = devicesOf(t.model).filter(({ key, author: who }) =>
+      who === author && key !== clientKey && t.model.devices[key].fresh < cutoff)
+    if (!inactive.length) return
+    const at = tick(t)
+    await say(t, { type: 'state', devices: Object.fromEntries(inactive.map(({ key }) =>
+      [key, { author, on: false, at, void: true, retired: true }])) })
+  }
+
   async function catchUp(t) {
     await flush(t)
     if (t.blockedEpoch) return
     const changed = await fetchRows(t)
     if (changed || t.held.length) await readRows(t)
     const { length } = t.out
+    await retireInactiveSiblings(t)
     await reconcile(t)
     if (t.ready && !t.blockedEpoch && Date.now() - t.send.offered > offerLife) await renew(t)
     if (changed || t.out.length !== length) await save(t.id, t)
@@ -382,13 +397,14 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     if (!approveReplacement && Object.values(devices).some((d) => d.author === recipient && !d.on && !d.void))
       throw Error('Explicitly approve this replacement client')
     const at = tick(t), after = t.seq
+    const recovery = recipient === author && devices[key]?.retired ? at : undefined
     await say(t, {
       type: 'state',
       ...(people[recipient]?.on ? {} : { people: { [recipient]: { on: true, at, off: people[recipient]?.off || 0 } } }),
       devices: { [key]: { author: recipient, on: true, at, offer, fresh: at } },
     })
     await reconcile(t)
-    t.invites[key] = { key, recipient, offerHash: await hash(offer), after }
+    t.invites[key] = { key, recipient, offerHash: await hash(offer), after, ...(recovery ? { recovery } : {}) }
     await save(id, t)
     await flush(t)
     return invitation(t, key)
@@ -408,22 +424,30 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     if (data.owner !== expectedOwner) throw Error('Invalid owner invitation')
     if (!keys || (await hash(keys.offer)) !== data.offerHash) throw Error('This invitation was for a different key package.')
     const former = await load(data.id)
-    if (former && !former.blockedEpoch) {
-      if (former.model.owner !== expectedOwner) throw Error('Already joined on this device')
+    const recovery = former?.ready && data.sender === author && data.key === clientKey &&
+      Number.isSafeInteger(data.recovery) && data.recovery > (former.model.devices[clientKey]?.at || 0)
+    if (former && former.model.owner !== expectedOwner) throw Error('Already joined on this device')
+    if (former?.blockedEpoch && data.recovery && !recovery) throw Error('This recovery invitation is out of date.')
+    if (former && (recovery || former.blockedEpoch) && former.out.length) await flush(former)
+    if (former && !former.blockedEpoch && !recovery) {
       // Two of my devices may both have invited this one.
       if (!former.packages.some((own) => own.offer === keys.offer)) former.packages.push(keys)
       await save(data.id, former)
-      return sync(data.id)
+      const t = await sync(data.id)
+      if (!t.ready) throw Object.assign(Error('This conversation has not arrived yet. Try again in a moment.'), { status: 503 })
+      return t
     }
     const t = blank({ id: data.id, token: data.token, origin: data.origin, owner: data.owner, seq: data.after, peer: data.owner, inviter: data.sender })
     t.packages = [keys]
-    t.joining = data.sender === author ? 'device' : former ? 'returned' : 'here'
+    t.joining = former ? 'returned' : data.sender === author ? 'device' : 'here'
     if (former) {
       // What this device already received stays. The time away leaves a gap.
       const { messages, reactions, unreacted, notices, count } = former.model
       Object.assign(t.model, { messages, reactions, unreacted, notices, count })
       t.clock = former.clock
       t.seen = former.seen
+      t.archived = former.archived
+      t.active = former.active
     }
     await save(t.id, t)
     await catchUp(t)

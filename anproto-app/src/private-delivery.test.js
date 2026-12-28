@@ -813,3 +813,39 @@ test('only the owner can close an inbox', async (t) => {
   await assert.rejects(privateInboxClient({ inbox: 'http://localhost', author: bob.author, keypair: mallory.keypair }).setAccepting(false), /403/)
   assert.equal((await start(await device(), bob)).start, undefined)
 })
+
+test('an inactive sibling retires and automatically rejoins with its saved history', async (t) => {
+  const state = relay(t)
+  const laptop = await device(), phone = await device(laptop.keypair), friend = await device()
+  await check(friend, phone, laptop)
+  const { id } = await start(laptop, friend)
+  const [request] = await poll(friend)
+  await accept(friend, request)
+  await check(laptop, phone, friend)
+  await send(laptop, id, 'saved on both devices')
+  assert.deepEqual(await read(phone, id), ['saved on both devices'])
+  const phoneKey = (await look(phone, id)).clientKey
+
+  for (const days of [30, 60, 90, 119]) {
+    state.later(days)
+    await check(laptop, friend)
+  }
+  assert.equal((await look(laptop, id)).model.devices[phoneKey].on, true)
+  state.later(121)
+  await check(laptop, friend)
+  const retired = (await look(laptop, id)).model.devices[phoneKey]
+  assert.equal(retired.on, false)
+  assert.equal(retired.retired, true)
+  await send(laptop, id, 'sent while retired')
+  await check(friend)
+
+  // The invitation can arrive before the phone has seen its retirement.
+  await poll(phone)
+  await check(laptop, phone, friend, laptop, phone)
+  assert.equal((await as(phone, app.privateRequests)).length, 0)
+  assert.deepEqual(await read(phone, id), ['saved on both devices'])
+  await send(laptop, id, 'after rejoining')
+  await send(phone, id, 'back on my phone')
+  assert.deepEqual(await read(phone, id), ['saved on both devices', 'after rejoining', 'back on my phone'])
+  assert.deepEqual(await read(friend, id), ['saved on both devices', 'sent while retired', 'after rejoining', 'back on my phone'])
+})

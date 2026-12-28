@@ -260,7 +260,9 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
       {!syncIssue && thread?.held?.some((row) => thread.logs[row.log]) && <p role="status">
         Some messages are still catching up. If this continues after reconnecting, open Workspaces and choose New conversation to keep talking. Your saved history stays here.
       </p>}
-      {thread?.blockedEpoch && <p role="status">{thread.left ? 'You left.' : 'This device is no longer in the conversation. Ask for a new invitation to rejoin.'} You can still read what you received before.</p>}
+      {thread?.blockedEpoch && <p role="status">{thread.left ? 'You left.' : thread.model.devices[thread.clientKey]?.retired
+        ? 'This device was inactive and needs to reconnect. Open ANProto on another of your devices in this conversation to rejoin automatically.'
+        : 'This device is no longer in the conversation. Ask for a new invitation to rejoin.'} You can still read what you received before.</p>}
       {start && (
         <div role="status" className={section}>
           <p>

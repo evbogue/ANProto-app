@@ -38,7 +38,7 @@ M. Xue, J. W. Lukefahr and B. Hale, *Distributed MLS*, [draft-xue-distributed-ml
 - Removal takes effect per sender. Someone who has not heard of a removal still encrypts to the removed device. Every open app applies a removal at its next check, without waiting for a message.
 - Healing after a compromise needs the compromised device to send an update, and others to write after it.
 - A previous KeyPackage is kept for 30 days in case someone used it meanwhile.
-- Devices that stop appearing are not dropped automatically (§5 recommends it). Members can remove their own.
+- After 120 days without a conversation key update, a recently active device can retire another device of the same identity. The returning device gets a fresh invitation when both devices check in and keeps the history it already saved. This policy does not retire other people’s devices or automatically reverse a manual removal.
 - A device away for over 90 days cannot be added to new Send Groups until it returns and announces a new KeyPackage.
 - Setup traffic grows with the square of the number of devices. A message is one envelope whatever the size. In a local test, 16 devices uploaded about 1.3 MB of setup in total.
 
