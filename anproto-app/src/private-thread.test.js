@@ -257,7 +257,7 @@ test('a relay rejection after saving leaves one message for retry', async (t) =>
   const { id } = await a.api.create()
   a.drop = ({ method }) => { if (method === 'POST') throw Object.assign(Error('Relay rejected the message'), { status: 429 }) }
   const result = await say(a, id, 'Keep my message')
-  assert.match(result.deliveryError, /Relay rejected/)
+  assert.equal(result.deliveryError, 'rejected')
   assert.equal(state(a, id).out.length, 1)
   a.drop = null
   assert.deepEqual(await texts(a, id), ['Keep my message'])

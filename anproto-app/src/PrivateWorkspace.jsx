@@ -23,6 +23,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
   const queued = thread ? queuedIn(thread.model) : []
   const start = thread && startOf(thread)
   const [error, setError] = useState('')
+  const [syncIssue, setSyncIssue] = useState(null)
   const [busy, setBusy] = useState(false)
   const inputKey = 'wiredove-shadcn:private-input:' + author + ':' + id
   const [saved] = useState(() => {
@@ -128,11 +129,17 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
     await withThread(author, async (api, db) => {
       const cached = await db.get('threads', id)
       if (cached) setThread(cached)
-      const t = await api.sync(id)
-      setThread(t)
-      return t
+      try {
+        const t = await api.sync(id)
+        setThread(t)
+        setSyncIssue(null)
+        return t
+      } catch (error) {
+        setSyncIssue({ missing: error.status === 404, pending: Boolean(cached?.out?.length) })
+        return null
+      }
     }).then(async (t) => {
-      if (document.hidden || t.seen === t.model.count) return
+      if (!t || document.hidden || t.seen === t.model.count) return
       await markThreadRead(author, id)
       window.dispatchEvent(new Event('private-threads-list'))
     })
@@ -175,7 +182,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
     setBusy(true)
     setError('')
     try {
-      await (locked ? withThread(author, action) : action())
+      if (action) await (locked ? withThread(author, action) : action())
       await refresh()
       window.dispatchEvent(new Event('private-threads-list')) // Names and members may have changed.
       return true
@@ -242,8 +249,18 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
       </PrivateMembers>}
       </header>
       {error && <p role="alert">{error}</p>}
-      {thread?.deliveryError && !error && <p role="status">{thread.deliveryError}</p>}
-      {thread?.blockedEpoch && <p role="status">{thread.left ? 'You left.' : 'You are no longer in this conversation.'} You can still read what you received before.</p>}
+      {(syncIssue || thread?.deliveryError) && <div className="space-y-2">
+        <p role="status">{syncIssue?.missing
+          ? 'The server no longer has this conversation. Your saved messages are still here. Start a new conversation to keep talking.'
+          : syncIssue?.pending || thread?.deliveryError
+            ? 'Your message is saved on this device and still waiting to send. ANProto retries while the conversation is open.'
+            : 'Couldn’t check for new messages. Check your connection and try again.'}</p>
+        {!syncIssue?.missing && <Button variant="outline" size="sm" disabled={busy} onClick={() => run()}>Retry now</Button>}
+      </div>}
+      {!syncIssue && thread?.held?.some((row) => thread.logs[row.log]) && <p role="status">
+        Some messages are still catching up. If this continues after reconnecting, open Workspaces and choose New conversation to keep talking. Your saved history stays here.
+      </p>}
+      {thread?.blockedEpoch && <p role="status">{thread.left ? 'You left.' : 'This device is no longer in the conversation. Ask for a new invitation to rejoin.'} You can still read what you received before.</p>}
       {start && (
         <div role="status" className={section}>
           <p>

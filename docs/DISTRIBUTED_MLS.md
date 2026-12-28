@@ -19,7 +19,7 @@ M. Xue, J. W. Lukefahr and B. Hale, *Distributed MLS*, [draft-xue-distributed-ml
 
 ## Our choices
 
-**Replacing leaves.** §4.1.2 copies a member's new leaf into other Send Groups. RFC 9420 signs an updated or committed leaf over its group ID and leaf index (§7.2), so the copy would not verify. Instead the update publishes a KeyPackage, and the importing commit removes the old leaf and adds the new one along with the PSK. The replaced device enters through the Welcome in the same row. This is ordinary MLS.
+**Replacing leaves.** §4.1.2 copies a member's new leaf into other Send Groups. RFC 9420 signs an updated or committed leaf over its group ID and leaf index (§7.2), so the copy would not verify. Instead the update publishes a KeyPackage, and the importing commit removes the old leaf and adds the new one along with the PSK. The replaced device enters through the Welcome in the same row. The replacement uses standard MLS operations, but the resulting leaf differs from the exact leaf required by draft-02. A sender imports an update only when the current usable KeyPackage was announced with that update.
 
 **Which updates may be imported.** Everyone reading a commit must know its PSKs. A sender imports an update only if every member of its Send Group was present for it and was added before it. Otherwise it waits for the next one.
 

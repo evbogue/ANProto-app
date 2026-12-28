@@ -130,9 +130,12 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       if (!update || !final.includes(key) || adding.includes(key) || t.send.imported[log] === update.id) continue
       // Everyone reading this commit must have been there for that update.
       if (!final.every((member) => update.keys.includes(member) && devices[member].at < update.at)) continue
+      // The replacement must come from the same update as the exported PSK.
+      const device = devices[key]
+      if (device.fresh !== update.at || !device.offer || !(await mls.readOffer(device.offer)).usable) continue
       t.send.imported[log] = update.id
       psks.push(update)
-      if (devices[key].fresh !== t.send.leaves[key].fresh && (await mls.readOffer(devices[key].offer)).usable) {
+      if (device.fresh !== t.send.leaves[key].fresh) {
         remove.push(key)
         adding.push(key)
       }
@@ -349,7 +352,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     await save(id, t)
     // The message is already saved. Retry the same outbox row after a relay failure.
     await flush(t).catch((error) => {
-      t.deliveryError = lost(error) ? 'Waiting for a connection to send.' : error.message
+      t.deliveryError = lost(error) ? 'offline' : 'rejected'
     })
     return t
   }
