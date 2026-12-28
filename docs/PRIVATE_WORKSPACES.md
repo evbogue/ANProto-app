@@ -1,6 +1,6 @@
 # Private Workspaces
 
-Open **Workspaces** in the navbar and choose **New conversation**. Pick a person by name or public key, start a group, or start empty and invite by hand. Conversations use [Distributed MLS](DISTRIBUTED_MLS.md): each device writes in an MLS group of its own and reads everyone else's. People and agents take part the same way.
+Open **Messages** in the navbar and choose **New message**. Pick a person by name or public key, start a group, or start empty and invite by hand. Conversations use [Distributed MLS](DISTRIBUTED_MLS.md): each device writes in an MLS group of its own and reads everyone else's. People and agents take part the same way.
 
 ## Messaging from a profile
 
@@ -8,7 +8,7 @@ Private messages are on by default. Once someone has an identity, each of their 
 
 **Settings → Let people message you** turns new conversations off or on. The relay stores the choice for the whole identity, deletes the unused packages, and refuses claims, so another device cannot reopen it. The app also publishes `accepts: "none"` at once, or with the next post if an earlier one is still pending. Existing conversations and requests already received keep working. A profile that says `none` has no **Message** button.
 
- Every profile shows a **Message** button (the public mention button is separate, so Message only ever means private). Someone clicking Message claims one of your device KeyPackages, creates the thread, and deposits the Welcome ticket in your inbox; it arrives under **Requests** in Workspaces. Accepting joins with this device; declining sends nothing back. Nobody copies keys. Tickets are signed but readable by the relay, so it can learn who invited whom, as well as timing and sizes. It cannot read thread content. Private threads stay undiscoverable: there is no directory of conversations to join, only invitations and requests.
+ Every profile shows a **Message** button (the public mention button is separate, so Message only ever means private). Someone clicking Message claims one of your device KeyPackages, creates the thread, and deposits the Welcome ticket in your inbox; it arrives under **Requests** in Messages. Accepting joins with this device; declining sends nothing back. Nobody copies keys. Tickets are signed but readable by the relay, so it can learn who invited whom, as well as timing and sizes. It cannot read thread content. Private threads stay undiscoverable: there is no directory of conversations to join, only invitations and requests.
 
 ### Delivery
 

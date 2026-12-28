@@ -50,6 +50,13 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
   const [sending, setSending] = useState(false)
   const composer = useRef(null)
   const composerCard = useRef(null)
+  const focusedComposer = useRef(false)
+  const canCompose = Boolean(thread?.ready && !thread.blockedEpoch)
+  useEffect(() => {
+    if (!canCompose || !composer.current || focusedComposer.current || !matchMedia('(pointer: fine)').matches) return
+    focusedComposer.current = true
+    if (document.activeElement === document.body) composer.current.focus({ preventScroll: true })
+  }, [canCompose])
   const messageCount = (thread?.model.messages.length || 0) + queued.length
   const shown = useRef(0)
   useEffect(() => {
@@ -258,11 +265,11 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
         {!syncIssue?.missing && <Button variant="outline" size="sm" disabled={busy} onClick={() => run()}>Retry now</Button>}
       </div>}
       {!syncIssue && thread?.held?.some((row) => thread.logs[row.log]) && <p role="status">
-        Some messages are still catching up. If this continues after reconnecting, open Workspaces and choose New conversation to keep talking. Your saved history stays here.
+        Some messages are still catching up. If this continues after reconnecting, open Messages and choose New message to keep talking. Your saved history stays here.
       </p>}
       {thread?.blockedEpoch && <p role="status">{thread.left ? 'You left.' : thread.model.devices[thread.clientKey]?.retired
         ? 'This device was inactive and needs to reconnect. Open ANProto on another of your devices in this conversation to rejoin automatically.'
-        : 'This device is no longer in the conversation. Ask for a new invitation to rejoin.'} You can still read what you received before.</p>}
+        : 'This device is no longer in the conversation. Ask for a new invitation to rejoin.'} Your saved messages are still here.</p>}
       {start && (
         <div role="status" className={section}>
           <p>
@@ -270,7 +277,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
               ? `This invitation can't be delivered. Start again from ${thread.peerName || 'their'}${thread.peerName ? '’s' : ''} profile.`
               : start.ticket
                 ? `The invitation to ${thread.peerName || 'them'} hasn't been delivered yet. It will retry automatically.`
-                : `${thread.peerName || 'This person'} ${start.code === 'closed' ? "isn't accepting new private conversations" : "can't be reached yet"}. Write now and it sends when they can be reached. Any of your devices can deliver it, so open the app now and then.`}
+                : `${thread.peerName || 'This person'} ${start.code === 'closed' ? "isn't accepting new private conversations" : "can't be reached yet"}. You can write now. ANProto will send your message when they become reachable while the app is open.`}
           </p>
           {start.error && !['not-enabled', 'closed'].includes(start.code) && <p className="text-sm text-muted-foreground">{start.error}</p>}
           {!start.failed && (
@@ -356,7 +363,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                 <ol aria-label="Private messages" className="space-y-3">
                   {thread.model.messages.flatMap((m, index) => [...noticesAt(index),
                     <li key={m.id}>
-                      <PrivateMessage message={m} waiting={unsent.has(m.id)} name={publicName(m.author)} image={profileOf(m.author)?.image?.value}
+                      <PrivateMessage message={m} waiting={unsent.has(m.id)} delivery={unsent.has(m.id) ? 'Waiting to send' : m.author === author ? 'Sent to server' : undefined} name={publicName(m.author)} image={profileOf(m.author)?.image?.value}
                         profiles={profiles} identity={author} reactions={reactionsTo(m.id)} replyContext={replyContext(m.reply)}
                         disabled={thread.blockedEpoch || uninvited} onReact={react}
                         onReply={(target) => { setReply(target); composer.current?.focus() }} />
@@ -365,7 +372,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                   {noticesAt(thread.model.messages.length)}
                   {queued.map(({ key, text, reply, at }) => (
                     <li key={key}>
-                      <PrivateMessage waiting={uninvited} message={{ id: key, author, text, at }} name={publicName(author)}
+                      <PrivateMessage waiting delivery={`Waiting for ${thread.peerName || 'the recipient'}`} message={{ id: key, author, text, at }} name={publicName(author)}
                         image={profileOf(author)?.image?.value} profiles={profiles} identity={author} disabled replyContext={replyContext(reply)}
                         onRemove={() => run(() => unqueueMessage(author, id, key), false)} />
                     </li>

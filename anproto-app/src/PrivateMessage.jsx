@@ -28,7 +28,7 @@ export function PrivateTime({ at }) {
 
 // The same card, header, body and controls as a public post. Repost, quote and
 // share are left out: a private message has nowhere public to go.
-export function PrivateMessage({ message, name, image, profiles, identity, reactions = [], replyContext, disabled, waiting, onReply, onReact, onRemove }) {
+export function PrivateMessage({ message, name, image, profiles, identity, reactions = [], replyContext, disabled, waiting, delivery, onReply, onReact, onRemove }) {
   const [details, setDetails] = useState(null)
   const activity = { reactions }
   const post = { id: message.id }
@@ -40,7 +40,7 @@ export function PrivateMessage({ message, name, image, profiles, identity, react
           <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
             <PrivateTime at={message.at} />
             <PrivateBadge />
-            {waiting && <span className="inline-flex items-center gap-1"><Clock aria-hidden="true" className="size-3.5" />Waiting to send</span>}
+            {delivery && <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">{waiting && <Clock aria-hidden="true" className="size-3.5" />}{delivery}</span>}
           </span>
         </MessageAuthorHeader>
         <CardContent>
