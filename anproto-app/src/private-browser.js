@@ -30,6 +30,12 @@ const titleOf = (t) =>
     : t.kind === 'draft'
       ? 'Shared draft'
       : 'Private conversation'
+export function othersIn(t, author) {
+  const others = new Set([t.model.owner, ...Object.keys(t.model.roles), ...Object.keys(t.adding || {})])
+  others.delete(author)
+  return [...others]
+}
+export const isGroup = (t, author) => Boolean(t.model.isGroup) || othersIn(t, author).length > 1
 // Counts what others added since this device last showed the thread.
 function unreadIn(t, author) {
   if (t.seen === undefined) return 0
@@ -86,7 +92,7 @@ export async function privateThreads(author) {
     for (const id of await db.keys()) {
       const t = await db.get('threads', id)
       if (t) summaries.push({
-        id, title: titleOf(t), kind: t.kind, peer: t.peer, archived: Boolean(t.archived),
+        id, title: titleOf(t), name: t.model.title || '', others: isGroup(t, author) ? othersIn(t, author) : null, kind: t.kind, peer: t.peer, archived: Boolean(t.archived),
         unread: unreadIn(t, author), active: t.active || 0,
       })
     }
@@ -214,57 +220,83 @@ async function claimFor(inbox, peer, peerName) {
   throw unavailable(`${who} can't receive new invitations until they next open the app.`, 'exhausted')
 }
 
-// A thread carries `start` until its invitation is delivered. Each step is saved
-// before the next, so this can be repeated after any interruption:
-// claim a package, commit the invite, save the ticket, send what was written
-// meanwhile, deposit the ticket. `inboxOf` finds an inbox advertised since.
-async function resumeStart(api, db, id, inboxOf) {
+// A thread carries `start` until its first invitation is delivered, and one entry
+// in `adding` for each person being added later. Each step is saved before the
+// next, so this can be repeated after any interruption: claim a package, commit
+// the invite, save the ticket, send what was written meanwhile, deposit the
+// ticket. `inboxOf` finds an inbox advertised since.
+async function deliver(api, db, id, peer, inboxOf) {
+  const first = (t) => Boolean(t.start && t.peer === peer)
+  const slotOf = (t) => (first(t) ? t.start : t.adding?.[peer])
   const edit = async (change) => {
     const thread = await db.get('threads', id)
-    change(thread)
+    const slot = slotOf(thread)
+    if (slot) change(slot, thread)
     await db.put('threads', thread, id)
     return thread
   }
   let thread = await db.get('threads', id)
-  if (!thread?.start || thread.start.failed) return thread
+  if (!thread || !slotOf(thread) || slotOf(thread).failed) return thread
   try {
-    if (!thread.start.ticket) {
+    if (!slotOf(thread).ticket) {
       thread = await api.sync(id) // Finishes an invite commit that was already staged.
-      const invited = () => Object.values(thread.invites).find((invite) => invite.recipient === thread.peer)
+      const invited = () => Object.values(thread.invites).find((invite) =>
+        invite.recipient === peer && !thread.revoked.some((client) => client.key === invite.key))
       if (!invited()) {
+        const name = first(thread) ? thread.peerName : slotOf(thread).name
         // An unused claim may have gone stale while we were away.
-        if (!thread.start.offer || Date.now() - thread.start.claimed > 86400000) {
-          const inbox = inboxOf?.(thread.peer) || thread.start.inbox
-          const offer = await claimFor(inbox, thread.peer, thread.peerName)
-          thread = await edit((t) => { t.start = { inbox, offer, claimed: Date.now() } })
+        if (!slotOf(thread).offer || Date.now() - slotOf(thread).claimed > 86400000) {
+          const inbox = inboxOf?.(peer) || slotOf(thread).inbox
+          const offer = await claimFor(inbox, peer, name)
+          thread = await edit((slot) => {
+            delete slot.error
+            delete slot.code
+            Object.assign(slot, { inbox, offer, claimed: Date.now() })
+          })
         }
-        const { offer } = thread.start
+        const { offer, share } = slotOf(thread)
         try {
-          // Text saved before they could join is what the owner wants them to see.
-          await api.invite(id, offer, thread.peer, thread.kind === 'draft' ? 'editor' : 'member', thread.model.draft)
+          // Someone a draft was started with sees what was saved for them. Anyone
+          // added later sees it only if the owner chose that.
+          const snapshot = first(thread) || share ? thread.model.draft : null
+          await api.invite(id, offer, peer, thread.kind === 'draft' ? 'editor' : 'member', snapshot, !first(thread))
         } catch (error) {
           thread = await db.get('threads', id)
           // Nothing was staged and the relay answered: the package itself is unusable.
           const offline = error.status || error instanceof TypeError || error.name === 'TimeoutError'
-          if (!thread.pending && !invited() && !offline) await edit((t) => { delete t.start.offer })
+          if (!thread.pending && !invited() && !offline) await edit((slot) => { delete slot.offer })
           throw error
         }
         thread = await db.get('threads', id)
       }
       const ticket = await api.invitation(thread, invited().key)
-      thread = await edit((t) => { t.start.ticket = ticket })
+      thread = await edit((slot) => { slot.ticket = ticket })
     }
-    await api.flush(id)
-    await depositTicket(thread.start.inbox, thread.peer, thread.start.ticket)
-    return edit((t) => { delete t.start })
+    if (first(thread)) await api.flush(id)
+    await depositTicket(slotOf(thread).inbox, peer, slotOf(thread).ticket)
+    return edit((_slot, t) => {
+      if (first(t)) delete t.start
+      else delete t.adding[peer]
+    })
   } catch (error) {
-    // The relay will never take this ticket. A new Message click starts over.
+    // The relay will never take this ticket. The person has to be invited afresh.
     const failed = ['unclaimed', 'already-used', 'expired'].includes(error.code)
-    return edit((t) => { t.start.error = error.message; t.start.code = error.code; if (failed) t.start.failed = true })
+    return edit((slot) => {
+      slot.error = error.message
+      slot.code = error.code
+      if (failed) slot.failed = true
+    })
   }
 }
+const resumeStart = async (api, db, id, inboxOf) => deliver(api, db, id, (await db.get('threads', id))?.peer, inboxOf)
+const unfinished = (t) => Boolean(t?.start || Object.keys(t?.adding || {}).length)
+async function resumeAll(api, db, id, inboxOf) {
+  await resumeStart(api, db, id, inboxOf)
+  for (const peer of Object.keys((await db.get('threads', id))?.adding || {})) await deliver(api, db, id, peer, inboxOf)
+  return db.get('threads', id)
+}
 export async function retryStart(author, id, inboxOf) {
-  return withThread(author, (api, db) => resumeStart(api, db, id, inboxOf))
+  return withThread(author, (api, db) => resumeAll(api, db, id, inboxOf))
 }
 
 const waiting = (t) => t.start && !t.start.ticket
@@ -299,10 +331,9 @@ export const unqueueMessage = (author, id, key) =>
 // The two-person thread of this kind with `peer`, however it began. A group, or a
 // thread either side was removed from, is not a direct conversation with them.
 function isDirect(t, author, peer) {
-  if (t.blockedEpoch) return false
-  const others = new Set([t.model.owner, ...Object.keys(t.model.roles)])
-  others.delete(author)
-  if (others.size) return others.size === 1 && others.has(peer)
+  if (t.blockedEpoch || isGroup(t, author)) return false
+  const others = othersIn(t, author)
+  if (others.length) return others[0] === peer
   return t.peer === peer && !t.revoked?.some((client) => client.author === peer)
 }
 export async function startPrivateWith(author, { peer, peerName, ownerName, advertisement, kind }) {
@@ -334,6 +365,64 @@ export async function startPrivateWith(author, { peer, peerName, ownerName, adve
   })
 }
 
+const invitees = (people, share) => Object.fromEntries(
+  people.map(({ key, name, inbox }) => [key, { name, inbox: inbox || location.origin, ...(share ? { share } : {}) }]))
+
+// A group is always a new thread, so nothing said one-to-one can reach it.
+export async function startGroupWith(author, { people, ownerName, title = '' }) {
+  return withThread(author, async (api, db) => {
+    const { id } = await api.create('conversation', { ownerName, seen: 0, active: Date.now(), adding: invitees(people) })
+    await api.send(id, { type: 'title', text: title })
+    return resumeAll(api, db, id)
+  })
+}
+// A one-to-one conversation stays one-to-one, whichever way someone is invited.
+function assertCanGrow(t, author, key) {
+  const others = othersIn(t, author)
+  if (t.kind === 'conversation' && !isGroup(t, author) && others.length && !others.includes(key))
+    throw Error('This conversation stays between the two of you. Start a group to include someone else.')
+}
+export async function inviteByCode(author, id, { offer, recipient, role, share, replace }) {
+  return withThread(author, async (api) => {
+    assertCanGrow(await api.sync(id), author, recipient)
+    return api.invite(id, offer, recipient, role, share, replace)
+  })
+}
+// New members join at the next epoch and hold no key for anything before it.
+export async function addPeople(author, id, people, { share = false } = {}) {
+  return withThread(author, async (api, db) => {
+    let t = await api.sync(id)
+    if (!t.manager) throw Error('Only the owner can add people')
+    for (const { key } of people) assertCanGrow(t, author, key)
+    for (const { key } of people) // An undeliverable invitation holds a seat nobody can take.
+      if (t.adding?.[key]?.failed && t.model.roles[key]) t = await api.remove(id, key)
+    const wanted = people.filter(({ key }) => key !== author && !t.model.roles[key])
+    t.adding = { ...t.adding, ...invitees(wanted, share) }
+    await db.put('threads', t, id)
+    return resumeAll(api, db, id)
+  })
+}
+// Also withdraws an invitation nobody has accepted yet.
+export async function removePerson(author, id, key) {
+  return withThread(author, async (api, db) => {
+    const t = await db.get('threads', id)
+    if (t.adding) delete t.adding[key]
+    await db.put('threads', t, id)
+    const synced = await api.sync(id)
+    return synced.model.roles[key] ? api.remove(id, key) : synced
+  })
+}
+// Tell the others this person is here. Anything they send later says so too.
+const announce = (api, id) => api.send(id, { type: 'joined' }).catch(() => {})
+export async function joinWithTicket(author, ticket, owner) {
+  return withThread(author, async (api, db, keys) => {
+    const { id } = await api.join(ticket, await keys(), owner)
+    await db.delete('local', 'joining')
+    await announce(api, id)
+    return db.get('threads', id)
+  })
+}
+
 // Finish interrupted starts, collect requests for this device (never
 // auto-joined), and top up the KeyPackage pool. Returns the current requests.
 export async function pollPrivateInbox(author, inboxOf) {
@@ -341,13 +430,13 @@ export async function pollPrivateInbox(author, inboxOf) {
   let active
   try {
     active = await local.get('local', 'enabled')
-    for (const id of active ? [] : await local.keys()) if ((await local.get('threads', id))?.start) active = true
+    for (const id of active ? [] : await local.keys()) if (unfinished(await local.get('threads', id))) active = true
     if (!active) return await listRequests(local, author)
   } finally {
     local.close()
   }
   return withThread(author, async (api, db, _keys, { client, inbox }) => {
-    for (const id of await db.keys()) if ((await db.get('threads', id))?.start) await resumeStart(api, db, id, inboxOf)
+    for (const id of await db.keys()) if (unfinished(await db.get('threads', id))) await resumeAll(api, db, id, inboxOf)
     if (!(await db.get('local', 'enabled'))) return listRequests(db, author)
     const { deposits, available } = await inbox.poll(await deviceId(client))
     const acked = []
@@ -401,13 +490,14 @@ export async function acceptRequest(author, request, ownerName) {
     if (!keys) throw Error('This invitation was for a device package this browser no longer holds.')
     const thread = await api.join(request.ticket, keys, request.owner)
     const saved = await db.get('threads', thread.id)
-    saved.seen = 0
+    markSeen(saved)
     saved.active = Date.now()
     saved.peerName = ownerName || data.owner.slice(0, 8) + '…'
     await db.put('threads', saved, thread.id)
     await db.delete('local', 'request:' + request.id)
     await dropPackage(db, keys.offer)
-    return saved
+    await announce(api, thread.id)
+    return db.get('threads', thread.id)
   })
 }
 export async function declineRequest(author, request) {

@@ -1,7 +1,7 @@
 // Try private messages by hand without touching public relays. Build first, then:
 //   node anproto-app/scripts/private-sandbox.mjs
 // Everything is disposable: identities, posts and messages vanish when it stops.
-// Casey accepts invitations and answers. Robin has not enabled private messages.
+// Casey and Jordan accept invitations and answer. Robin has not enabled private messages.
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -68,14 +68,19 @@ try {
   await introduce('Robin', "I'm Robin. I haven't turned on private messages.")
   const casey = await introduce('Casey', "I'm Casey. Message me from my profile and I'll answer. Say “later” and I'll write again after 20 seconds, so you can try archiving.",
     { private: { v: 1, accepts: 'request', inbox: origin } })
-  await runCasey(casey)
+  const jordan = await introduce('Jordan', "I'm Jordan. Add me and Casey to a group to try one.",
+    { private: { v: 1, accepts: 'request', inbox: origin } })
+  const bots = [casey, jordan].map(keypair => keypair.slice(0, 44))
+  await runBot('Casey', casey, bots)
+  await runBot('Jordan', jordan, bots)
   console.log('Private sandbox ready at ' + origin)
 } catch (error) {
   console.error(error)
   await stop(1)
 }
 
-async function runCasey(keypair) {
+// Bots answer people, never each other, or a group would talk to itself forever.
+async function runBot(name, keypair, bots) {
   const author = keypair.slice(0, 44), client = await newClient(keypair)
   const threads = new Map(), answered = new Map(), packages = []
   const api = threadClient({
@@ -92,21 +97,25 @@ async function runCasey(keypair) {
     const { deposits } = await inbox.poll()
     for (const { id, ticket } of deposits) {
       const data = await verifyTicket(ticket, author)
-      for (const keys of packages) if (await sha256(keys.offer) === data.offerHash) await api.join(ticket, keys, data.owner)
+      for (const keys of packages) if (await sha256(keys.offer) === data.offerHash) {
+        const { id: thread } = await api.join(ticket, keys, data.owner)
+        await api.send(thread, { type: 'joined' })
+      }
       await inbox.ack([id])
     }
     for (const id of threads.keys()) {
+      if (threads.get(id).blockedEpoch) continue // Removed from this one.
       const { model } = await api.sync(id)
-      for (const message of model.messages.slice(answered.get(id) || 0)) if (message.author !== author) {
+      for (const message of model.messages.slice(answered.get(id) || 0)) if (!bots.includes(message.author)) {
         await api.send(id, { type: 'reaction', target: message.id, emoji: '👋', active: true })
         const wait = /\blater\b/i.test(message.text)
-        await say(id, wait ? "Sure, I'll write again in 20 seconds. Archive me and watch the sidebar." : 'Casey here. I got: “' + message.text.slice(0, 200) + '”', message.id)
+        await say(id, wait ? "Sure, I'll write again in 20 seconds. Archive me and watch the sidebar." : name + ' here. I got: “' + message.text.slice(0, 200) + '”', message.id)
         if (wait) later.push({ id, at: Date.now() + 20000 })
       }
       answered.set(id, threads.get(id).model.messages.length)
     }
     while (later[0]?.at < Date.now()) await say(later.shift().id, "It's later. Here I am again.")
   }
-  const loop = () => turn().catch(error => console.error('Casey:', error.message)).finally(() => { if (!stopping) setTimeout(loop, 1500) })
+  const loop = () => turn().catch(error => console.error(name + ':', error.message)).finally(() => { if (!stopping) setTimeout(loop, 1500) })
   loop()
 }

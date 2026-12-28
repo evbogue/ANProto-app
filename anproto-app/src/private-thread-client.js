@@ -1,6 +1,6 @@
 import { an } from '../../shared/vendor/anproto/an.js'
 import * as mls from './private-mls.js'
-import { newThread, applyEvent } from './private-events.js'
+import { newThread, applyEvent, notice } from './private-events.js'
 
 const random = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('')
@@ -103,7 +103,10 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
         t.active = Date.now()
         if (p.controls) t.controls = p.controls
         if (p.event) applyEvent(t.model, author, p.event, receipt.id)
-        if (p.invite) t.invites[p.invite.key] = { ...p.invite, pos: t.pos }
+        if (p.invite) {
+          t.invites[p.invite.key] = { ...p.invite, pos: t.pos }
+          t.revoked = t.revoked.filter((client) => client.key !== p.invite.key)
+        }
         if (p.revoked) t.revoked.push(...p.revoked)
         t.pending = null
         await save(id, t)
@@ -117,6 +120,8 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
         try {
           const result = await mls.receive(structuredClone(t.group), row.envelope, t.model.owner)
           t.group = result.state
+          // The commit that removes this client opens normally and ends its access.
+          if (result.state.groupActiveState.kind === 'removedFromGroup') t.blockedEpoch = true
           if (result.event) applyEvent(t.model, result.author, result.event, row.id)
         } catch {
           // Only the manager can submit a commit to the ordering service. A removed
@@ -194,8 +199,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     const added = (await mls.roster(change.newState)).find(
       (person) => !prior.some((p) => p.key === person.key),
     )
-    if (!added || added.author !== recipient || t.revoked.some((p) => p.key === added.key))
-      throw Error('Revoked or duplicate client')
+    if (!added || added.author !== recipient) throw Error('Duplicate client')
     if (!approveReplacement && t.revoked.some((p) => p.author === recipient))
       throw Error('Explicitly approve this replacement client')
     const roles = {
@@ -205,6 +209,8 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     const welcome = mls.pack(change.welcome)
     const controls = []
     if (recipient !== author) controls.push({ type: 'role', author: recipient, role: roles[recipient] })
+    // The name goes to the new member encrypted, never in the invitation the relay can read.
+    if (t.model.isGroup) controls.push({ type: 'title', text: t.model.title || '' })
     if (share) controls.push({ type: 'snapshot', text: share.text, revision: share.id, at: share.at })
     t = await stage(t, {
       next: change.newState,
@@ -225,13 +231,26 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     const data = await verifyTicket(ticket, author)
     if (data.owner !== expectedOwner) throw Error('Invalid owner invitation')
     const existing = await load(data.id)
-    if (existing?.clientKey === data.key && existing.model.owner === expectedOwner) return sync(data.id)
-    if (existing) throw Error('Already joined on this device')
+    let former = null
+    if (existing) {
+      if (existing.clientKey !== data.key || existing.model.owner !== expectedOwner)
+        throw Error('Already joined on this device')
+      const current = await sync(data.id)
+      if (!current.blockedEpoch) return current
+      former = current.model // Removed earlier and now added back.
+    }
     const group = await mls.enterGroup(keys, data.welcome)
     if (!roomFrom(group, data.id)) throw Error('Unexpected group')
     const model = newThread(expectedOwner)
     model.roles = data.roles
     model.base = data.base
+    if (former) {
+      // What this device already received stays. The time away leaves a gap.
+      model.messages = former.messages
+      model.reactions = former.reactions || []
+      model.notices = former.notices || []
+    }
+    notice(model, { id: 'here:' + data.pos, type: former ? 'returned' : 'here', author, at: Date.now() })
     const t = {
       id: data.id,
       token: data.token,

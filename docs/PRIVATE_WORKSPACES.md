@@ -19,15 +19,24 @@ Choose **Enable private messages** in Workspaces once. Your device uploads a poo
 
 ### Messages
 
-- Private messages use the public post card, marked **Private**, with reply, react and copy controls. Repost, quote and share are left out.
+- Private messages use the public post card, marked **Private**, with reply and react controls. Repost, quote and share are left out.
 - Times come from the sender's clock and are for display only. The relay position decides the order. Messages sent before times were added show none.
 - Reactions are encrypted group events (`type: "reaction"` with `target`, `emoji` and `active`), so the relay sees another envelope and nothing else. They do not count as unread.
 - Images and YouTube links stay as text or links. Opening a private message never contacts another site.
 - **Message** and **Draft** on a profile reopen the latest two-person thread of that kind, however it began.
 
+### Groups and membership
+
+- **Members**, at the top of every thread, shows everyone who can read it: names, owner, draft editors, device counts, and invitations not accepted yet. Everyone in the thread sees it. Only the owner's device can add, remove, rename or change editing.
+- Adding someone to a one-to-one conversation starts a new group. The original conversation does not change, and nothing from it is shared. Either person can do this. The app refuses to grow a one-to-one conversation, including with a pasted code.
+- Adding someone to a group keeps the group. They can read from the MLS epoch that adds them, even if they accept later. They hold no keys for earlier messages, so those stay unreadable even if the relay hands over the envelopes. In a shared draft, the owner chooses whether to share the current draft.
+- Removing someone starts another epoch. They keep what they already received and cannot read anything newer. Someone added back does not get what was sent while they were away.
+- Everyone sees membership changes between the messages. Group names and join notices are encrypted (`title` and `joined` events). The invitation ticket lists member keys and roles, readable by the relay. It never contains the group name.
+- Members cannot leave on their own yet. They can archive the thread, or ask the owner to remove them.
+
 ## Joining and editing
 
-The paste flow remains as a fallback: choose **Join with an invitation** and send your public ANProto identity and join request to the owner. Each browser profile or agent installation has its own MLS credential. The owner enters the identity and join request under **Members and invitations**, selects the role, and returns the invitation privately. Enter that invitation and the expected owner's identity on the device that made the request. Additional clients use the same procedure and inherit the identity's role. Membership changes require the owner device. Lost invitations can be reopened from the owner's member list.
+The paste flow remains as a fallback: choose **Join with an invitation** and send your public ANProto identity and join request to the owner. Each browser profile or agent installation has its own MLS credential. The owner opens **Members**, then **Invite with a code**, enters the identity and join request, selects the role, and returns the invitation privately. Enter that invitation and the expected owner's identity on the device that made the request. Additional clients use the same procedure and inherit the identity's role. Membership changes require the owner device. Until someone has joined, the owner can show their invitation again in the same place.
 
 An invitation normally starts at the membership change. The owner can explicitly include the displayed snapshot. Its text and revision are sent in the new epoch. Removing a client or identity changes the epoch. Old recipients can retain what they already saw. A replacement for a revoked client requires explicit approval.
 

@@ -1,0 +1,161 @@
+import { useState } from 'react'
+import { Clock, Crown, Ellipsis, Lock, PenLine, Pencil, UserCheck, UserMinus, UserPlus, Users } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Input } from '@/components/ui/input'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { AuthorAvatar } from './AuthorAvatar'
+import { ChoosePerson } from './ChoosePerson'
+import { permalinkHref, shortPublicKey } from './messages'
+import { PrivateTime } from './PrivateMessage'
+
+// One line between messages for a change in who can read them.
+export function PrivateNotice({ entry, nameOf, owner, isGroup }) {
+  const name = entry.author && nameOf(entry.author)
+  const you = name === 'You'
+  if (you && entry.type === 'joined') return null // Your own line already says it.
+  const [Icon, text] = {
+    added: [UserPlus, `${nameOf(owner)} invited ${you ? 'you' : name}`],
+    joined: [UserCheck, `${name} joined`],
+    removed: [UserMinus, `${nameOf(owner)} removed ${you ? 'you' : name}`],
+    editor: [PenLine, `${name} can edit the draft`],
+    member: [PenLine, `${name} can no longer edit the draft`],
+    title: [Pencil, `${nameOf(owner)} named the group “${entry.text}”`],
+    here: isGroup ? [Lock, 'You can’t see messages from before you were added.'] : [],
+    returned: [Lock, 'You were added back. You can’t see messages sent while you were away.'],
+  }[entry.type] || []
+  if (!text) return null
+  return <p className="flex flex-wrap items-center justify-center gap-x-1.5 px-4 text-center text-xs text-muted-foreground">
+    <Icon aria-hidden="true" className="size-3.5" />{text}{!['here', 'returned'].includes(entry.type) && Number.isSafeInteger(entry.at) && <> · <PrivateTime at={entry.at} /></>}
+  </p>
+}
+
+export function PrivateMembers({ thread, author, profiles, devices, nameOf, group, busy, onAdd, onStartGroup, onRemove, onRemoveDevice, onRole, onRename, children }) {
+  const [adding, setAdding] = useState(false)
+  const [removing, setRemoving] = useState(null)
+  const [name, setName] = useState(null)
+  const { model } = thread
+  const manage = Boolean(thread.manager) && !thread.blockedEpoch
+  const pending = { ...thread.adding, ...(thread.start && thread.peer ? { [thread.peer]: thread.start } : {}) }
+  const keys = [...new Set([model.owner, ...Object.keys(model.roles), ...Object.keys(pending)])]
+  const earlier = model.messages.length
+  // A one-to-one conversation never grows. Adding someone starts a group instead.
+  const direct = thread.kind === 'conversation' && !group && keys.length === 2
+  const peer = direct && keys.find((key) => key !== author)
+  const canAdd = !thread.blockedEpoch && (direct || manage)
+
+  function status(key) {
+    if (key === model.owner) return null
+    const slot = pending[key]
+    if (slot?.failed) return 'Invitation could not be delivered'
+    if (slot && !slot.ticket) return slot.code === 'not-enabled' ? 'Waiting for them to turn on private messages'
+      : slot.code === 'exhausted' ? 'Waiting for them to open the app' : 'Inviting…'
+    if (slot) return 'Invitation on its way'
+    const heard = model.joined?.[key] || model.messages.some((message) => message.author === key)
+    return manage && !heard ? 'Invited, not joined yet' : null
+  }
+  const close = () => setAdding(false)
+  const actions = direct
+    ? [{ label: 'Start group', run: async (people) => { if (await onStartGroup([peer], people)) close() } }]
+    : model.draft
+      ? [{ label: 'Add without the draft', variant: 'outline', run: async (people) => { if (await onAdd(people, false)) close() } },
+        { label: 'Add and share the draft', run: async (people) => { if (await onAdd(people, true)) close() } }]
+      : [{ label: 'Add', run: async (people) => { if (await onAdd(people, false)) close() } }]
+
+  return <Sheet>
+    <SheetTrigger asChild>
+      <Button variant="outline" size="sm" className="ml-auto" aria-label={'Members, ' + keys.length} title="Members"><Users aria-hidden="true" />{keys.length}</Button>
+    </SheetTrigger>
+    <SheetContent className="flex min-h-0 flex-col gap-0 overflow-y-auto">
+      <SheetHeader>
+        <SheetTitle>Members</SheetTitle>
+        <SheetDescription>Only these people can read this {thread.kind === 'draft' ? 'draft' : 'conversation'}.</SheetDescription>
+      </SheetHeader>
+      {group && manage && <form className="flex gap-2 px-4 pb-3" onSubmit={async (event) => {
+        event.preventDefault()
+        if (await onRename(name.trim())) setName(null)
+      }}>
+        <Input aria-label="Group name" placeholder="Name this group" maxLength={80} value={name ?? (model.title || '')} onChange={(event) => setName(event.target.value)} />
+        {name !== null && name.trim() !== (model.title || '') && <Button type="submit" disabled={busy}>Save</Button>}
+      </form>}
+      {canAdd && <div className="px-4 pb-2">
+        <Button variant="outline" className="w-full justify-start" disabled={busy} onClick={() => setAdding(true)}><UserPlus aria-hidden="true" />Add people</Button>
+        <p className="pt-2 text-xs text-muted-foreground">{direct
+          ? 'Starts a new group. This conversation stays between the two of you.'
+          : 'New members can read what is sent after you add them, never earlier messages.'}</p>
+      </div>}
+      <ul aria-label="Members" className="px-4">
+        {keys.map((key) => {
+          const label = profiles?.get(key)?.name?.value || (key === author ? shortPublicKey(key) : nameOf(key))
+          const mine = devices.filter((device) => device.author === key)
+          const own = key === author
+          const role = model.roles[key]
+          const state = status(key)
+          const others = mine.filter((device) => device.key !== thread.clientKey)
+          const removable = manage && !own
+          return <li key={key} className="flex items-center gap-3 border-b py-3 last:border-b-0">
+            <AuthorAvatar name={label} image={profiles?.get(key)?.image?.value} />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <a className="truncate font-medium hover:underline focus-visible:underline" href={permalinkHref(key)}>{label}</a>
+                {own && <span className="text-xs text-muted-foreground">You</span>}
+                {key === model.owner && <Badge variant="secondary"><Crown aria-hidden="true" />Owner</Badge>}
+                {role === 'editor' && <Badge variant="outline"><PenLine aria-hidden="true" />Can edit</Badge>}
+              </div>
+              {state
+                ? <p className="flex items-center gap-1 text-xs text-muted-foreground"><Clock aria-hidden="true" className="size-3.5 shrink-0" />{state}</p>
+                : <p className="truncate text-xs text-muted-foreground">{shortPublicKey(key)}{mine.length > 1 && ` · ${mine.length} devices`}</p>}
+            </div>
+            {(removable || (manage && own && others.length > 0)) && <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon-sm" disabled={busy} aria-label={'Manage ' + label} title="Manage"><Ellipsis /></Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-52">
+                {removable && pending[key]?.failed && <DropdownMenuItem onSelect={() => onAdd([{ key, name: label, inbox: pending[key].inbox }], false)}><UserPlus />Invite again</DropdownMenuItem>}
+                {removable && role && (thread.kind === 'draft' || model.draft) && <DropdownMenuItem onSelect={() => onRole(key, role === 'editor' ? 'member' : 'editor')}>
+                  <PenLine />{role === 'editor' ? 'Stop draft editing' : 'Allow draft editing'}
+                </DropdownMenuItem>}
+                {mine.length > 1 && others.map((device) => <DropdownMenuItem key={device.key} onSelect={() => setRemoving({ key, label, device: device.key })}>
+                  <UserMinus />Remove device {device.key.slice(0, 6)}
+                </DropdownMenuItem>)}
+                {removable && <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem variant="destructive" onSelect={() => setRemoving({ key, label })}><UserMinus />{state ? 'Cancel invitation' : 'Remove'}</DropdownMenuItem>
+                </>}
+              </DropdownMenuContent>
+            </DropdownMenu>}
+          </li>
+        })}
+      </ul>
+      {!manage && !direct && <p className="px-4 py-2 text-xs text-muted-foreground">Only {nameOf(model.owner) === 'You' ? 'the device that started this' : nameOf(model.owner)} can add or remove people.</p>}
+      {manage && <details className="mt-auto border-t p-4 text-sm">
+        <summary className="cursor-pointer text-muted-foreground">Invite with a code</summary>
+        {children}
+      </details>}
+      {adding && <ChoosePerson title={direct ? 'New group' : 'Add people'} profiles={profiles} identity={author} exclude={keys} actions={actions} onClose={close}
+        description={direct
+          ? `Starts a new group with ${nameOf(peer)} and the people you choose. Nothing from this conversation is shared.`
+          : earlier ? `They can read what is sent after you add them. The ${earlier === 1 ? 'earlier message stays' : earlier + ' earlier messages stay'} hidden from them.`
+            : 'They can read what is sent after you add them.'} />}
+      <Dialog open={removing !== null} onOpenChange={(open) => { if (!open) setRemoving(null) }}>
+        {removing && <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Remove {removing.device ? `a device of ${removing.label}` : removing.label}?</DialogTitle>
+            <DialogDescription>{removing.device
+              ? 'That device can no longer read new messages. Their other devices stay.'
+              : 'They keep what they already received, and cannot read anything new. Everyone here will see that you removed them.'}</DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setRemoving(null)}>Cancel</Button>
+            <Button variant="destructive" disabled={busy} onClick={async () => {
+              const done = removing.device ? await onRemoveDevice(removing.key, removing.device) : await onRemove(removing.key)
+              if (done) setRemoving(null)
+            }}>Remove</Button>
+          </div>
+        </DialogContent>}
+      </Dialog>
+    </SheetContent>
+  </Sheet>
+}

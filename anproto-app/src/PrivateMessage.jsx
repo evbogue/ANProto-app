@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { Clock, Copy, Lock, MessageSquare, X } from 'lucide-react'
-import { toast } from 'sonner'
+import { Clock, Lock, MessageSquare, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
@@ -33,12 +32,6 @@ export function PrivateMessage({ message, name, image, profiles, identity, react
   const [details, setDetails] = useState(null)
   const activity = { reactions }
   const post = { id: message.id }
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(message.text)
-      toast.success('Message copied')
-    } catch { toast.error('Could not copy the message') }
-  }
   return (
     <article id={'private-' + message.id} tabIndex={-1} aria-label={'Private message from ' + name} className="scroll-mt-16 scroll-mb-40 rounded-xl focus-visible:outline-2">
       <Card size="sm" className={'min-w-0 gap-2' + (waiting ? ' opacity-75' : '')}>
@@ -56,7 +49,7 @@ export function PrivateMessage({ message, name, image, profiles, identity, react
           {!waiting && <ReactionStrip profiles={profiles} post={post} activity={activity} identity={identity} composeDisabled={disabled}
             onInteract={(_post, operation) => onReact(message, operation)} onDetails={(_trigger, emoji) => setDetails({ emoji })} />}
         </CardContent>
-        <CardFooter className="social-actions flex justify-between bg-transparent px-2 py-0">
+        <CardFooter className="social-actions flex justify-start gap-6 bg-transparent px-2 py-0">
           {waiting
             ? <Button variant="ghost" size="icon" aria-label="Remove unsent message" title="Remove unsent message" onClick={onRemove}><X /></Button>
             : <>
@@ -64,7 +57,6 @@ export function PrivateMessage({ message, name, image, profiles, identity, react
               <ReactButton post={post} reactions={reactions} identity={identity} disabled={disabled} note="Only people in this conversation can see reactions."
                 onInteract={(_post, operation) => onReact(message, operation)} />
             </>}
-          <Button variant="ghost" size="icon" aria-label="Copy message" title="Copy message" onClick={copy}><Copy /></Button>
         </CardFooter>
       </Card>
       <Dialog open={details !== null} onOpenChange={(open) => { if (!open) setDetails(null) }}>

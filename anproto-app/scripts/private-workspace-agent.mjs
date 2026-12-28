@@ -69,6 +69,7 @@ async function main() {
       case 'join':
         result = await api.join(command.ticket, get('joining'), command.owner)
         put('joining', null)
+        result = await api.send(result.id, { type: 'joined' })
         break
       case 'create':
         result = await api.create(command.kind === 'draft' ? 'draft' : 'conversation')

@@ -2,10 +2,25 @@ import { validEmoji } from '../../shared/client/interactions.js'
 
 // `at` is the sender's own clock. Order always comes from the relay position.
 export function newThread(owner) {
-  return { owner, roles: {}, messages: [], draft: null, suggestions: [], conflicts: [], reactions: [] }
+  return { owner, roles: {}, messages: [], draft: null, suggestions: [], conflicts: [], reactions: [], notices: [], joined: {} }
+}
+
+// Membership changes shown between messages. `after` is how many messages came first.
+export function notice(thread, entry) {
+  thread.notices = [...(thread.notices || []), { ...entry, after: thread.messages.length }]
 }
 
 export function applyEvent(thread, author, event, id) {
+  if (!apply(thread, author, event, id)) return false
+  // Anything a member sends proves they joined.
+  if (author !== thread.owner && !thread.joined?.[author]) {
+    const at = Number.isSafeInteger(event.at) && event.at > 0 ? event.at : null
+    thread.joined = { ...thread.joined, [author]: at || true }
+    if (event.type === 'joined') notice(thread, { id, type: 'joined', author, at })
+  }
+  return true
+}
+function apply(thread, author, event, id) {
   const owner = thread.owner === author
   const role = owner ? 'owner' : thread.roles[author]
   if (!role || !event || typeof event !== 'object') return false
@@ -18,9 +33,24 @@ export function applyEvent(thread, author, event, id) {
     /^[A-Za-z0-9+/]{43}=$/.test(event.author) &&
     event.author !== author
   ) {
-    if (['member', 'editor'].includes(event.role)) thread.roles[event.author] = event.role
-    else if (event.role === null) delete thread.roles[event.author]
-    else return false
+    const before = thread.roles[event.author]
+    if (['member', 'editor'].includes(event.role)) {
+      thread.roles[event.author] = event.role
+      if (!before) notice(thread, { id, type: 'added', author: event.author, at })
+      else if (before !== event.role) notice(thread, { id, type: event.role, author: event.author, at })
+    } else if (event.role === null) {
+      delete thread.roles[event.author]
+      if (thread.joined) delete thread.joined[event.author]
+      if (before) notice(thread, { id, type: 'removed', author: event.author, at })
+    } else return false
+  } else if (event.type === 'title' && owner && typeof event.text === 'string' && event.text.length <= 80) {
+    // Also marks the thread as a group, whose membership can grow in place.
+    const text = event.text.trim()
+    if (text && text !== thread.title) notice(thread, { id, type: 'title', text, at })
+    thread.title = text
+    thread.isGroup = true
+  } else if (event.type === 'joined') {
+    return true
   } else if (event.type === 'message' && validText && event.text.trim()) {
     thread.messages.push({ id, author, text: event.text, reply: event.reply || null, at })
   } else if (

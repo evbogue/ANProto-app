@@ -242,8 +242,91 @@ try {
     await carol.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
     mark('waiting messages and people picker')
   }
-  await Promise.all([deliverAndArchive(), writeBeforeEnabled()])
-  console.log('Cross-site invitation, delivery retry and two-device routing, archiving and waiting messages passed.')
+  async function groups() {
+    const protocol = createProtocol({ an, yaml })
+    const join = async (name, width) => {
+      const key = await an.gen()
+      const saved = await fetch(here + '/api/application', { method: 'POST', body: JSON.stringify(await protocol.compose(key, 'I am ' + name, { name })) })
+      assert.ok(saved.ok, await saved.text())
+      const page = await open(here, key, width)
+      await enable(page)
+      return { page, key: key.slice(0, 44) }
+    }
+    const [erin, frank, grace] = await Promise.all([join('Erin'), join('Frank', 390), join('Grace')])
+    const say = async ({ page }, text) => {
+      await page.getByRole('textbox', { name: 'Message', exact: true }).fill(text)
+      await page.getByRole('button', { name: 'Send message' }).click()
+      await sent(page, text).waitFor()
+    }
+    const accept = async ({ page }) => {
+      await page.goto(here + '/#private/requests')
+      await page.reload()
+      await page.getByRole('button', { name: 'Accept' }).click()
+      await page.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
+    }
+    const pick = async (page, key) => {
+      await page.getByRole('textbox', { name: 'Search people' }).fill(key)
+      await page.getByRole('list', { name: 'People' }).getByRole('button').click()
+    }
+    await erin.page.goto(here + '/#' + frank.key)
+    await erin.page.getByRole('button', { name: 'Message', exact: true }).click()
+    await say(erin, 'only for Frank')
+    await accept(frank)
+    await sent(frank.page, 'only for Frank').waitFor()
+    const chat = new URL(erin.page.url()).hash
+
+    // Adding Grace to the private chat opens a different, empty thread.
+    await erin.page.getByRole('button', { name: /^Members, 2/ }).click()
+    await erin.page.getByText('Starts a new group.', { exact: false }).waitFor()
+    await erin.page.getByRole('button', { name: 'Add people' }).click()
+    await pick(erin.page, grace.key)
+    await shot(erin.page, 'group-start')
+    await erin.page.getByRole('button', { name: 'Start group' }).click()
+    await erin.page.getByRole('heading', { name: 'Frank and Grace' }).waitFor()
+    assert.notEqual(new URL(erin.page.url()).hash, chat)
+    assert.equal(await sent(erin.page, 'only for Frank').count(), 0)
+    await accept(grace)
+    assert.equal(await sent(grace.page, 'only for Frank').count(), 0)
+    await say(erin, 'hello group')
+    await sent(grace.page, 'hello group').waitFor()
+
+    // The owner names the group and removes someone. Members see both.
+    await erin.page.getByRole('button', { name: /^Members, 3/ }).click()
+    await erin.page.getByRole('textbox', { name: 'Group name' }).fill('Garden club')
+    await erin.page.getByRole('button', { name: 'Save', exact: true }).click()
+    await erin.page.locator('h1', { hasText: 'Garden club' }).waitFor()
+    await erin.page.waitForTimeout(400)
+    await shot(erin.page, 'members-owner')
+    await accept(frank)
+    await frank.page.getByRole('heading', { name: 'Garden club' }).waitFor()
+    assert.equal(await sent(frank.page, 'hello group').count(), 1)
+    await frank.page.getByRole('button', { name: /^Members, 3/ }).click()
+    await frank.page.getByText('Only Erin can add or remove people.').waitFor()
+    assert.equal(await frank.page.getByRole('button', { name: /^Manage / }).count(), 0)
+    await frank.page.waitForTimeout(400)
+    await shot(frank.page, 'members-phone')
+    const wide = await frank.page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    assert.ok(wide <= 0, 'the members panel must fit a phone')
+    await frank.page.keyboard.press('Escape')
+    await erin.page.getByRole('button', { name: 'Manage Grace' }).click()
+    await erin.page.getByRole('menuitem', { name: 'Remove', exact: true }).click()
+    await shot(erin.page, 'remove')
+    await erin.page.getByRole('button', { name: 'Remove', exact: true }).click()
+    await erin.page.getByRole('heading', { name: 'Remove Grace?' }).waitFor({ state: 'detached' })
+    assert.equal(await erin.page.getByRole('button', { name: 'Manage Grace' }).count(), 0)
+    await erin.page.keyboard.press('Escape')
+    await erin.page.getByRole('heading', { name: 'Members', exact: true }).waitFor({ state: 'detached' })
+    await erin.page.getByText('You removed Grace').waitFor()
+    await grace.page.getByText('You are no longer in this conversation.', { exact: false }).waitFor()
+    await say(erin, 'after Grace')
+    await sent(frank.page, 'after Grace').waitFor()
+    assert.equal(await sent(grace.page, 'after Grace').count(), 0)
+    await shot(frank.page, 'timeline-phone')
+    await shot(erin.page, 'timeline')
+    mark('groups and membership')
+  }
+  await Promise.all([deliverAndArchive(), writeBeforeEnabled(), groups()])
+  console.log('Cross-site invitation, delivery retry and two-device routing, archiving, waiting messages and groups passed.')
 } finally {
   await browser?.close()
   for (const app of apps) if (app.exitCode === null && app.signalCode === null) {

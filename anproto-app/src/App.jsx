@@ -3,7 +3,7 @@ import { AnprotoMark } from './AnprotoMark'
 import { About } from './About'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, ArrowLeft, FolderGit2, Info, Mail, Menu, MessagesSquare, PanelLeft, Radio, Search, Settings as SettingsIcon, SquarePen } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeft, FolderGit2, Info, Mail, Menu, MessagesSquare, PanelLeft, Radio, Users, Search, Settings as SettingsIcon, SquarePen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
@@ -14,7 +14,8 @@ import { Toaster } from '@/components/ui/sonner'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Feed } from './Feed'
 import { ChoosePerson } from './ChoosePerson'
-import { searchQuery, socialHref, socialTarget } from './messages'
+import { peopleNames } from './private-names'
+import { searchQuery, shortPublicKey, socialHref, socialTarget } from './messages'
 import { useHash, usePreference } from './hooks/use-preview-state'
 import { readPublicIdentity, remotePreviewFeed } from './social'
 import { interactionIntent } from './interaction-intent'
@@ -39,7 +40,7 @@ function WorkspaceSidebar({ active, profile, threads, requests, enabled, enableP
   const row = thread => <SidebarMenuItem key={thread.id} className="flex items-center gap-1">
     <SidebarMenuButton asChild isActive={current === thread.id} className="min-w-0 flex-1">
       <a href={'#private/' + thread.id} onClick={closeDrawer}>
-        {thread.kind === 'draft' ? <SquarePen /> : <MessagesSquare />}
+        {thread.kind === 'draft' ? <SquarePen /> : thread.others ? <Users /> : <MessagesSquare />}
         <span className={'min-w-0 flex-1 truncate' + (thread.unread ? ' font-semibold' : '')}>{thread.title}</span>
         {thread.unread > 0 && <span className="shrink-0 rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{thread.unread}<span className="sr-only"> new</span></span>}
       </a>
@@ -205,6 +206,18 @@ export default function App() {
   }
   // The picker stays up until the thread opens. Closing it first would leave the
   // public composer in reach of someone already typing a private message.
+  async function startGroup(people) {
+    try {
+      const { startGroupWith } = await import('./private-browser')
+      const t = await startGroupWith(identity, { people, ownerName: ownProfile?.name || name.trim() })
+      window.dispatchEvent(new Event('private-threads-changed'))
+      window.location.assign('#private/' + t.id)
+      setChoosingPerson(null)
+    } catch (error) { toast.error(error.message) }
+  }
+  // Groups are named here because only the app knows everyone's profile.
+  const namedThreads = (threadList?.identity === identity ? threadList?.threads || [] : []).map(thread => thread.others
+    ? { ...thread, title: (thread.kind === 'draft' ? 'Draft with ' : '') + (thread.name || peopleNames(thread.others.map(key => profiles?.get(key)?.name?.value || shortPublicKey(key))) || 'Private group') } : thread)
   async function startPrivate(kind, peer, peerName) {
     try {
       const { withThread, startPrivateWith } = await import('./private-browser')
@@ -406,8 +419,12 @@ export default function App() {
               </Sheet>
             </div>
             <Settings theme={theme} setTheme={setTheme} open={settingsOpen} onOpenChange={setSettingsOpen} hideTrigger />
-            {choosingPerson && <ChoosePerson kind={choosingPerson} profiles={profiles} identity={identity} onClose={() => setChoosingPerson(null)}
-              onChoose={(peer, peerName) => startPrivate(choosingPerson, peer, peerName)} onEmpty={() => startPrivate(choosingPerson)} />}
+            {choosingPerson === 'group'
+              ? <ChoosePerson key="group" title="New group" description="Everyone you choose can read what is sent after you add them." profiles={profiles} identity={identity}
+                  onClose={() => setChoosingPerson(null)} actions={[{ label: 'Start group', run: startGroup }]} />
+              : choosingPerson && <ChoosePerson key={choosingPerson} title={choosingPerson === 'draft' ? 'Draft with…' : 'Message…'} description="Private and encrypted between you and the person you choose."
+                  profiles={profiles} identity={identity} onClose={() => setChoosingPerson(null)} onGroup={choosingPerson === 'conversation' ? () => setChoosingPerson('group') : undefined}
+                  onChoose={(peer, peerName) => startPrivate(choosingPerson, peer, peerName)} onEmpty={() => startPrivate(choosingPerson)} />}
             {!identity && (identity !== undefined || identityError) &&
               <ChoosePublicKey open={choosingKey} setOpen={changeKeyDialog} unavailable={identityError && identity === undefined}
                 onReady={setIdentity} onChoose={finishKeySetup} onRestore={joining ? finishInteractionSetup : openIdentityProfile} />}
@@ -415,7 +432,7 @@ export default function App() {
           </div>
         </header>
         <div className="flex min-h-[calc(100svh-3rem)] w-full">
-          <WorkspaceSidebar active={!repository && !peers && !about && !privateView} profile={profile} startPrivate={choosePerson} archiveThread={archiveThread} current={privateView ? hash.slice(8) : ''} threads={threadList?.identity === identity ? threadList?.threads || [] : []}
+          <WorkspaceSidebar active={!repository && !peers && !about && !privateView} profile={profile} startPrivate={choosePerson} archiveThread={archiveThread} current={privateView ? hash.slice(8) : ''} threads={namedThreads}
             requests={threadList?.identity === identity ? threadList?.requests || 0 : 0}
             enabled={threadList?.identity === identity && threadList?.enabled}
             enablePrivate={enablePrivate} />

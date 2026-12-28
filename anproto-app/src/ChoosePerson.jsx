@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Check, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -6,52 +7,77 @@ import { AuthorAvatar } from './AuthorAvatar'
 import { shortPublicKey } from './messages'
 
 const publicKey = /^[A-Za-z0-9+/]{43}=$/
-export function ChoosePerson({ kind, profiles, identity, onChoose, onEmpty, onClose }) {
+// Pick one person with `onChoose`, or several with `actions`: buttons that act on
+// everyone selected. `exclude` hides people who are already there.
+export function ChoosePerson({ title, description, profiles, identity, exclude = [], onChoose, onGroup, onEmpty, actions, onClose }) {
   const [query, setQuery] = useState('')
+  const [selected, setSelected] = useState([])
   const [opening, setOpening] = useState(false)
   async function open(start) {
     setOpening(true)
     try { await start() } finally { setOpening(false) }
   }
+  const skip = new Set([identity, ...exclude])
   const needle = query.trim().toLowerCase()
+  const person = (id) => {
+    const profile = profiles?.get(id)
+    const inbox = profile?.private?.value?.inbox
+    return { key: id, name: profile?.name?.value || shortPublicKey(id), image: profile?.image?.value, inbox }
+  }
   const people = []
   for (const [id, profile] of profiles || []) {
     const name = profile.name?.value
-    if (id === identity || !name) continue
-    if (name.toLowerCase().includes(needle) || id.toLowerCase().includes(needle))
-      people.push({ id, name, image: profile.image?.value, ready: Boolean(profile.private?.value) })
+    if (skip.has(id) || !name) continue
+    if (name.toLowerCase().includes(needle) || id.toLowerCase().includes(needle)) people.push(person(id))
   }
-  people.sort((a, b) => b.ready - a.ready || a.name.localeCompare(b.name))
+  people.sort((a, b) => Boolean(b.inbox) - Boolean(a.inbox) || a.name.localeCompare(b.name))
   const pasted = query.trim()
-  if (publicKey.test(pasted) && pasted !== identity && !people.some(({ id }) => id === pasted))
-    people.push({ id: pasted, name: shortPublicKey(pasted), ready: Boolean(profiles?.get(pasted)?.private?.value) })
+  if (publicKey.test(pasted) && !skip.has(pasted) && !people.some(({ key }) => key === pasted)) people.push(person(pasted))
+  const chosen = (key) => selected.some((item) => item.key === key)
+  const toggle = (item) => {
+    setSelected(chosen(item.key) ? selected.filter(({ key }) => key !== item.key) : [...selected, item])
+    setQuery('')
+  }
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent className="flex max-h-[80svh] flex-col">
         <DialogHeader>
-          <DialogTitle>{kind === 'draft' ? 'Draft with…' : 'Message…'}</DialogTitle>
-          <DialogDescription>Private and encrypted between you and the person you choose.</DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <Input autoFocus aria-label="Search people" placeholder="Search by name or paste a public key" value={query}
           onChange={(event) => setQuery(event.target.value)} />
+        {onGroup && <Button variant="outline" disabled={opening} className="justify-start" onClick={onGroup}><Users aria-hidden="true" />New group</Button>}
         <ul aria-label="People" className="min-h-0 overflow-y-auto">
-          {people.slice(0, 50).map(({ id, name, image, ready }) => (
-            <li key={id}>
-              <Button variant="ghost" disabled={opening} className="h-auto w-full justify-start gap-3 py-2 text-left" onClick={() => open(() => onChoose(id, name))}>
-                <AuthorAvatar name={name} image={image} />
+          {people.slice(0, 50).map((item) => (
+            <li key={item.key}>
+              <Button variant="ghost" disabled={opening} aria-pressed={actions ? chosen(item.key) : undefined}
+                className="h-auto w-full justify-start gap-3 py-2 text-left"
+                onClick={() => actions ? toggle(item) : open(() => onChoose(item.key, item.name))}>
+                <AuthorAvatar name={item.name} image={item.image} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{name}</span>
+                  <span className="block truncate font-medium">{item.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    {shortPublicKey(id)}{!ready && ' · private messages not on yet'}
+                    {shortPublicKey(item.key)}{!item.inbox && ' · private messages not on yet'}
                   </span>
                 </span>
+                {actions && <span aria-hidden="true" className={'flex size-5 items-center justify-center rounded-full border ' + (chosen(item.key) ? 'border-primary bg-primary text-primary-foreground' : '')}>
+                  {chosen(item.key) && <Check className="size-3.5" />}
+                </span>}
               </Button>
             </li>
           ))}
         </ul>
         {opening && <p role="status" className="text-sm">Opening…</p>}
         {!people.length && <p role="status" className="text-sm">No matching people.</p>}
-        <Button variant="link" disabled={opening} className="self-start px-0" onClick={() => open(onEmpty)}>Start empty and invite by hand</Button>
+        {actions && <>
+          {selected.length > 0 && <p className="text-sm text-muted-foreground">Selected: {selected.map(({ name }) => name).join(', ')}</p>}
+          <div className="flex flex-wrap justify-end gap-2">
+            {actions.map(({ label, variant, run }) => <Button key={label} variant={variant} disabled={opening || !selected.length}
+              onClick={() => open(() => run(selected))}>{label}</Button>)}
+          </div>
+        </>}
+        {onEmpty && <Button variant="link" disabled={opening} className="self-start px-0" onClick={() => open(onEmpty)}>Start empty and invite by hand</Button>}
       </DialogContent>
     </Dialog>
   )

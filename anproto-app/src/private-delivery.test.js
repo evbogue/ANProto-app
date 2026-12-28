@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { inspect } from 'node:util'
 import { join } from 'node:path'
 import { an } from '../../shared/vendor/anproto/an.js'
 import { privateOrder } from '../../shared/server/private-order.js'
@@ -327,4 +328,114 @@ test('messages carry a time, and reactions follow the relay order', async (t) =>
   await assert.rejects(react(bob, 'not an emoji', true))
   await assert.rejects(react(bob, '🎉', true, 'f'.repeat(64)))
   assert.equal((await list(alice))[0].unread, 0) // A reaction is not an unread message.
+})
+
+const inboxed = (who, name) => ({ key: who.author, name, inbox: 'http://localhost' })
+const group = (who, people, title) => as(who, (author) => app.startGroupWith(author, { people, title, ownerName: 'Me' }))
+const add = (who, id, people, options) => as(who, (author) => app.addPeople(author, id, people, options))
+const look = (who, id) => as(who, (author) => app.withThread(author, (api) => api.sync(id)))
+const acceptOnly = async (who) => {
+  const requests = await poll(who)
+  assert.equal(requests.length, 1)
+  await accept(who, requests[0])
+  return requests[0]
+}
+async function people(count) {
+  const all = []
+  for (let i = 0; i < count; i++) { all.push(await device()); await enable(all[i]) }
+  return all
+}
+
+test('including someone else starts a new group and leaves the private chat alone', async (t) => {
+  relay(t)
+  const [alice, bob, carol] = await people(3)
+  const chat = await start(alice, bob)
+  await acceptOnly(bob)
+  await send(alice, chat.id, 'between us')
+  await assert.rejects(add(alice, chat.id, [inboxed(carol, 'Carol')]), /stays between the two of you/)
+  await assert.rejects(as(alice, (author) => app.inviteByCode(author, chat.id, { offer: 'x', recipient: carol.author, role: 'member' })), /stays between/)
+  // Bob did not start the chat, and can still start the group.
+  const party = await group(bob, [inboxed(alice, 'Alice'), inboxed(carol, 'Carol')])
+  assert.notEqual(party.id, chat.id)
+  await acceptOnly(alice)
+  await acceptOnly(carol)
+  await send(bob, party.id, 'hello both')
+  for (const who of [alice, carol]) assert.deepEqual(await read(who, party.id), ['hello both'])
+  assert.deepEqual(await read(bob, chat.id), ['between us'])
+  assert.deepEqual(Object.keys((await look(alice, chat.id)).model.roles), [bob.author])
+  // Message on a profile still means the one-to-one chat.
+  assert.equal((await start(alice, bob)).id, chat.id)
+})
+
+test('someone added to a group gets nothing sent before they joined', async (t) => {
+  relay(t)
+  const [alice, bob, carol] = await people(3)
+  const { id } = await group(alice, [inboxed(bob, 'Bob')], 'Secret plans')
+  await acceptOnly(bob)
+  await send(alice, id, 'early words')
+  await add(alice, id, [inboxed(carol, 'Carol')])
+  const request = await acceptOnly(carol)
+  assert.ok(!request.ticket.includes('Secret plans'), 'the relay can read tickets')
+  assert.ok(!request.ticket.includes('early words'))
+  await send(bob, id, 'late words')
+  assert.deepEqual(await read(carol, id), ['late words'])
+  assert.ok(![...carol.rows.values()].some((row) => inspect(row, { depth: null, maxStringLength: null }).includes('early words')))
+  assert.deepEqual(await read(bob, id), ['early words', 'late words'])
+  const seen = await look(carol, id)
+  assert.equal(seen.model.title, 'Secret plans')
+  assert.deepEqual(seen.model.notices.filter((entry) => entry.type === 'here').length, 1)
+  assert.ok((await look(alice, id)).model.notices.some((entry) => entry.type === 'joined' && entry.author === carol.author && entry.after === 1))
+})
+
+test('a shared draft reaches a new member only when the owner chooses it', async (t) => {
+  relay(t)
+  const [alice, bob, carol, dan] = await people(4)
+  const { id } = await start(alice, bob, 'draft')
+  await acceptOnly(bob)
+  await as(alice, (author) => app.withThread(author, (api) => api.send(id, { type: 'save', text: 'the draft', base: null })))
+  await add(alice, id, [inboxed(carol, 'Carol')])
+  await acceptOnly(carol)
+  assert.equal((await look(carol, id)).model.draft, null)
+  await add(alice, id, [inboxed(dan, 'Dan')], { share: true })
+  await acceptOnly(dan)
+  assert.equal((await look(dan, id)).model.draft.text, 'the draft')
+})
+
+test('someone without private messages joins later, or the invitation is withdrawn', async (t) => {
+  relay(t)
+  const [alice, bob] = await people(2), carol = await device(), dan = await device()
+  const { id } = await group(alice, [inboxed(bob, 'Bob'), inboxed(carol, 'Carol'), inboxed(dan, 'Dan')])
+  const saved = await look(alice, id)
+  assert.deepEqual(Object.keys(saved.adding).sort(), [carol.author, dan.author].sort())
+  await as(alice, (author) => app.removePerson(author, id, dan.author))
+  await enable(carol)
+  await enable(dan)
+  await poll(alice)
+  await acceptOnly(carol)
+  assert.equal((await poll(dan)).length, 0)
+  assert.deepEqual((await look(alice, id)).adding, {})
+})
+
+test('a removed person reads nothing new, and nothing from their absence when added back', async (t) => {
+  relay(t)
+  const [alice, bob, carol] = await people(3)
+  const { id } = await group(alice, [inboxed(bob, 'Bob'), inboxed(carol, 'Carol')])
+  await acceptOnly(bob)
+  await acceptOnly(carol)
+  await send(alice, id, 'one')
+  assert.deepEqual(await read(bob, id), ['one'])
+  await as(alice, (author) => app.removePerson(author, id, bob.author))
+  assert.equal((await look(bob, id)).blockedEpoch, true, 'told at once, before anything else is sent')
+  await send(alice, id, 'two')
+  assert.deepEqual(await read(bob, id), ['one'])
+  await assert.rejects(send(bob, id, 'still here'))
+  assert.deepEqual(await read(carol, id), ['one', 'two'])
+  await add(alice, id, [inboxed(bob, 'Bob')])
+  await acceptOnly(bob) // The same device.
+  await send(alice, id, 'three')
+  assert.deepEqual(await read(bob, id), ['one', 'three'])
+  const { model } = await look(bob, id)
+  assert.ok(model.notices.some((entry) => entry.type === 'returned'))
+  await send(bob, id, 'back')
+  assert.deepEqual(await read(carol, id), ['one', 'two', 'three', 'back'])
 })
