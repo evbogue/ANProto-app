@@ -1,7 +1,7 @@
 import { openDB } from 'idb'
 import { openIdentity, hostedPreview, publishPost, queuePrivateAdvertisement } from './social'
 import { newClient, newPackage, packageExpires, checkOffer, clientKey, readOffer } from './private-mls'
-import { enrolled, refused, queuedIn, deviceLabel } from './private-events'
+import { enrolled, refused, queuedIn, deviceLabel, validDeviceName } from './private-events'
 import { threadClient, verifyTicket, hash as sha256, lost } from './private-thread-client'
 import { privateInboxClient, claimPackage, depositTicket } from '../../shared/client/private-inbox.js'
 
@@ -127,6 +127,7 @@ export async function withThread(author, action) {
         save: (id, t) => db.put('threads', t, id),
         // Another device can add this one before its invitation has been read.
         pool: async () => (await db.get('local', 'packages')) || [],
+        deviceName: () => db.get('local', 'deviceName'),
       })
       const inbox = privateInboxClient({ inbox: location.origin, author, keypair })
       return await action(api, db, async () => {
@@ -444,6 +445,11 @@ function assertCanGrow(t, author, key) {
   if (!isGroup(t, author) && others.length && key !== author && !others.includes(key))
     throw Error('This conversation stays between the two of you. Start a group to include someone else.')
 }
+export async function renamePrivateDevice(author, name) {
+  if (!validDeviceName(name)) throw Error('Enter a device name of up to 40 characters.')
+  return withThread(author, (_api, db) => db.put('local', name.trim(), 'deviceName'))
+}
+
 // The user sends this code to the owner through a channel they already use.
 export async function requestRejoin(author, id) {
   return withThread(author, async (_api, db, _keys, { client }) => {
@@ -455,7 +461,8 @@ export async function requestRejoin(author, id) {
       keys = await newPackage(client)
       await db.put('local', keys, slot)
     }
-    return JSON.stringify({ rejoin: 1, id, offer: keys.offer })
+    const name = await db.get('local', 'deviceName')
+    return JSON.stringify({ rejoin: 1, id, offer: keys.offer, ...(name !== undefined ? { name } : {}) })
   })
 }
 
@@ -476,7 +483,12 @@ export async function reviewRejoin(author, id, code) {
     const request = await readRejoinRequest(id, code)
     if (request.key === t.clientKey || t.model.devices[request.key]?.author !== request.author)
       throw Error('This request is not from an existing device in this conversation.')
-    return { author: request.author, label: deviceLabel(t.model, request.key) }
+    const name = t.model.devices[request.key].name || ''
+    return {
+      author: request.author,
+      label: deviceLabel(t.model, request.key),
+      ...(validDeviceName(request.name) && request.name.trim() !== name ? { requestedName: request.name.trim() } : {}),
+    }
   })
 }
 

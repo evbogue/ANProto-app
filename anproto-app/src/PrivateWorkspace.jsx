@@ -11,7 +11,7 @@ import { permalinkHref, shortPublicKey } from './messages'
 import { peopleNames } from './private-names'
 import { PrivateMembers, PrivateNotice } from './PrivateMembers'
 import { PrivateBadge, PrivateMessage } from './PrivateMessage'
-import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, joinWithTicket, leaveThread, inviteByCode, requestRejoin, reviewRejoin, approveRejoin, rejoinWithTicket, isGroup, othersIn, startOf } from './private-browser'
+import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, joinWithTicket, leaveThread, inviteByCode, requestRejoin, renamePrivateDevice, reviewRejoin, approveRejoin, rejoinWithTicket, isGroup, othersIn, startOf } from './private-browser'
 import { devicesOf, enrolled, privateMessageLimit, queuedIn } from './private-events'
 
 const field = 'w-full rounded-md border bg-background p-2'
@@ -242,7 +242,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
         onRemove={(key) => run(() => removePerson(author, id, key), false)}
         onRemoveDevice={(key, device) => run((api) => api.remove(id, key, device))}
         onLeave={() => run(() => leaveThread(author, id), false)}
-        onRenameDevice={(name) => send({ type: 'device-name', name })}
+        onRenameDevice={(name) => run(() => renamePrivateDevice(author, name), false)}
         onRename={(text) => send({ type: 'title', text })}>
         <div className="space-y-3 pt-3">
           <p className="text-muted-foreground">For agents, or anyone whose app cannot be reached. Ask for their join request, then send back the invitation privately.</p>
@@ -279,6 +279,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                       setRejoinReview(await reviewRejoin(author, id, rejoinRequest.trim()))
                     }, false)}>Review rejoin request</Button> : <>
                       <p className="break-words font-medium">{rejoinReview.label} for {publicName(rejoinReview.author)}</p>
+                      {rejoinReview.requestedName !== undefined && <p className="break-words text-sm">Name in the request: {rejoinReview.requestedName || 'Unnamed device'}</p>}
                       <p className="text-xs text-muted-foreground">Confirm who sent the request before approving. This gives their device access to new messages.</p>
                       <Button variant="outline" disabled={busy} onClick={() => run(async () => {
                         setTicket(await approveRejoin(author, id, rejoinRequest.trim()))

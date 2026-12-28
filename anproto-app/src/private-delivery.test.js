@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { an } from '../../shared/vendor/anproto/an.js'
 import { privateOrder } from '../../shared/server/private-order.js'
 import { privateInbox } from '../../shared/server/private-inbox.js'
+import { deviceRemovalTitle } from './private-events.js'
 
 const stub = (source) => 'data:text/javascript,' + encodeURIComponent(source)
 const stubs = {
@@ -892,4 +893,49 @@ test('only owner approval lets a removed device rejoin with saved history and un
   await send(owner, id, 'welcome back')
   assert.deepEqual(await read(member, id), ['saved history', 'unsent text', 'back', 'welcome back'])
   assert.deepEqual(await read(owner, id), ['saved history', 'during removal', 'back', 'welcome back'])
+})
+
+test('one device name follows existing and new conversations and is used in rejoin and removal', async (t) => {
+  relay(t)
+  const phone = await device(), first = await device(), second = await device(), later = await device()
+  await check(phone, first, second, later)
+  async function connect(owner) {
+    const { id } = await start(owner, phone)
+    const [request] = await poll(phone)
+    await accept(phone, request)
+    await check(phone, owner)
+    return id
+  }
+  const firstId = await connect(first), secondId = await connect(second)
+  const key = (await look(phone, firstId)).clientKey
+  const rename = (name) => as(phone, (author) => app.renamePrivateDevice(author, name))
+  await rename('Pocket phone')
+  await check(phone, first, second)
+  assert.equal((await look(first, firstId)).model.devices[key].name, 'Pocket phone')
+  assert.equal((await look(second, secondId)).model.devices[key].name, 'Pocket phone')
+
+  const laterId = await connect(later)
+  assert.equal((await look(later, laterId)).model.devices[key].name, 'Pocket phone')
+  await rename('Travel phone')
+  await check(phone, first, second, later)
+  const short = key.slice(0, 6)
+  const { model } = await look(first, firstId)
+  assert.equal(deviceRemovalTitle(model, key, 'Member'), `Remove Travel phone · Device ${short} for Member?`)
+  await as(second, (author) => app.withThread(author, (api) => api.remove(secondId, phone.author, key)))
+  await look(phone, secondId)
+  await rename('New phone label')
+  const code = await as(phone, (author) => app.requestRejoin(author, secondId))
+  assert.deepEqual(await as(second, (author) => app.reviewRejoin(author, secondId, code)), {
+    author: phone.author, label: `Travel phone · Device ${short}`, requestedName: 'New phone label',
+  })
+  const approval = await as(second, (author) => app.approveRejoin(author, secondId, code))
+  await as(phone, (author) => app.rejoinWithTicket(author, secondId, approval))
+  await check(phone, first, second, later)
+  assert.equal((await look(second, secondId)).model.devices[key].name, 'New phone label')
+  assert.equal(deviceRemovalTitle((await look(second, secondId)).model, key, 'Member'),
+    `Remove New phone label · Device ${short} for Member?`)
+  await rename('')
+  await check(phone, first, second, later)
+  for (const [owner, id] of [[first, firstId], [second, secondId], [later, laterId]])
+    assert.equal((await look(owner, id)).model.devices[key].name, '')
 })

@@ -12,7 +12,7 @@ export const publicKey = /^[A-Za-z0-9+/]{43}=$/
 const validTime = (at) => Number.isSafeInteger(at) && at > 0 && at < Date.now() + day
 
 export const deviceNameLimit = 40
-const validDeviceName = (name) => typeof name === 'string' && name.length <= deviceNameLimit &&
+export const validDeviceName = (name) => typeof name === 'string' && name.length <= deviceNameLimit &&
   !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(name)
 
 export function deviceLabel(thread, key) {
@@ -20,6 +20,8 @@ export function deviceLabel(thread, key) {
   const name = thread.devices[key]?.name
   return name ? name + ' · ' + fingerprint : fingerprint
 }
+
+export const deviceRemovalTitle = (thread, key, person) => `Remove ${deviceLabel(thread, key)} for ${person}?`
 
 function updateDeviceName(device, name, at) {
   if (validDeviceName(name) && validTime(at) && at > (device.named || 0)) {

@@ -11,7 +11,7 @@ import { ChoosePerson } from './ChoosePerson'
 import { permalinkHref, shortPublicKey } from './messages'
 import { PrivateTime } from './PrivateMessage'
 import { startOf } from './private-browser'
-import { deviceLabel, deviceNameLimit, enrolled } from './private-events'
+import { deviceLabel, deviceNameLimit, deviceRemovalTitle, enrolled } from './private-events'
 
 // One line between messages for a change in who can read them.
 export function PrivateNotice({ entry, nameOf, owner, isGroup }) {
@@ -118,9 +118,10 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
                 event.preventDefault()
                 if (await onRenameDevice(deviceName.trim())) setDeviceName(null)
               }}>
-                <Input aria-label="Name this device" placeholder="Name this device" maxLength={deviceNameLimit}
+                <Input aria-label="Name this device in private conversations" placeholder="Name this device" maxLength={deviceNameLimit}
                   value={deviceName ?? (model.devices[thread.clientKey]?.name || '')} onChange={(event) => setDeviceName(event.target.value)} />
                 {deviceName !== null && <Button type="submit" size="sm" disabled={busy}>Save device name</Button>}
+                {deviceName !== null && <p className="w-full text-xs text-muted-foreground">Visible to members of your private conversations.</p>}
               </form>}
             </div>
             {(removable || (own && !thread.blockedEpoch && others.length > 0)) && <DropdownMenu>
@@ -129,7 +130,7 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-52">
                 {removable && pending[key]?.failed && <DropdownMenuItem onSelect={() => onAdd([{ key, name: label, inbox: pending[key].inbox }])}><UserPlus />Invite again</DropdownMenuItem>}
-                {(manage || own) && others.map((device) => <DropdownMenuItem key={device.key} onSelect={() => setRemoving({ key, label, device: device.key, deviceLabel: labelDevice(device) })}>
+                {(manage || own) && others.map((device) => <DropdownMenuItem key={device.key} onSelect={() => setRemoving({ key, label, device: device.key })}>
                   <UserMinus />Remove {labelDevice(device)}
                 </DropdownMenuItem>)}
                 {removable && <>
@@ -171,7 +172,7 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
       <Dialog open={removing !== null} onOpenChange={(open) => { if (!open) setRemoving(null) }}>
         {removing && <DialogContent>
           <DialogHeader>
-            <DialogTitle>Remove {removing.device ? `${removing.deviceLabel} for ${removing.label}` : removing.label}?</DialogTitle>
+            <DialogTitle>{removing.device ? deviceRemovalTitle(model, removing.device, removing.label) : `Remove ${removing.label}?`}</DialogTitle>
             <DialogDescription>{removing.device
               ? 'That device keeps saved messages. It stops receiving new messages as senders sync. Other devices stay connected.'
               : 'They keep what they already received, and cannot read anything new. Everyone here will see that you removed them.'}</DialogDescription>

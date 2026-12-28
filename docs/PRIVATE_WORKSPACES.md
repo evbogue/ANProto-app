@@ -91,4 +91,4 @@ If an enrolled device can’t help you reconnect, open **Request to rejoin** in 
 Rejoining keeps the messages already saved on the device. The fresh invitation grants access from rejoining onward. Any unsent text from the prior session stays available under **Recover unsent messages** so you can choose what to resend. The code exchange requires a conversation owner with access to the conversation.
 
 
-Name your current device under **Members → Name this device**. Names apply within the conversation and are visible to its members. You can rename the device or clear its name. Rejoin reviews and removal confirmations show a short device identifier alongside the name so you can distinguish devices with similar names.
+Name your current device under **Members → Name this device**. Set the name once for the current device. It follows the device into existing and new private conversations as they sync, where it is visible to members. You can rename the device or clear its name. Rejoin reviews and removal confirmations show a short device identifier alongside the name so you can distinguish devices with similar names.

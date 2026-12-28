@@ -47,7 +47,7 @@ export async function verifyTicket(ticket, recipient) {
 // This device writes only in its own (`t.send`) and reads the rest (`t.logs`).
 // Hosts supply durable storage per identity and serialize calls. `pool` lists
 // KeyPackages this device has offered that no conversation has taken yet.
-export function threadClient({ origin, author, keypair, load, save, client, request = fetch, pool = async () => [] }) {
+export function threadClient({ origin, author, keypair, load, save, client, request = fetch, pool = async () => [], deviceName = async () => undefined }) {
   const clientKey = mls.clientKey(client)
 
   async function api(t, method, { log = '', headers = {}, body } = {}) {
@@ -303,6 +303,12 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     await retireInactiveSiblings(t)
     await reconcile(t)
     if (t.ready && !t.blockedEpoch && Date.now() - t.send.offered > offerLife) await renew(t)
+    if (t.ready && !t.blockedEpoch && enrolled(t.model, clientKey)) {
+      const name = await deviceName()
+      const device = t.model.devices[clientKey]
+      if (name !== undefined && name !== (device.name || '') && (name || device.named))
+        await say(t, { type: 'device-name', name })
+    }
     if (changed || t.out.length !== length) await save(t.id, t)
     await flush(t)
   }
@@ -324,6 +330,8 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     const t = blank({ ...extra, id, token, owner: author, seq: 0 })
     const at = tick(t)
     t.model.devices[clientKey] = { author, on: true, at, offer: keys.offer, fresh: at }
+    const name = await deviceName()
+    if (name !== undefined) Object.assign(t.model.devices[clientKey], { name, named: at })
     if (awaiting) t.model.awaiting = awaiting
     t.packages = [keys]
     t.ready = true
