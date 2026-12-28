@@ -161,6 +161,9 @@ try {
       assert.ok(blocks.size < 40, 'the still must not download the video: ' + blocks.size)
       if (process.env.EXPECT_SQUARE && !blankReader) assert.ok(await still.evaluate(element => Math.abs(element.clientWidth / element.clientHeight - 1) < 0.05), 'the still hides the bars')
       const stillBlocks = blocks.size
+      // A hard reload bypasses the worker; the still must come back anyway.
+      await (await reader.newCDPSession(page)).send('Page.reload', { ignoreCache: true })
+      await page.waitForFunction(() => document.querySelector('.media-load video')?.readyState >= 2, null, { timeout: 20000 })
       await page.screenshot({ path: join(tmpdir(), 'anproto-video-native-still.png') })
       await play.click()
       await page.waitForFunction(() => document.querySelector('.media-post > video')?.currentTime > 0.5, null, { timeout: 20000 })

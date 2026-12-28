@@ -345,6 +345,8 @@ self.__anprotoBackgroundSync = { syncRecent, verifiedRecord }
 const appShellCache = 'wiredove-shadcn-offline-shell-v1'
 
 self.addEventListener('message', event => {
+  // A hard reload opens the page without its worker until the worker asks.
+  if (event.data?.type === 'claim') { event.waitUntil(self.clients.claim()); return }
   if (event.data?.type !== 'cache-app-shell' || !event.source?.url) return
   const page = new URL(event.source.url)
   if (page.origin !== self.location.origin || !['/', '/app', '/index.html'].includes(page.pathname)) return

@@ -155,14 +155,16 @@ export async function fetchLegacyPeerImage(id) {
 
 // Service workers cannot reach this page's peer room, so a stream lists every
 // HTTP source. The worker checks each chunk's hash, whichever source sent it.
-// On a first visit the worker takes control moments after the page renders.
+// On a first visit the worker takes control moments after the page renders. After
+// a hard reload it is already active and only takes control when asked.
 let workerReady
 function streamWorker() {
   if (!import.meta.env?.PROD || !navigator.serviceWorker) return false
   if (navigator.serviceWorker.controller) return true
   return workerReady ||= new Promise(resolve => {
     navigator.serviceWorker.addEventListener('controllerchange', () => resolve(true), { once: true })
-    setTimeout(() => { workerReady = undefined; resolve(false) }, 8000)
+    void navigator.serviceWorker.ready.then(({ active }) => active?.postMessage({ type: 'claim' }))
+    setTimeout(() => { workerReady = undefined; resolve(false) }, 20000)
   })
 }
 
