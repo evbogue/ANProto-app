@@ -603,7 +603,7 @@ try {
       await page.goto(origin + '/app#' + recipientKey)
       const profileHeading = page.getByRole('heading', { name: 'Parent Author', exact: true })
       await profileHeading.waitFor()
-      await page.getByRole('button', { name: 'Write public message' }).click()
+      await page.getByRole('button', { name: 'Write public post mentioning them' }).click()
       const publicBody = 'Public message composed in the app'
       const publicField = page.getByRole('textbox', { name: 'Public message to Parent Author' })
       const recipientLink = page.locator('p').filter({ hasText: /^Public message to Parent Author$/ })

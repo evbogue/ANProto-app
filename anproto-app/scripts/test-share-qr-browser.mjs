@@ -74,9 +74,10 @@ try {
   await page.getByRole('heading', { name: 'QR Author' }).waitFor()
   console.log('Guest app profile loaded.')
   const profileButton = page.getByRole('button', { name: 'Share profile' })
-  // Public and app profiles should keep their primary controls together,
-  // including when the visitor is signed in and also has a message button.
+  // Static profiles keep their controls on one row. The app adds Follow, Message,
+  // Draft and a public post button, which need a second row on phones.
   async function assertMobileLayout(target, signedOutStatic, width) {
+    const maxRows = signedOutStatic ? 1 : 2
     await target.setViewportSize({ width, height: 844 })
     await target.evaluate(() => document.fonts.ready)
     assert.equal(await target.locator('.profile-key-row code').innerText(), key.slice(0, 8) + '…' + key.slice(-5))
@@ -95,7 +96,8 @@ try {
     assert.equal(layout.width, layout.viewport, 'no page overflow at ' + width)
     assert.ok(layout.controls.y >= layout.key.y + layout.key.height, 'controls should be below the identity')
     assert.ok(Math.abs(layout.bio.y - layout.controls.y - layout.controls.height - 16) < 1, 'bio follows controls with one consistent gap')
-    assert.ok(layout.buttons.every(b => Math.abs(b.y - layout.buttons[0].y) < 1), 'actions must be on one row: ' + JSON.stringify(layout))
+    const rows = new Set(layout.buttons.map(b => Math.round(b.y)))
+    assert.ok(rows.size <= maxRows, `actions must fit ${maxRows} row(s): ` + JSON.stringify(layout))
     assert.ok(layout.buttons.every(b => b.x >= 0 && b.x + b.width <= width), 'actions stay in viewport')
     assert.ok(Math.abs(layout.copy.y + layout.copy.height / 2 - (layout.key.y + layout.key.height / 2)) < 1)
     if (signedOutStatic) {
@@ -133,7 +135,7 @@ try {
   const signedInPage = await signedInContext.newPage()
   await signedInPage.goto(origin + '/app#author/' + encodeURIComponent(key))
   await signedInPage.getByRole('heading', { name: 'QR Author' }).waitFor()
-  await signedInPage.getByRole('button', { name: 'Write public message' }).waitFor()
+  await signedInPage.getByRole('button', { name: 'Write public post mentioning them' }).waitFor()
   console.log('Signed-in app profile loaded.')
   for (const width of [320, 390, 430]) {
     await assertMobileLayout(staticPage, true, width)
