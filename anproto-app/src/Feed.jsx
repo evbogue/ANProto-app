@@ -37,6 +37,7 @@ import { replyExcerpt, parentChangedSinceReply } from './reply-preview.js'
 import { VirtualPosts } from './VirtualPosts'
 import { useBootstrapTimeline } from './sync/use-bootstrap-timeline'
 import { bootstrapAuthor } from './bootstrap-author'
+import { isDeletedPost } from './deleted-posts'
 import { gitCardType, gitRepositoryId } from './git-records'
 import { EditAuthorProfile } from './EditAuthorProfile'
 import { ProfileEditorPopover } from './ProfileEditorPopover'
@@ -1022,7 +1023,16 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
         </div>
       )}
       {olderFrontier && <div ref={olderSentinel} className="min-h-px" aria-hidden="true" />}
-      {missingId && (
+      {missingId && isDeletedPost(missingId) && (
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon"><Trash2 /></EmptyMedia>
+            <EmptyTitle>You deleted this post</EmptyTitle>
+            <EmptyDescription>This browser no longer has it and does not accept new copies.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      )}
+      {missingId && !isDeletedPost(missingId) && (
         <Empty className="border">
           <EmptyHeader>
             <EmptyMedia variant="icon"><MessagesSquare /></EmptyMedia>

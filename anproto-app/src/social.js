@@ -16,10 +16,16 @@ import { createArchiveLookup } from './sync/archive-lookup.js'
 import { cacheRecordVerification } from './sync/verified-record-cache.js'
 import { mergeAuthorProfile } from '../../shared/client/author-profiles.js'
 import { configuredIdentityDatabase } from './identity-database.js'
+import { deletedPosts, deletedPostsKey, forgetCachedList, isDeletedPost } from './deleted-posts.js'
 
 const databaseName = hosted => 'wiredove-shadcn-preview-' + (hosted ? 'hosted' : 'archive')
 const signedProtocol = createProtocol({ an, yaml })
-export const protocol = { ...signedProtocol, verify: cacheRecordVerification(signedProtocol.verify) }
+const verifySigned = cacheRecordVerification(signedProtocol.verify)
+export const protocol = { ...signedProtocol, async verify(...args) {
+  const post = await verifySigned(...args)
+  if (isDeletedPost(post.id)) throw Error('This post was deleted from this browser.')
+  return post
+} }
 const endpoint = new URL('/api/application', location.origin)
 
 async function readJSON(url, signal) {
@@ -36,6 +42,9 @@ export const hostedPreview = import.meta.env.VITE_ANBOT_HOSTED === '1'
 const writableFeedCache = createBrowserStore(databaseName(hostedPreview)
   + (remotePreviewFeed && hostedPreview ? ':gateway-feed' : ':feed'))
 const browseFeedCache = createBrowserStore(databaseName(true) + ':feed')
+const siteRecordStore = headsOnly => createBrowserStore(databaseName(false) +
+  (headsOnly ? ':verified-head-records-v1' : ':verified-site-records-v1'))
+export const feedStores = [siteRecordStore(false), siteRecordStore(true), writableFeedCache, browseFeedCache]
 
 export async function readStoredFeed(browsing) {
   const feedCache = browsing ? browseFeedCache : writableFeedCache
@@ -54,7 +63,7 @@ export function isFeedPost(parsed) {
 }
 
 export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
-  const store = createBrowserStore(databaseName(false) + (headsOnly ? ':verified-head-records-v1' : ':verified-site-records-v1'))
+  const store = siteRecordStore(headsOnly)
   const posts = new Map()
   // Git cards are derived from the same verified records as social cards.
   const gitRecords = new Map()
@@ -67,6 +76,7 @@ export function createSiteFeedSync(loadRecord, { headsOnly = false } = {}) {
   const archive = createArchiveSync({
     endpoint: new URL('/records/sync', endpoint),
     verify: protocol.verify,
+    isDeleted: isDeletedPost,
     loadRecord: headsOnly ? undefined : loadRecord,
     followReplies: headsOnly,
     lookupIndex: createArchiveLookup(store),
@@ -225,6 +235,13 @@ export function openIdentity(hosted) {
   storage ||= (async () => {
     const { apds } = await import('./vendor/apds/apds.js')
     await apds.start(configuredIdentityDatabase() || databaseName(hosted))
+    await apds.forget(deletedPosts())
+    // Another tab keeps its own copy of the log and would write it back.
+    window.addEventListener('storage', event => {
+      if (event.key !== deletedPostsKey) return
+      forgetCachedList()
+      void apds.forget(deletedPosts()).catch(() => {})
+    })
     return apds
   })().catch(error => { storage = null; throw error })
   return storage

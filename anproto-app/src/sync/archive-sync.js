@@ -7,7 +7,7 @@ import { recordPageLimit, reconcilePage } from './reconcile-page.js'
 
 const batchSize = 8
 
-export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecord, lookupIndex, followReplies = false, fetchImpl = fetch }) {
+export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecord, lookupIndex, isDeleted, followReplies = false, fetchImpl = fetch }) {
   let hydrating = false
   let initialized = false
   let cursor
@@ -15,7 +15,7 @@ export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecor
   let priorityPosts
   const replies = new Map()
   const peer = createPeerRecords({
-    verify, chainLink: socialChainLink,
+    verify, isDeleted, chainLink: socialChainLink,
     async onRecord(record, lookupVersion) {
       await onRecord?.(record)
       priorityPosts?.set(record.id, record)

@@ -21,6 +21,7 @@ import { adoptGuestFollows } from './hooks/use-follows'
 import { Profile } from './Profile'
 import { ChoosePublicKey } from './ChoosePublicKey'
 import { Settings } from './Settings'
+import { DeleteRequest } from './DeleteRequest'
 
 const sourceRepo = import.meta.env.ANPROTO_GIT_REPO
 const sourceHref = sourceRepo && gitHref({ repo: sourceRepo, kind: 'tree', path: 'anproto-app' })
@@ -355,6 +356,7 @@ export default function App() {
             enabled={threadList?.identity === identity && threadList?.enabled}
             enablePrivate={enablePrivate} />
           <SidebarInset className="min-w-0">
+            {!privateView && !readOnly && <DeleteRequest />}
             <section aria-label="Social feed" hidden={repository || peers || about || privateView} className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">
               <Feed key={String(readOnly)} siteApp={siteApp} readOnly={readOnly} waitingForIdentity={remotePreviewFeed && identity === undefined && !identityError}
                 active={!repository && !peers && !about && !privateView} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile}

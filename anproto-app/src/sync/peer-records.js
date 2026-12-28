@@ -4,7 +4,8 @@ const maxRecordBytes = 2 * 1024 * 1024
 
 // Each instance owns its verified records and derived index. Callers supply
 // local persistence and use the same ingest path when replaying exact bytes.
-export function createPeerRecords({ verify, chainLink, persist, onRecord = () => {} }) {
+// A deleted record counts as settled, so sync neither requests nor waits for it.
+export function createPeerRecords({ verify, chainLink, persist, isDeleted = () => false, onRecord = () => {} }) {
   const records = new Map()
   const pending = new Map()
   const tips = new Map()
@@ -64,6 +65,7 @@ export function createPeerRecords({ verify, chainLink, persist, onRecord = () =>
     if (!isMessageHash(id) || typeof signature !== 'string' || typeof content !== 'string') {
       throw Error('Invalid record envelope')
     }
+    if (isDeleted(id)) return false
     while (pending.has(id)) {
       try { await pending.get(id) } catch {
         // Another source may supply valid bytes after a failed attempt.
@@ -86,11 +88,12 @@ export function createPeerRecords({ verify, chainLink, persist, onRecord = () =>
 
   return {
     ingest,
-    has: id => records.has(id),
+    has: id => records.has(id) || isDeleted(id),
     ids: () => records.keys(),
     envelope: id => records.get(id),
     author: id => records.get(id)?.author,
     chainEntry(id, author) {
+      if (isDeleted(id)) return { parent: null }
       const record = records.get(id)
       if (record?.inChain && record.author === author) return { parent: record.parent }
       return null

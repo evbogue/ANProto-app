@@ -7,6 +7,7 @@ import { fetchSiteRecord, hostedPreview, isFeedPost, openIdentity, protocol, rea
 import { fetchLegacyPeerImage, legacyImage, maxLegacyImageBytes } from './peer-media'
 import { acceptGitFeedRecord, withGitActivity } from './git-records'
 import { bootstrapAuthor } from './bootstrap-author'
+import { isDeletedPost } from './deleted-posts'
 
 const maxRecordBytes = 2 * 1024 * 1024
 const maxPending = 1800
@@ -22,7 +23,8 @@ const wantedImages = new Map()
 const imageFetches = new Map()
 let recentReady = false
 let publishedRecentReady = false
-const cache = createBrowserStore('wiredove-shadcn-peer-records-' + (hostedPreview ? 'hosted' : 'archive'))
+export const peerRecordCache = createBrowserStore('wiredove-shadcn-peer-records-' + (hostedPreview ? 'hosted' : 'archive'))
+const cache = peerRecordCache
 const posts = new Map()
 const gitRecords = new Map()
 const listeners = new Set()
@@ -96,7 +98,7 @@ export function saveFirstPage(records, key = firstPageKeys[1]) {
   const seen = new Set()
   const evidence = []
   function add(post) {
-    if (!post || seen.has(post.id) || typeof post.signature !== 'string' || typeof post.content !== 'string') return
+    if (!post || seen.has(post.id) || isDeletedPost(post.id) || typeof post.signature !== 'string' || typeof post.content !== 'string') return
     const size = post.signature.length + post.content.length
     if (bytes + size > firstPageBytes) return
     saved.push({ id: post.id, signature: post.signature, content: post.content })
@@ -312,6 +314,7 @@ function blocked(author) {
 async function accept(apds, signature, proof, { cached, verified, retry = false, source } = {}) {
   if (blocked(proof.author)) return
   const id = verified?.id ?? await an.hash(signature)
+  if (isDeletedPost(id)) return
   if (posts.has(id)) return posts.get(id)
   const request = requested.get(id) || requested.get(proof.author)
   if (request?.author && request.author !== proof.author) return
@@ -572,7 +575,7 @@ export function startPeerSync(feedAuthors = allAuthors) {
 }
 
 export async function requestHash(id, { priority = 'high', retry = false, depth = historyDepth, author, exact = false } = {}) {
-  if (!isMessageHash(id) || posts.has(id)) return
+  if (!isMessageHash(id) || posts.has(id) || isDeletedPost(id)) return
   void startPeerSync().catch(() => {})
   const storage = openPeerStorage()
   const prior = requested.get(id)
@@ -628,7 +631,7 @@ function waitForVerifiedPost(id, read, { signal, ...options }) {
 }
 
 export function loadVerifiedRecord(id, options = {}) {
-  if (!isMessageHash(id)) return Promise.resolve(null)
+  if (!isMessageHash(id) || isDeletedPost(id)) return Promise.resolve(null)
   return waitForVerifiedPost(id, () => posts.get(id), { ...options, exact: true, depth: 0 })
 }
 

@@ -286,6 +286,27 @@ the loopback listener and public hostname, then compare the signed envelope.
 Verify the public Git ref separately as described under
 [production Git replication](#production-git-replication).
 
+### Ask readers to delete posts
+
+Signed posts cannot be recalled. A relay operator can delete the relay's own
+copies and ask readers to delete theirs. List full record IDs and a reason in
+a JSON file and set `APDS_DELETE_REQUESTS` to its path on the relay unit, then
+restart the relay and the apps. The apps rebuild their public pages from the
+relay at startup. The APDS README describes the file format. Its
+`delete-requests.json` lists the video test posts published by accident on
+December 27, 2026. Export the records first, because the relay deletes them
+permanently.
+
+`GET /delete-requests` on the relay publishes the list. The app checks its
+connected relays at startup and every ten minutes. It asks only readers who
+hold a listed post, shows the posts, and leaves out the reader's own. Delete
+removes them from every record store in that browser and refuses new copies.
+Keep records the choice and does not ask again. "Delete local data" clears
+both choices. Shared video and image data is not removed.
+
+List the same IDs on every relay you operate, including the local publishing
+relay. Other operators and readers who decline keep their copies.
+
 ### Troubleshoot relay-fed Web Push in production
 
 If posts sent from the app trigger pushes but fresh posts sent directly
