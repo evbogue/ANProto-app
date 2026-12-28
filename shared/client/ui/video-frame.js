@@ -87,10 +87,9 @@ export async function captureVideoFrame(src, { maxEdge = 960, timeoutMs = 20000,
   }
 }
 
-// Editors often place a square or wide picture inside a vertical file. Measure
-// matching black bars on opposite edges as fractions of the frame. Returns null
-// for a blank frame, which says nothing about its bars.
-export function measureBars(source, width, height, doc = document) {
+// Measure the black margin on each edge as a fraction of the frame. Returns
+// null for a blank frame, which says nothing about its margins.
+function measureMargins(source, width, height, doc = document) {
   if (!width || !height || isBlankImage(source, width, height, doc)) return null
   const scale = Math.min(1, 320 / Math.max(width, height))
   const columns = Math.max(1, Math.round(width * scale)), rows = Math.max(1, Math.round(height * scale))
@@ -107,11 +106,22 @@ export function measureBars(source, width, height, doc = document) {
     left = Math.min(left, x); right = Math.max(right, x)
   }
   if (bottom < 0) return null
-  const bar = (before, after, size) => {
-    const inset = Math.max(before, after) / size
-    return Math.abs(before - after) / size <= 0.02 && inset >= 0.04 && inset <= 0.4 ? inset : 0
+  return { left: left / columns, right: (columns - 1 - right) / columns, top: top / rows, bottom: (rows - 1 - bottom) / rows }
+}
+
+// Editors often place a square or wide picture inside a vertical file. Bars
+// are margins that match on opposite edges.
+function matchingBars({ left, right, top, bottom }) {
+  const bar = (before, after) => {
+    const inset = Math.max(before, after)
+    return Math.abs(before - after) <= 0.02 && inset >= 0.04 && inset <= 0.4 ? inset : 0
   }
-  return { x: bar(left, columns - 1 - right, columns), y: bar(top, rows - 1 - bottom, rows) }
+  return { x: bar(left, right), y: bar(top, bottom) }
+}
+
+export function measureBars(source, width, height, doc = document) {
+  const margins = measureMargins(source, width, height, doc)
+  return margins && matchingBars(margins)
 }
 
 // Redraw a still without its bars. Returns null when there is nothing to trim.
@@ -160,13 +170,13 @@ export function fitPlayer(player, bars = null, dimensions = null, posterRatio = 
     if (stopped || player.readyState < 2 || (current && Date.now() - checked < 500)) return
     checked = Date.now()
     let seen
-    try { seen = measureBars(player, player.videoWidth, player.videoHeight, player.ownerDocument) } catch { stopped = true; return }
+    try { seen = measureMargins(player, player.videoWidth, player.videoHeight, player.ownerDocument) } catch { stopped = true; return }
     if (!seen) return
-    if (!current) { apply(seen, player.videoWidth, player.videoHeight); stopped = !current; return }
+    if (!current) { apply(matchingBars(seen), player.videoWidth, player.videoHeight); stopped = !current; return }
     // A later frame may use the bars. Only the real decoded picture, not
-    // missing or blank canvas pixels, can invalidate the initial crop.
-    if ((current.x > 0.015 || current.y > 0.015) &&
-        (seen.x < current.x - 0.015 || seen.y < current.y - 0.015)) {
+    // missing or blank canvas pixels, can invalidate the initial crop. A dark
+    // scene has uneven margins, but it leaves the bars black.
+    if (Math.min(seen.left, seen.right) < current.x - 0.015 || Math.min(seen.top, seen.bottom) < current.y - 0.015) {
       stopped = true
       current = null
       shape(player.videoWidth / player.videoHeight)

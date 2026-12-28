@@ -94,14 +94,20 @@ function renderPlayable(yaml, container, options) {
   if (video) {
     const showPoster = async () => {
       observer?.disconnect();
-      const poster = doc.createElement('img');
-      poster.className = 'media-load-poster'; poster.alt = '';
+      // Each source gets a new image. After a source change, Firefox still
+      // reports the size of the previous picture once decode() resolves.
+      const image = src => {
+        const next = doc.createElement('img');
+        next.className = 'media-load-poster'; next.alt = ''; next.src = src;
+        return next;
+      };
+      let poster;
       const signed = /^\/?#[A-Za-z0-9_-]{43}$/.test(yaml.poster || '')
         && await verifiedImageSource(yaml.poster, { ...options, maxBytes: 4 * 1024 * 1024 }).catch(() => null);
       if (signal.aborted) return;
       let usable = false;
       if (signed) {
-        poster.src = signed;
+        poster = image(signed);
         usable = await poster.decode().then(() => !isBlankImage(poster, poster.naturalWidth, poster.naturalHeight, doc)).catch(() => false);
       }
       if (!usable) {
@@ -109,7 +115,7 @@ function renderPlayable(yaml, container, options) {
         // The player measures its shape itself, since this picture is trimmed.
         const still = options.stillURL?.(yaml);
         if (still) {
-          poster.src = still;
+          poster = image(still);
           const loaded = await poster.decode().then(() => true, () => false);
           if (signal.aborted) return;
           if (loaded) { rememberPicture(poster); load.prepend(poster); return; }
@@ -123,8 +129,9 @@ function renderPlayable(yaml, container, options) {
       if (signal.aborted) return;
       if (trimmed) {
         if (posterURL) URL.revokeObjectURL(posterURL);
-        poster.src = posterURL = URL.createObjectURL(trimmed);
+        poster = image(posterURL = URL.createObjectURL(trimmed));
         await poster.decode().catch(() => {});
+        if (signal.aborted) return;
       }
       rememberPicture(poster);
       load.prepend(poster);

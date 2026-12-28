@@ -1,12 +1,16 @@
 // Build the app before running. No network, identity, or public posts needed.
 // A real WebM has a square picture baked into a portrait frame; a simulated
 // server supplies the cropped still. Android-like canvas failure must not
-// revert the inline player to the encoded portrait ratio.
+// revert the inline player to the encoded portrait ratio. A signed poster still
+// has its bars, and a dark scene must not bring them back during playback.
+// Set BROWSER=firefox to run the same checks there; its image sizes lag behind
+// a source change. This page never loads the app, so nothing dials a relay.
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { readFile, readdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { firefox } from '../../shared/node_modules/playwright/index.mjs'
 import { chromium } from './isolated-browser.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
@@ -22,12 +26,23 @@ const fixtures = [
 const server = createServer(async (req, res) => {
   try {
     const path = new URL(req.url, 'http://localhost').pathname
-    const media = /^\/media\/([A-C]{43})(\/still\.jpg)?$/.exec(path)
+    const media = /^\/media\/([A-C]{43})(\/still\.jpg|\/poster\.jpg)?$/.exec(path)
     if (media) {
       const file = files.get(media[1])
       if (!file) { res.writeHead(404).end(); return }
-      const data = media[2] ? file.still : file.video
+      const data = media[2] === '/poster.jpg' ? file.poster : media[2] ? file.still : file.video
       res.writeHead(200, { 'content-type': media[2] ? 'image/jpeg' : 'video/webm', 'content-length': data.length }).end(data)
+      return
+    }
+    if (path.startsWith('/signed/')) {
+      const id = path.split('/').at(-1)
+      res.writeHead(200, { 'content-type': 'text/html' }).end(`<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/assets/${css}"><main class="preview-post-body" style="width:100%;max-width:650px;padding:8px"><div id="target"></div></main><script type="module">
+        import {renderAndFSMedia} from '/shared/client/ui/media-render.js'
+        import {describeAndFSFile} from '/shared/client/andfs.js'
+        const bytes = new Uint8Array(await (await fetch('/media/${id}/poster.jpg')).arrayBuffer())
+        const { manifestHash } = await describeAndFSFile(new File([bytes], 'poster.jpg', {type:'image/jpeg'}))
+        renderAndFSMedia({type:'video',andfs:'${id}',mime:'video/webm',media_name:'Test picture',poster:'/#'+manifestHash},document.querySelector('#target'),{fetchImpl:async()=>new Response(null,{status:404}),fetchFile:async()=>bytes,serverMedia:async()=>'/media/${id}'})
+      </script>`)
       return
     }
     if (path.startsWith('/app/') || path.startsWith('/static/')) {
@@ -48,10 +63,13 @@ const server = createServer(async (req, res) => {
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const origin = 'http://127.0.0.1:' + server.address().port
-let browser
+let browser, reader
 try {
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
     args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] })
+  // Fixtures always come from Chromium, so both browsers check the same files.
+  reader = process.env.BROWSER === 'firefox'
+    ? await firefox.launch({ firefoxUserPrefs: { 'media.autoplay.default': 0 } }) : browser
   const maker = await browser.newPage()
   await maker.goto(origin)
   for (const fixture of fixtures) {
@@ -61,28 +79,31 @@ try {
       const still = document.createElement('canvas')
       still.width = width; still.height = picture || height
       const draw = canvas.getContext('2d')
-      const frame = () => {
+      const frame = dark => {
         draw.fillStyle = '#000'; draw.fillRect(0, 0, width, height)
         draw.fillStyle = '#c54'; draw.fillRect(0, (height-still.height)/2, width, still.height)
         draw.fillStyle = '#8df'; draw.fillRect(width / 4, (height-still.height)/2+10, width/2, still.height/3)
+        // Only the lower part of the picture stays lit.
+        if (dark) { draw.fillStyle = '#000'; draw.fillRect(0, 0, width, height*.6) }
       }
       frame()
       still.getContext('2d').drawImage(canvas, 0, (height-still.height)/2, width, still.height, 0, 0, width, still.height)
+      const poster = canvas.toDataURL('image/jpeg').split(',')[1]
       const recorder = new MediaRecorder(canvas.captureStream(15), { mimeType: 'video/webm;codecs=vp8' })
       const parts = []
       recorder.ondataavailable = e => parts.push(e.data)
       const stopped = new Promise(done => recorder.onstop = done)
       recorder.start()
-      for (let i=0; i<25; i++) { frame(); await new Promise(r => setTimeout(r, 67)) }
+      for (let i=0; i<45; i++) { frame(picture && i > 15); await new Promise(r => setTimeout(r, 67)) }
       recorder.stop(); await stopped
-      return { video: [...new Uint8Array(await new Blob(parts).arrayBuffer())], still: still.toDataURL('image/jpeg').split(',')[1] }
+      return { poster, video: [...new Uint8Array(await new Blob(parts).arrayBuffer())], still: still.toDataURL('image/jpeg').split(',')[1] }
     }, fixture)
-    files.set(fixture.id, { video: Buffer.from(data.video), still: Buffer.from(data.still, 'base64') })
+    files.set(fixture.id, { video: Buffer.from(data.video), still: Buffer.from(data.still, 'base64'), poster: Buffer.from(data.poster, 'base64') })
   }
   await maker.close()
-  for (const width of [390, 1100]) for (const view of ['app', 'static']) {
-    const context = await browser.newContext({ viewport: { width, height: 844 } })
-    await context.addInitScript(() => {
+  for (const width of [390, 1100]) for (const view of ['app', 'signed', 'static']) {
+    const context = await reader.newContext({ viewport: { width, height: 844 } })
+    if (view !== 'signed') await context.addInitScript(() => {
       const draw = CanvasRenderingContext2D.prototype.drawImage
       CanvasRenderingContext2D.prototype.drawImage = function(source, ...args) {
         if (!(source instanceof HTMLVideoElement)) return draw.call(this, source, ...args)
@@ -91,26 +112,34 @@ try {
     for (const { id, ratio } of fixtures) {
       const page = await context.newPage()
       await page.goto(origin + '/' + view + '/' + id)
-      const player = view === 'app' ? '.media-post > video' : '.playback video'
-      if (view === 'app') {
+      const player = view === 'static' ? '.playback video' : '.media-post > video'
+      if (view !== 'static') {
         await page.locator('.media-load img').waitFor()
         const before = await page.locator('.media-load').evaluate(el => el.clientWidth/el.clientHeight)
         assert.ok(Math.abs(before-ratio)<0.05, 'preview follows picture: '+before)
         await page.getByRole('button', { name: 'Play Test picture' }).click()
       } else {
-        await page.waitForFunction(selector => document.querySelector(selector)?.poster.endsWith('/still.jpg'), player)
+        // A paused player may already show its own frame instead of the still.
+        await page.waitForFunction(([selector, ratio]) => {
+          const el = document.querySelector(selector)
+          return el && Math.abs(el.clientWidth/el.clientHeight - ratio) < 0.05
+        }, [player, ratio])
         await page.locator(player).evaluate(el => el.play())
       }
       await page.waitForFunction(selector => document.querySelector(selector)?.currentTime > .3, player)
       const observed = await page.locator(player).evaluate(el => ({ aspect:el.clientWidth/el.clientHeight, native:el.videoWidth/el.videoHeight }))
       assert.ok(Math.abs(observed.aspect-ratio)<0.05, `${view} ${width}: expected ${ratio}, got ${JSON.stringify(observed)}`)
+      await page.waitForFunction(selector => document.querySelector(selector)?.currentTime > 2, player)
+      const later = await page.locator(player).evaluate(el => el.clientWidth/el.clientHeight)
+      assert.ok(Math.abs(later-ratio)<0.05, `${view} ${width}: a dark scene changed the shape to ${later}`)
       console.log(`${view} ${width}px: visible ${observed.aspect.toFixed(2)}, encoded ${observed.native.toFixed(2)}`)
       await page.close()
     }
     await context.close()
   }
-  console.log('PASS: square, portrait and landscape preview/playback with blank video canvas')
+  console.log('PASS: square, portrait and landscape preview and playback in ' + (process.env.BROWSER || 'chromium'))
 } finally {
+  await reader?.close()
   await browser?.close()
   server.close()
 }
