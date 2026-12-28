@@ -3,7 +3,7 @@ import { AnprotoMark } from './AnprotoMark'
 import { About } from './About'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, ArrowLeft, FolderGit2, Info, Mail, Menu, MessagesSquare, PanelLeft, Radio, Users, Search, Settings as SettingsIcon, SquarePen } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeft, FolderGit2, Info, Mail, Menu, MessagesSquare, Radio, Users, Search, Settings as SettingsIcon, SquarePen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
@@ -52,7 +52,7 @@ function WorkspaceSidebar({ active, profile, threads, requests, startPrivate, ar
   return (
     <Sidebar side="left" className="top-12 h-[calc(100svh-3rem)]">
       <SidebarHeader className="flex-row items-center justify-between">
-        <h2 className="px-2 py-1 text-sm font-semibold">Workspace</h2>
+        <h2 className="px-2 py-1 text-sm font-semibold">Messages</h2>
         <span className="md:hidden"><WorkspaceToggle /></span>
       </SidebarHeader>
       <SidebarContent>
@@ -60,7 +60,7 @@ function WorkspaceSidebar({ active, profile, threads, requests, startPrivate, ar
           <SidebarMenu>
             <SidebarMenuItem><SidebarMenuButton asChild isActive={active}><a href="#" onClick={closeDrawer}><MessagesSquare /> Feed</a></SidebarMenuButton></SidebarMenuItem>
             <SidebarMenuItem><SidebarMenuButton onClick={() => { closeDrawer(); startPrivate() }}>
-              <MessagesSquare /> New conversation
+              <SquarePen /> New message
             </SidebarMenuButton></SidebarMenuItem>
             {requests > 0 && <SidebarMenuItem><SidebarMenuButton asChild><a href="#private/requests" onClick={closeDrawer}><Mail /> Requests ({requests})</a></SidebarMenuButton></SidebarMenuItem>}
             {threads.filter(thread => !thread.archived).map(row)}
@@ -88,12 +88,12 @@ function WorkspaceToggle({ waiting = 0 }) {
     <Tooltip>
       <TooltipTrigger asChild>
         <Button variant={expanded ? 'secondary' : 'ghost'} size="icon" className="relative size-8 shrink-0 sm:size-10"
-          aria-label="Workspaces" aria-description={waiting ? waiting + ' new' : undefined} aria-expanded={expanded} onClick={toggleSidebar}>
-          <PanelLeft aria-hidden="true" />
+          aria-label="Messages" aria-description={waiting ? waiting + ' new' : undefined} aria-expanded={expanded} onClick={toggleSidebar}>
+          <MessagesSquare aria-hidden="true" />
           {waiting > 0 && !expanded && <span aria-hidden="true" className="absolute right-1 top-1 size-2 rounded-full bg-primary" />}
         </Button>
       </TooltipTrigger>
-      <TooltipContent>{expanded ? 'Close Workspaces' : 'Open Workspaces'}</TooltipContent>
+      <TooltipContent>{expanded ? 'Close messages' : 'Open messages'}</TooltipContent>
     </Tooltip>
   )
 }
@@ -137,6 +137,7 @@ export default function App() {
   const privateView = hash.startsWith('private/')
   const [threadList, setThreadList] = useState(null)
   const [profiles, setProfiles] = useState(null)
+  const [latestActivity, setLatestActivity] = useState(() => new Map())
   const latestProfiles = useRef(null)
   useEffect(() => { latestProfiles.current = profiles }, [profiles])
   const [choosingPerson, setChoosingPerson] = useState(null)
@@ -411,10 +412,10 @@ export default function App() {
             </div>
             <Settings theme={theme} setTheme={setTheme} identity={identity} name={ownProfile?.name || name.trim()} open={settingsOpen} onOpenChange={setSettingsOpen} hideTrigger />
             {choosingPerson === 'group'
-              ? <ChoosePerson key="group" title="New group" description="Everyone you choose can read what is sent after you add them." profiles={profiles} identity={identity}
+              ? <ChoosePerson key="group" title="New group" description="Everyone you choose can read what is sent after you add them." profiles={profiles} latestActivity={latestActivity} identity={identity}
                   onClose={() => setChoosingPerson(null)} actions={[{ label: 'Start group', run: startGroup }]} />
-              : choosingPerson && <ChoosePerson key={choosingPerson} title="Message…" description="Private and encrypted between you and the person you choose."
-                  profiles={profiles} identity={identity} onClose={() => setChoosingPerson(null)} onGroup={() => setChoosingPerson('group')}
+              : choosingPerson && <ChoosePerson key={choosingPerson} title="New message" description="Choose who you want to message privately."
+                  profiles={profiles} latestActivity={latestActivity} identity={identity} onClose={() => setChoosingPerson(null)} onGroup={() => setChoosingPerson('group')}
                   onChoose={startPrivate} onEmpty={() => startPrivate()} />}
             {!identity && (identity !== undefined || identityError) &&
               <ChoosePublicKey open={choosingKey} setOpen={changeKeyDialog} unavailable={identityError && identity === undefined}
@@ -429,7 +430,7 @@ export default function App() {
             {!privateView && !readOnly && <DeleteRequest />}
             <section aria-label="Social feed" hidden={repository || peers || about || privateView} className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">
               <Feed key={String(readOnly)} siteApp={siteApp} readOnly={readOnly} waitingForIdentity={remotePreviewFeed && identity === undefined && !identityError}
-                active={!repository && !peers && !about && !privateView} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile} onProfilesChange={setProfiles}
+                active={!repository && !peers && !about && !privateView} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile} onProfilesChange={setProfiles} onPeopleActivityChange={setLatestActivity}
                 draft={draft} setDraft={setDraft} composer={composer} profileSetup={profileSetup}
                 composerOpen={composerOpen} setComposerOpen={setComposerOpen} composeTrigger={composeTrigger}
                 onInlineComposingChange={setInlineComposing}

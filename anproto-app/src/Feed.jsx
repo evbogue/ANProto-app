@@ -127,7 +127,7 @@ function useVirtualPage({ target, threadRows, visiblePage, blocked, sentReplies,
   }, [target, threadRows, visiblePage, blocked, sentReplies, searching, byId])
 }
 
-export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, draft, setDraft, composer, profileSetup, onChooseKey, reactionTarget, onReactionOpened, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange }) {
+export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, onPeopleActivityChange, draft, setDraft, composer, profileSetup, onChooseKey, reactionTarget, onReactionOpened, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange }) {
   const [draftAttachments, setDraftAttachments] = useState([])
   const draftMediaInput = useRef(null)
   const actionMediaInput = useRef(null)
@@ -214,6 +214,15 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     return indexMessages([...local.sort(newestFirst), ...archived],
       row => blocked(row.author) || moderation.muted?.includes(row.author) || moderation.hidden?.includes(row.id))
   }, [feed.posts, localPost, peerPosts, sentPosts, sentReplies, bootstrap.records, blocked, moderation])
+  const latestActivity = useMemo(() => {
+    const activity = new Map()
+    for (const { author, id, timestamp } of messages.posts) {
+      if (blocked(author) || moderation.muted?.includes(author) || moderation.hidden?.includes(id)) continue
+      if (timestamp > (activity.get(author) ?? 0)) activity.set(author, timestamp)
+    }
+    return activity
+  }, [messages.posts, blocked, moderation])
+  useEffect(() => { onPeopleActivityChange(latestActivity) }, [latestActivity, onPeopleActivityChange])
   const authors = useMemo(() => new Set([...feed.authors, ...peerPosts.map(post => post.author)]), [feed.authors, peerPosts])
   const profiles = useMemo(() => {
     const merged = new Map(feed.profiles)
@@ -902,7 +911,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
               </Button>
           })}
         </div>
-        {!showingActivity && <ChoosePeople {...{ authors, profiles, messages, identity, moderation, follows, choose }}
+        {!showingActivity && <ChoosePeople {...{ authors, profiles, messages, latestActivity, identity, moderation, follows, choose }}
           onOpen={() => setView('Following')} />}
       </div>}
       {!route && pendingCount > 0 && (

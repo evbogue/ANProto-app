@@ -4,12 +4,19 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { AuthorAvatar } from './AuthorAvatar'
+import { useFollows } from './hooks/use-follows'
+import { peopleByActivity, recentlyActive } from './people-ranking'
 import { shortPublicKey } from './messages'
 
 const publicKey = /^[A-Za-z0-9+/]{43}=$/
 // Pick one person with `onChoose`, or several with `actions`: buttons that act on
 // everyone selected. `exclude` hides people who are already there.
-export function ChoosePerson({ title, description, profiles, identity, exclude = [], onChoose, onGroup, onEmpty, actions, onClose }) {
+export function ChoosePerson({ title, description, profiles, latestActivity, identity, exclude = [], onChoose, onGroup, onEmpty, actions, onClose }) {
+  const { follows } = useFollows(identity)
+  const isActive = latestActivity && recentlyActive(latestActivity)
+  const compare = latestActivity
+    ? peopleByActivity(latestActivity, follows)
+    : (a, b) => Boolean(b.inbox) - Boolean(a.inbox) || a.name.localeCompare(b.name)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState([])
   const [opening, setOpening] = useState(false)
@@ -27,12 +34,12 @@ export function ChoosePerson({ title, description, profiles, identity, exclude =
   const people = []
   for (const [id, profile] of profiles || []) {
     const name = profile.name?.value
-    if (skip.has(id) || !name) continue
+    if (skip.has(id) || !name || (isActive && !isActive(id))) continue
     if (name.toLowerCase().includes(needle) || id.toLowerCase().includes(needle)) people.push(person(id))
   }
-  people.sort((a, b) => a.off - b.off || Boolean(b.inbox) - Boolean(a.inbox) || a.name.localeCompare(b.name))
+  people.sort((a, b) => a.off - b.off || compare(a, b))
   const pasted = query.trim()
-  if (publicKey.test(pasted) && !skip.has(pasted) && !people.some(({ key }) => key === pasted)) people.push(person(pasted))
+  if (publicKey.test(pasted) && !skip.has(pasted) && !people.some(({ key }) => key === pasted)) people.unshift(person(pasted))
   const chosen = (key) => selected.some((item) => item.key === key)
   const toggle = (item) => {
     setSelected(chosen(item.key) ? selected.filter(({ key }) => key !== item.key) : [...selected, item])
