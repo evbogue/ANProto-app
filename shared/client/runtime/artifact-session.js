@@ -97,18 +97,7 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
     pending, flush, ingest,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
     get error() { return lastError },
-    async publish(body, metadata = {}, onStaged, profileFallback = {}, localReceiptKey) {
-      // A private draft revision and its signed Social outbox entry must survive a crash together.
-      if (localReceiptKey) {
-        const previousId = await store.get(localReceiptKey)
-        if (previousId) {
-          const queued = (await pending()).find(row => row.id === previousId)
-          if (!queued) return { id: previousId, saved: true, relayed: true }
-          await verify(queued)
-          if (queued.signature.slice(0,44) !== await protocol.pubkey()) throw Error('Pending post belongs to another identity')
-          return deliver(queued)
-        }
-      }
+    async publish(body, metadata = {}, onStaged, profileFallback = {}) {
       if ((await pending()).length) throw Error('Retry the pending publication before signing another post.')
       const keypair = await protocol.keypair()
       if (!keypair) throw Error('Create or import an identity first.')
@@ -142,8 +131,7 @@ export const createArtifactSession = ({ protocol, store, endpoint, anbotSocial =
       const signature = await an.sign(await an.hash(content), keypair)
       const record = { id: await an.hash(signature), signature, content }
       // The outbox is durable before author-chain state, ingestion or delivery.
-      if (localReceiptKey) await store.setMany([['outbox', [record]], [localReceiptKey, record.id]])
-      else await store.set('outbox', [record])
+      await store.set('outbox', [record])
       await protocol.put('previous', record.id)
       if (onStaged) {
         // Rendering is best-effort; a UI callback must never block delivery.

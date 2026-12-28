@@ -481,7 +481,7 @@ async function saveAttachments(attachments, store, author) {
   return { images: images.join('\n'), playable }
 }
 
-export async function publishPost(hosted, expectedKey, body, metadata, { editAuthor, attachments = [], onStaged, profile, fallbackProfile, privateRevision } = {}) {
+export async function publishPost(hosted, expectedKey, body, metadata, { editAuthor, attachments = [], onStaged, profile, fallbackProfile } = {}) {
   return navigator.locks.request(databaseName(hosted), async () => {
     const { apds, session, store } = await openWriter(hosted)
     const author = await apds.pubkey()
@@ -498,7 +498,7 @@ export async function publishPost(hosted, expectedKey, body, metadata, { editAut
       body = [body, images, playable?.media_url].filter(Boolean).join('\n\n')
       if (playable) metadata = { ...metadata, ...playable }
     }
-    return session.publish(body, metadata, onStaged, fallbackProfile, privateRevision && 'private-publication:' + author + ':' + privateRevision)
+    return session.publish(body, metadata, onStaged, fallbackProfile)
   })
 }
 
