@@ -14,7 +14,7 @@ import { authorHref, authorName, permalinkHref } from './messages'
 import { useGitFeedSummary } from './git-feed-summary'
 import { gitRepositoryDisplayName, gitCardLinks, gitCardType, gitFeedRows } from './git-records'
 import { MessageAuthorHeader } from './MessageAuthorHeader'
-import { PostBody } from './PostBody'
+import { directVideoHref, PostBody } from './PostBody'
 import { ReplyContext } from './ReplyContext'
 import { feedPostExcerpt } from './feed-post-excerpt'
 import { attachmentDisplayBody } from '../../shared/client/andfs.js'
@@ -65,6 +65,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
   const gitLinks = gitCardLinks(git ? post : latest)
   const concealed = blocked || muted || hidden
   const visibleGit = !concealed && gitLinks
+  const videoHref = !concealed && directVideoHref(post.parsed)
   const displayGitPost = useGitFeedSummary(post, Boolean(visibleGit))
   const push = visibleGit && (git === 'Git push' || !git)
   const destination = visibleGit && <GitDestination post={post} links={gitLinks} repoName={repoName || displayGitPost.gitRepoName} />
@@ -128,6 +129,9 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
           <DropdownMenuContent align="end">
             {!concealed && hasActivity > 0 && <DropdownMenuItem onSelect={() => showActivity(null)}>Post activity</DropdownMenuItem>}
             {own && !git && !concealed && !readOnly && <DropdownMenuItem disabled={composeDisabled} onSelect={() => onCompose('edit', post, latest.parsed.body)}>Edit</DropdownMenuItem>}
+            {videoHref && <DropdownMenuItem asChild>
+              <a href={videoHref} target="_blank" rel="noopener noreferrer">Direct video link</a>
+            </DropdownMenuItem>}
             {!concealed && (
               <DropdownMenuItem onSelect={() => setDialog('raw')}>
                 <ShieldCheck aria-hidden="true" />

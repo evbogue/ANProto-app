@@ -202,6 +202,12 @@ try {
     }
     await page.screenshot({ path: join(tmpdir(), 'anproto-video-poster.png') })
     assert.ok(blocks.size < 12, 'the video must not sync before a click: ' + blocks.size)
+    assert.equal(await page.getByText('Direct video link').count(), 0, 'the link stays out of the post')
+    await page.getByRole('button', { name: 'More message actions' }).first().click()
+    const direct = page.getByRole('menuitem', { name: 'Direct video link' })
+    assert.equal(await direct.evaluate(link => link.href), origin + '/media/' + videoID)
+    assert.equal(await direct.getAttribute('target'), '_blank')
+    await page.keyboard.press('Escape')
     await start().click()
     await playing()
     if (!serverHasFile) {

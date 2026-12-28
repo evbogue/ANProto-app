@@ -83,6 +83,12 @@ async function renderLocalBlob(target, url, signal) {
   }
 }
 
+export function directVideoHref(attachment) {
+  if (attachment?.type !== 'video' || !isAndFSPlayableMedia(attachment)) return null
+  try { return `${andfsSource(attachment, location.origin)}/media/${attachment.andfs}` }
+  catch { return null }
+}
+
 export function PostBody({ body, attachment, blocks }) {
   const container = useRef(null)
   const slideshow = useImageSlideshow()
@@ -119,18 +125,7 @@ export function PostBody({ body, attachment, blocks }) {
       legacyStore ||= new IndexedDBBlobStore('wiredove-shadcn-legacy-media')
       renderLegacyMedia(attachment, target, { store: legacyStore, rootMargin: '0px' })
     }
-    if (playable) {
-      renderAndFSMedia(playable, target, mediaOptions)
-      if (playable.type === 'video') {
-        const link = target.ownerDocument.createElement('a')
-        try { link.href = `${andfsSource(playable, location.origin)}/media/${playable.andfs}` }
-        catch { return () => disposeMedia(target) }
-        link.textContent = 'Direct video link'
-        link.target = '_blank'
-        link.rel = 'noopener noreferrer'
-        target.append(link)
-      }
-    }
+    if (playable) renderAndFSMedia(playable, target, mediaOptions)
     return () => disposeMedia(target)
   }, [body, attachment, blocks, slideshow.open])
 
