@@ -1,3 +1,4 @@
+import { deflateSync } from 'node:zlib'
 import { countThreadReplies } from '../client/thread-count.js'
 import { indexInteraction, isOperation, summarize, validInteraction } from '../client/interactions.js'
 import { createHash, createPublicKey, verify } from 'node:crypto'
@@ -196,6 +197,17 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
     } catch {
       return null
     }
+  }
+
+  // Some browsers saved an unpainted canvas as the poster. A flat JPEG repeats
+  // the same few bytes, while a real picture barely compresses any further.
+  async function posterPath(id) {
+    const path = await localMediaPath(id, mime => /^image\/(png|jpeg|webp|gif)$/.test(mime))
+    if (!path) return null
+    try {
+      const bytes = new Uint8Array(await (await readMedia(new Request(canonicalOrigin + path))).arrayBuffer())
+      return deflateSync(bytes).length * 4 < bytes.length ? null : path
+    } catch { return null }
   }
 
   async function localLegacyPath(hash, accepts) {
@@ -444,7 +456,7 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
     })))
     const posterPaths = new Map(await Promise.all(cards.filter(item => playbackPaths.get(item.id) && item.parsed.type === 'video').map(async item => {
       const reference = andfsImageMetadata(item.parsed.poster, canonicalOrigin)
-      return [item.id, reference && await localMediaPath(reference.andfs, mime => /^image\/(png|jpeg|webp|gif)$/.test(mime))]
+      return [item.id, reference && await posterPath(reference.andfs)]
     })))
     if (!displayed) bodies.push({ body: profile.parsed.bio })
     await Promise.all(bodies.map(({ body }) => resolveImages(parseMessageBody(body), paths)))

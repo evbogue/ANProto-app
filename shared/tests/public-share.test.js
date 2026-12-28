@@ -218,7 +218,7 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   assert(audioHTML.includes('<audio controls preload="metadata" src="/media/' + audioID + '" aria-label="Voice &amp; notes.mp3">'))
   assert(audioHTML.includes('Audio caption'))
   const videoHTML = await (await request('/' + webID(video.id))).text()
-  assert(videoHTML.includes('<video controls playsinline preload="metadata" src="/media/' + videoID + '" aria-label="Phone clip.mp4">'))
+  assert(videoHTML.includes('<video controls playsinline preload="metadata" src="/media/' + videoID + '#t=0.1" aria-label="Phone clip.mp4">'))
   share = await createPublicShare({ ...options, readMedia: undefined })
   const unavailableAudio = await (await request('/' + webID(audio.id))).text()
   assert(unavailableAudio.includes('Voice &amp; notes.mp3 (Audio unavailable)'))

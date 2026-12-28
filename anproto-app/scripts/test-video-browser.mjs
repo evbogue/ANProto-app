@@ -18,6 +18,10 @@ import nacl from '../../shared/vendor/anproto/lib/nacl-fast-es.js'
 nacl.setPRNG(bytes => crypto.getRandomValues(bytes))
 process.env.APDS_TEST_CHECKOUT ||= resolve('../apds')
 const chunkSize = 262144
+// BLANK_POSTER=1 publishes from a browser that cannot draw video frames, so
+// readers must take their own still from the start of the video.
+// EXPECT_SQUARE=1 checks a file whose square picture sits between black bars.
+const blankPoster = process.env.BLANK_POSTER === '1'
 const dir = await mkdtemp(join(tmpdir(), 'anproto-video-'))
 let relay, app, browser
 
@@ -34,6 +38,7 @@ async function recordClip() {
     recorder.start()
     for (let frame = 0; frame < 90; frame++) {
       context.fillStyle = `hsl(${frame * 4} 80% 50%)`; context.fillRect(0, 0, 640, 360)
+      context.fillStyle = '#fff'; context.fillRect(100 + frame, 80, 200, 200)
       await new Promise(requestAnimationFrame)
     }
     recorder.stop(); await stopped
@@ -83,6 +88,13 @@ try {
   const sent = []
   author.on('requestfinished', request => { if (request.method() === 'PUT') sent.push(request.url()) })
   let page = await author.newPage()
+  // Browsers that draw too early return blank frames at first.
+  if (blankPoster) await page.addInitScript(() => {
+    const draw = CanvasRenderingContext2D.prototype.drawImage
+    CanvasRenderingContext2D.prototype.drawImage = function (source, ...rest) {
+      if (!(source instanceof HTMLVideoElement)) return draw.call(this, source, ...rest)
+    }
+  })
   await page.goto(origin)
   await page.getByRole('button', { name: 'New post', exact: true }).click()
   const modal = page.getByRole('dialog', { name: 'New post' })
@@ -120,7 +132,7 @@ try {
   const { ids } = await (await fetch(relay.origin + '/records/sync?recent=1')).json()
   const id = ids.at(-1)
   const { records: [record] } = await (await fetch(relay.origin + '/records/sync?id=' + encodeURIComponent(id))).json()
-  assert.match(record.content, /^poster: .*\/#[A-Za-z0-9_-]{43}/m)
+  assert.equal(/^poster: .*\/#[A-Za-z0-9_-]{43}/m.test(record.content), !blankPoster, 'only a real picture is signed as the poster')
   await author.close()
 
   const webID = id.replaceAll('+', '-').replaceAll('/', '_').replace(/=$/, '')
@@ -134,10 +146,22 @@ try {
     const page = await reader.newPage()
     await page.goto(origin + '/#' + id)
     const play = page.getByRole('button', { name: /^Play .*MB$/ }).first()
-    await play.locator('img').waitFor()
+    // Taking a still needs the streaming worker.
+    if (blankPoster && options.serviceWorkers) { await reader.close(); continue }
+    await play.locator('img').waitFor({ timeout: 20000 })
+    const range = await play.locator('img').evaluate(async image => {
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 32
+      const context = canvas.getContext('2d')
+      context.drawImage(image, 0, 0, 32, 32)
+      const { data } = context.getImageData(0, 0, 32, 32)
+      return Math.max(...data.filter((_, index) => index % 4 !== 3)) - Math.min(...data.filter((_, index) => index % 4 !== 3))
+    })
+    assert.ok(range > 12, 'the still shows a picture')
     if (!options.serviceWorkers) await page.waitForFunction(() => navigator.serviceWorker.controller)
     const beforeClick = blocks.size
-    assert.ok(beforeClick < 12, 'the video must not download before a click: ' + beforeClick)
+    assert.ok(beforeClick < (blankPoster ? 40 : 12), 'the video must not download before a click: ' + beforeClick)
     await page.screenshot({ path: join(tmpdir(), 'anproto-video-poster.png') })
     await play.click()
     const video = page.locator('video')
@@ -153,6 +177,8 @@ try {
         await video.evaluate(element => { element.currentTime = element.duration * 0.9 })
         await page.waitForFunction(() => { const v = document.querySelector('video'); return !v.seeking && v.readyState >= 2 && v.currentTime >= v.duration * 0.9 }, null, { timeout: 20000 })
       }
+      const shape = await video.evaluate(element => [element.classList.contains('media-fitted'), element.clientWidth / element.clientHeight])
+      if (process.env.EXPECT_SQUARE) assert.ok(shape[0] && Math.abs(shape[1] - 1) < 0.05, 'the player hides the bars: ' + shape)
       console.log(`${name}: playing after ${early} of ${total} chunks; duration ${duration}`)
     } else assert.ok(blocks.size >= total)
     await reader.close()
@@ -160,8 +186,26 @@ try {
 
   const response = await fetch(origin + '/' + webID)
   const html = await response.text()
-  assert.match(html, /<video controls playsinline poster="\/media\/[A-Za-z0-9_-]{43}" preload="none"/)
-  assert.match(html, /<meta property="og:image" content="[^"]+\/media\/[A-Za-z0-9_-]{43}">/)
+  for (const width of [390, 1024]) {
+    const visitor = await context({ viewport: { width, height: 844 } })
+    const page = await visitor.newPage()
+    await page.goto(origin + '/' + webID)
+    if (process.env.EXPECT_SQUARE) await page.waitForFunction(() => {
+      const video = document.querySelector('.playback video.media-fitted')
+      return video && Math.abs(video.clientWidth / video.clientHeight - 1) < 0.05
+    })
+    await page.screenshot({ path: join(tmpdir(), `anproto-video-share-${width}.png`) })
+    const app = await visitor.newPage()
+    await app.goto(origin + '/#' + id)
+    const still = app.locator('.media-load img')
+    await still.waitFor({ timeout: 20000 })
+    if (process.env.EXPECT_SQUARE) assert.ok(await still.evaluate(async image => { await image.decode(); return Math.abs(image.naturalWidth / image.naturalHeight - 1) < 0.05 }), 'the still hides the bars')
+    await app.screenshot({ path: join(tmpdir(), `anproto-video-app-${width}.png`) })
+    await visitor.close()
+  }
+  if (blankPoster) assert.match(html, /<video controls playsinline preload="metadata" src="[^"]+#t=0\.1"/)
+  else assert.match(html, /<video controls playsinline poster="\/media\/[A-Za-z0-9_-]{43}" preload="none"/)
+  if (!blankPoster) assert.match(html, /<meta property="og:image" content="[^"]+\/media\/[A-Za-z0-9_-]{43}">/)
   console.log(`PASS: ${basename(file)} (${extname(file)}, ${(size / 1e6).toFixed(0)} MB) uploaded, resumed after ${interrupted} of ${total} chunks, and played`)
 } catch (error) {
   const pages = browser?.contexts().flatMap(item => item.pages()) || []

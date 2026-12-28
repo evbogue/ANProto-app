@@ -186,7 +186,7 @@ function card(post, ctx, depth = null) {
   const path = playbackPaths.get(post.id)
   const posterPath = posterPaths?.get(post.id)
   const inline = tag === 'video' ? ' playsinline' : ''
-  const player = path ? `<div class="playback"><span>${label}</span><${tag} controls${inline}${posterPath ? ` poster="${escape(posterPath)}"` : ''} preload="${posterPath ? 'none' : 'metadata'}" src="${escape(path)}" aria-label="${label}"></${tag}></div>`
+  const player = path ? `<div class="playback"><span>${label}</span><${tag} controls${inline}${posterPath ? ` poster="${escape(posterPath)}"` : ''} preload="${posterPath ? 'none' : 'metadata'}" src="${escape(path)}${tag === 'video' && !posterPath ? '#t=0.1' : ''}" aria-label="${label}"></${tag}></div>`
     : playable ? `<p>${label} (${kind} unavailable)</p>` : ''
   const body = playable ? attachmentDisplayBody(post.parsed) : post.parsed.body
   const avatarPath = avatarPaths?.get(post.id)
@@ -361,6 +361,7 @@ ${headIcons}
 ${homepage ? `<meta name="apds-browser-database" content="${escape(browserDatabase || 'wiredove-shadcn-preview-archive')}"><script type="module" src="/client/ui/share-home.js"></script>` : ''}
 <link rel="stylesheet" href="/client/ui/image-gallery.css"><script type="module" src="/client/ui/share-gallery.js"></script>
 <script type="module" src="/client/ui/share-actions.js"></script>
+${[...playbackPaths.values()].some(Boolean) ? '<script type="module" src="/client/ui/share-video.js"></script>' : ''}
 ${olderHref ? '<script type="module" src="/client/ui/share-pagination.js"></script>' : ''}
 </head><body>
 ${bar(ctx, id)}

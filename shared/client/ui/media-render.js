@@ -2,6 +2,7 @@ import { createImageGallery } from './image-gallery.js';
 import { andfsSource, playableBlob, readAndFSBlob, readAndFSMedia } from '../andfs.js';
 import { formatBytes } from './format.js';
 import { verifiedImageSource } from './image-source.js';
+import { captureVideoFrame, fitPlayer, isBlankImage, measureBars, trimBars } from './video-frame.js';
 
 const disposers = new WeakMap();
 export const registerMediaDisposer = (element, dispose) => disposers.set(element, dispose);
@@ -12,6 +13,25 @@ export function disposeMedia(container) {
 // Attachments up to this size are also kept on the device after playing, so
 // they replay offline and can be served to peers.
 const keepBytes = 32 * 1024 * 1024;
+
+// Posts without a usable poster show a frame from the start of the video. The
+// stream fetches only the verified chunks that frame needs, one post at a time.
+let stills = Promise.resolve();
+function queueStill(task) {
+  const result = stills.then(task).catch(() => null);
+  stills = result;
+  return result;
+}
+async function readStill(yaml, options, signal, doc) {
+  if (signal.aborted) return null;
+  const staged = await options.resolveLocalMedia?.(yaml.andfs);
+  if (staged) {
+    const url = URL.createObjectURL(playableBlob(staged));
+    try { return await captureVideoFrame(url, { signal, doc }); } finally { URL.revokeObjectURL(url); }
+  }
+  const src = await options.openStream?.(yaml, andfsSource(yaml, options.baseURL), signal);
+  return src ? captureVideoFrame(src, { signal, doc }) : null;
+}
 
 // Audio and video cost one small poster until the reader asks to play them.
 function renderPlayable(yaml, container, options) {
@@ -36,21 +56,42 @@ function renderPlayable(yaml, container, options) {
   container.append(wrap);
   const controller = new AbortController();
   const { signal } = controller;
-  let observer, objectURL, player;
+  let observer, objectURL, player, posterURL, bars, dimensions;
   disposers.set(wrap, () => {
     controller.abort(); observer?.disconnect();
     player?.removeAttribute('src'); player?.load();
     if (objectURL) URL.revokeObjectURL(objectURL);
+    if (posterURL) URL.revokeObjectURL(posterURL);
   });
 
-  if (video && /^\/?#[A-Za-z0-9_-]{43}$/.test(yaml.poster || '')) {
+  if (video) {
     const showPoster = async () => {
       observer?.disconnect();
-      const src = await verifiedImageSource(yaml.poster, { ...options, maxBytes: 4 * 1024 * 1024 }).catch(() => null);
-      if (!src || signal.aborted) return;
       const poster = doc.createElement('img');
       poster.className = 'media-load-poster'; poster.alt = '';
-      poster.src = src;
+      const signed = /^\/?#[A-Za-z0-9_-]{43}$/.test(yaml.poster || '')
+        && await verifiedImageSource(yaml.poster, { ...options, maxBytes: 4 * 1024 * 1024 }).catch(() => null);
+      if (signal.aborted) return;
+      let usable = false;
+      if (signed) {
+        poster.src = signed;
+        usable = await poster.decode().then(() => !isBlankImage(poster, poster.naturalWidth, poster.naturalHeight, doc), () => false);
+      }
+      if (!usable) {
+        const frame = await queueStill(() => readStill(yaml, options, signal, doc));
+        // The reader may have pressed play in the meantime.
+        if (!frame || signal.aborted || load.disabled || !load.isConnected) return;
+        poster.src = posterURL = URL.createObjectURL(frame);
+        await poster.decode().catch(() => {});
+      }
+      dimensions = { width: poster.naturalWidth, height: poster.naturalHeight };
+      bars = measureBars(poster, dimensions.width, dimensions.height, doc);
+      const trimmed = await trimBars(poster, bars, doc);
+      if (signal.aborted) return;
+      if (trimmed) {
+        if (posterURL) URL.revokeObjectURL(posterURL);
+        poster.src = posterURL = URL.createObjectURL(trimmed);
+      }
       load.prepend(poster);
     };
     if (typeof IntersectionObserver === 'undefined') void showPoster();
@@ -100,6 +141,7 @@ function renderPlayable(yaml, container, options) {
       if (signal.aborted) return;
       const poster = load.querySelector('img');
       if (poster) player.poster = poster.src;
+      if (video) fitPlayer(player, bars, dimensions);
       player.src = src;
       player.addEventListener('error', () => {
         if (signal.aborted) return;
