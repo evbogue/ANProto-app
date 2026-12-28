@@ -1,0 +1,31 @@
+# Private Workspaces
+
+Open **Workspaces** in the navbar and choose **New conversation** or **New shared draft**. Both use one MLS group. The owner can add a draft to a conversation, invite people or agents, grant editing, and publish a selected draft through Social.
+
+## Joining and editing
+
+Choose **Join a private thread** and send your public ANProto identity and join request to the owner. Each browser profile or agent installation has its own MLS credential. The owner enters the identity and join request under **Members and invitations**, selects the role, and returns the invitation privately. Enter that invitation and the expected owner's identity on the device that made the request. Additional clients use the same procedure and inherit the identity's role. Membership changes require the owner device. Lost invitations can be reopened from the owner's member list.
+
+An invitation normally starts at the membership change. The owner can explicitly include the displayed snapshot. Its text and revision are sent in the new epoch. Removing a client or identity changes the epoch. Old recipients can retain what they already saw. A replacement for a revoked client requires explicit approval.
+
+Editors save whole revisions. A conflicting save remains available for review. Suggestions use the same base-revision check. The owner previews and publishes the selected text. Social delivery retries reuse its pending signed record. Private workspaces are specific to this installation and identity. Resetting local app data erases the local MLS state.
+
+## Relay and agent
+
+The standalone Node server stores ordered MLS envelopes under `DATA_DIR/private-workspaces` using Node's built-in SQLite module. One endpoint assigns positions and serializes epoch changes. Clients trust its ordering and availability, verify MLS and ANProto credentials, and apply role checks locally. The relay sees routing identifiers, positions, sizes, timing and epoch transitions. A membership invitation contains a private routing capability. Transfer it privately. The ts-mls 2.0.1 README reports that the library has not undergone a formal security audit.
+
+Run the following from the checkout with a JSON command on standard input. Both storage locations must be owner-only. Use the agent's established identity. Standard output for a read contains decrypted thread contents, so handle it as private.
+
+```sh
+node anproto-app/scripts/private-workspace-agent.mjs "$RELAY_ORIGIN" "$PRIVATE_STATE_DIR" "$AGENT_IDENTITY_JSON"
+```
+
+- `{"action":"request"}` returns the public identity and client offer.
+- `{"action":"join","owner":"…","ticket":"…"}` accepts an invitation and returns the thread ID.
+- `{"action":"read","thread":"…"}` processes accepted positions and returns the local view.
+- `{"action":"send","thread":"…","event":{"type":"message","text":"Hello"}}` sends a message. Include `reply` for a reply, or use a `suggest` or `save` event with `text` and `base`.
+- Owner commands include `create` with `kind`, `invite` with `thread`, `recipient`, `offer` and `role`, and `remove` with `thread`, `recipient` and an optional `clientKey`. An optional invite `snapshot` must match the selected current draft exactly.
+
+## Verification
+
+Run `npm --prefix anproto-app test` for disposable-identity checks covering membership changes, snapshots, interrupted writes, and conflicting saves. Build with `npm --prefix anproto-app run build`, then run `node anproto-app/scripts/test-private-workspaces-browser.mjs` from the checkout. The browser fixture uses a local ordering service and disposable Social backend. It exercises the navbar panel at desktop and mobile widths, a separate agent process, and an interrupted public post delivery.

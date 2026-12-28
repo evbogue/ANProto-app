@@ -3,7 +3,7 @@ import { AnprotoMark } from './AnprotoMark'
 import { About } from './About'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowLeft, FolderGit2, Info, Menu, MessagesSquare, PanelLeft, Radio, Search, Settings as SettingsIcon, SquarePen, X } from 'lucide-react'
+import { ArrowLeft, FolderGit2, Info, Menu, MessagesSquare, PanelLeft, Radio, Search, Settings as SettingsIcon, SquarePen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
@@ -28,19 +28,25 @@ const sourceHref = sourceRepo && gitHref({ repo: sourceRepo, kind: 'tree', path:
 const Peers = lazy(() => import('./Peers'))
 const Repository = lazy(() => import('./Workspace').then(module => ({ default: module.Repository })))
 
-function WorkspaceSidebar({ active, profile }) {
+const PrivateWorkspace = lazy(() => import('./PrivateWorkspace'))
+function WorkspaceSidebar({ active, profile, threads, startPrivate }) {
   const { setOpenMobile } = useSidebar()
   const closeDrawer = () => setOpenMobile(false)
   return (
     <Sidebar side="left" className="top-12 h-[calc(100svh-3rem)]">
       <SidebarHeader className="flex-row items-center justify-between">
         <h2 className="px-2 py-1 text-sm font-semibold">Workspace</h2>
-        <Button variant="ghost" size="icon" className="md:hidden" aria-label="Close Workspace navigation" onClick={closeDrawer}><X /></Button>
+        <span className="md:hidden"><WorkspaceToggle /></span>
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
           <SidebarMenu>
             <SidebarMenuItem><SidebarMenuButton asChild isActive={active}><a href="#" onClick={closeDrawer}><MessagesSquare /> Feed</a></SidebarMenuButton></SidebarMenuItem>
+            {['conversation', 'draft'].map(kind => <SidebarMenuItem key={kind}><SidebarMenuButton onClick={() => { closeDrawer(); startPrivate(kind) }}>
+              {kind === 'conversation' ? <MessagesSquare /> : <SquarePen />}{kind === 'conversation' ? 'New conversation' : 'New shared draft'}
+            </SidebarMenuButton></SidebarMenuItem>)}
+            <SidebarMenuItem><SidebarMenuButton asChild><a href="#private/join" onClick={closeDrawer}>Join a private thread</a></SidebarMenuButton></SidebarMenuItem>
+            {threads.map(id => <SidebarMenuItem key={id}><SidebarMenuButton asChild><a href={'#private/' + id} onClick={closeDrawer}>Private thread {id.slice(0, 8)}</a></SidebarMenuButton></SidebarMenuItem>)}
           </SidebarMenu>
         </SidebarGroup>
       </SidebarContent>
@@ -105,6 +111,30 @@ export default function App() {
   const peers = hash === 'peers'
   const about = hash === 'about'
   const [identity, setIdentity] = useState(undefined)
+  const privateView = hash.startsWith('private/')
+  const [threadList, setThreadList] = useState(null)
+  useEffect(() => {
+    let current = true
+    async function refresh() {
+      if (!identity) return
+      const { privateThreads } = await import('./private-browser')
+      const ids = await privateThreads(identity)
+      if (current) setThreadList({ identity, ids })
+    }
+    const update = () => { refresh().catch(error => toast.error(error.message)) }
+    update()
+    window.addEventListener('private-threads-changed',update)
+    return () => { current = false; window.removeEventListener('private-threads-changed',update) }
+  }, [identity])
+  async function startPrivate(kind) {
+    if (!identity) { setChoosingKey(true); return }
+    try {
+      const { withThread } = await import('./private-browser')
+      const t = await withThread(identity, api => api.create(kind))
+      window.dispatchEvent(new Event('private-threads-changed'))
+      window.location.assign('#private/' + t.id)
+    } catch (error) { toast.error(error.message) }
+  }
   const readOnly = remotePreviewFeed && !identity
   const [identityError, setIdentityError] = useState(false)
   const [siteApp] = useState(() => location.pathname === '/app' || document.querySelector('meta[name="author-homepage"]')?.content === '1')
@@ -300,11 +330,11 @@ export default function App() {
           </div>
         </header>
         <div className="flex min-h-[calc(100svh-3rem)] w-full">
-          <WorkspaceSidebar active={!repository && !peers && !about} profile={profile} />
+          <WorkspaceSidebar active={!repository && !peers && !about && !privateView} profile={profile} startPrivate={startPrivate} threads={threadList?.identity === identity ? threadList?.ids || [] : []} />
           <SidebarInset className="min-w-0">
-            <section aria-label="Social feed" hidden={repository || peers || about} className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">
+            <section aria-label="Social feed" hidden={repository || peers || about || privateView} className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">
               <Feed key={String(readOnly)} siteApp={siteApp} readOnly={readOnly} waitingForIdentity={remotePreviewFeed && identity === undefined && !identityError}
-                active={!repository && !peers && !about} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile}
+                active={!repository && !peers && !about && !privateView} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile}
                 draft={draft} setDraft={setDraft} composer={composer} profileSetup={profileSetup}
                 composerOpen={composerOpen} setComposerOpen={setComposerOpen} composeTrigger={composeTrigger}
                 onInlineComposingChange={setInlineComposing}
@@ -313,6 +343,9 @@ export default function App() {
                 onChooseReaction={identity === undefined && !identityError ? undefined : chooseReaction}
                 onChooseKey={identity === undefined && !identityError ? undefined : () => setChoosingKey(true)} />
             </section>
+            {privateView && <Suspense fallback={<p role="status">Opening private workspace…</p>}>
+              <PrivateWorkspace key={identity + hash} id={hash.slice(8)} author={identity} choose={() => setChoosingKey(true)} />
+            </Suspense>}
             {about && (
               <section className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">
                 <About identity={identity} onChooseKey={identity === undefined && !identityError ? undefined : () => setChoosingKey(true)} />
@@ -334,7 +367,7 @@ export default function App() {
             )}
           </SidebarInset>
         </div>
-        {!readOnly && !about && !composerOpen && !inlineComposing && (
+        {!privateView && !readOnly && !about && !composerOpen && !inlineComposing && (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button size="icon" aria-label="New post" aria-haspopup="dialog"
