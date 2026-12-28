@@ -323,6 +323,20 @@ try {
     assert.equal(await sent(grace.page, 'after Grace').count(), 0)
     await shot(frank.page, 'timeline-phone')
     await shot(erin.page, 'timeline')
+
+    // Frank leaves on a phone. Erin's open app removes the keys by itself.
+    await frank.page.getByRole('button', { name: /^Members, 2/ }).click()
+    await frank.page.getByRole('button', { name: 'Leave group' }).click()
+    await frank.page.waitForTimeout(300)
+    await shot(frank.page, 'leave-phone')
+    await frank.page.getByRole('button', { name: 'Leave', exact: true }).click()
+    await frank.page.getByRole('heading', { name: 'Leave this group?' }).waitFor({ state: 'detached' })
+    await frank.page.keyboard.press('Escape')
+    await frank.page.getByText('You left. You can still read', { exact: false }).waitFor()
+    assert.ok(await frank.page.getByRole('textbox', { name: 'Message', exact: true }).isDisabled())
+    await shot(frank.page, 'left-phone')
+    await erin.page.getByText('Frank left').waitFor()
+    await erin.page.getByRole('button', { name: /^Members, 1/ }).waitFor()
     mark('groups and membership')
   }
   await Promise.all([deliverAndArchive(), writeBeforeEnabled(), groups()])

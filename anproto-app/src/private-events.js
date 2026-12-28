@@ -2,7 +2,7 @@ import { validEmoji } from '../../shared/client/interactions.js'
 
 // `at` is the sender's own clock. Order always comes from the relay position.
 export function newThread(owner) {
-  return { owner, roles: {}, messages: [], draft: null, suggestions: [], conflicts: [], reactions: [], notices: [], joined: {} }
+  return { owner, roles: {}, messages: [], draft: null, suggestions: [], conflicts: [], reactions: [], notices: [], joined: {}, left: {} }
 }
 
 // Membership changes shown between messages. `after` is how many messages came first.
@@ -13,7 +13,7 @@ export function notice(thread, entry) {
 export function applyEvent(thread, author, event, id) {
   if (!apply(thread, author, event, id)) return false
   // Anything a member sends proves they joined.
-  if (author !== thread.owner && !thread.joined?.[author]) {
+  if (author !== thread.owner && event.type !== 'leave' && !thread.joined?.[author]) {
     const at = Number.isSafeInteger(event.at) && event.at > 0 ? event.at : null
     thread.joined = { ...thread.joined, [author]: at || true }
     if (event.type === 'joined') notice(thread, { id, type: 'joined', author, at })
@@ -36,6 +36,7 @@ function apply(thread, author, event, id) {
     const before = thread.roles[event.author]
     if (['member', 'editor'].includes(event.role)) {
       thread.roles[event.author] = event.role
+      if (thread.left) delete thread.left[event.author]
       if (!before) notice(thread, { id, type: 'added', author: event.author, at })
       else if (before !== event.role) notice(thread, { id, type: event.role, author: event.author, at })
     } else if (event.role === null) {
@@ -49,6 +50,12 @@ function apply(thread, author, event, id) {
     if (text && text !== thread.title) notice(thread, { id, type: 'title', text, at })
     thread.title = text
     thread.isGroup = true
+  } else if (event.type === 'leave' && !owner) {
+    // Their access ends here for everyone. The owner's device then removes their keys.
+    delete thread.roles[author]
+    if (thread.joined) delete thread.joined[author]
+    thread.left = { ...thread.left, [author]: true }
+    notice(thread, { id, type: 'left', author, at })
   } else if (event.type === 'joined') {
     return true
   } else if (event.type === 'message' && validText && event.text.trim()) {

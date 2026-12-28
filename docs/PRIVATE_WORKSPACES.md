@@ -32,7 +32,8 @@ Choose **Enable private messages** in Workspaces once. Your device uploads a poo
 - Adding someone to a group keeps the group. They can read from the MLS epoch that adds them, even if they accept later. They hold no keys for earlier messages, so those stay unreadable even if the relay hands over the envelopes. In a shared draft, the owner chooses whether to share the current draft.
 - Removing someone starts another epoch. They keep what they already received and cannot read anything newer. Someone added back does not get what was sent while they were away.
 - Everyone sees membership changes between the messages. Group names and join notices are encrypted (`title` and `joined` events). The invitation ticket lists member keys and roles, readable by the relay. It never contains the group name.
-- Members cannot leave on their own yet. They can archive the thread, or ask the owner to remove them.
+- Members can leave a group or shared draft from **Members**. This sends an encrypted `leave` event, ends access for all their devices, and deletes the thread's MLS state from each device when it next syncs. Messages already received stay readable. The owner's device then removes their clients and starts a new epoch the next time it syncs. Until then the group's keys still include the person who left, so the protection rests on their app having deleted its copy.
+- Owners cannot leave, because only their device can change membership. They can archive the thread. One-to-one conversations have no Leave control either; archive them.
 
 ## Joining and editing
 

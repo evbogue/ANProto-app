@@ -11,7 +11,7 @@ import { permalinkHref, shortPublicKey } from './messages'
 import { peopleNames } from './private-names'
 import { PrivateMembers, PrivateNotice } from './PrivateMembers'
 import { PrivateBadge, PrivateMessage, PrivateTime } from './PrivateMessage'
-import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, joinWithTicket, inviteByCode, isGroup, othersIn } from './private-browser'
+import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, joinWithTicket, leaveThread, inviteByCode, isGroup, othersIn } from './private-browser'
 import { roster } from './private-mls'
 import { hostedPreview, publishPost, retryPost } from './social'
 
@@ -137,7 +137,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
       setPublication(await db.get('local', 'post:' + id))
       const t = await api.sync(id)
       setThread(t)
-      setMembers(await roster(t.group))
+      setMembers(t.group ? await roster(t.group) : [])
       return t
     }).then(async (t) => {
       if (document.hidden || (t.seen === t.model.messages.length && t.seenDraft === t.model.draft?.id)) return
@@ -223,6 +223,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
         onAdd={(people, share) => run(() => addPeople(author, id, people, { share }), false)}
         onRemove={(key) => run(() => removePerson(author, id, key), false)}
         onRemoveDevice={(key, device) => run((api) => api.remove(id, key, device))}
+        onLeave={() => run(() => leaveThread(author, id), false)}
         onRole={(key, role) => send({ type: 'role', author: key, role })}
         onRename={(text) => send({ type: 'title', text })}>
         <div className="space-y-3 pt-3">
@@ -278,7 +279,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
       </PrivateMembers>}
       </header>
       {error && <p role="alert">{error}</p>}
-      {thread?.blockedEpoch && <p role="status">You are no longer in this conversation. You can still read what you received before.</p>}
+      {thread?.blockedEpoch && <p role="status">{thread.left ? 'You left.' : 'You are no longer in this conversation.'} You can still read what you received before.</p>}
       {thread?.start && (
         <div role="status" className={section}>
           <p>

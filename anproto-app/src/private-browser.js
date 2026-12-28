@@ -334,7 +334,7 @@ function isDirect(t, author, peer) {
   if (t.blockedEpoch || isGroup(t, author)) return false
   const others = othersIn(t, author)
   if (others.length) return others[0] === peer
-  return t.peer === peer && !t.revoked?.some((client) => client.author === peer)
+  return t.peer === peer && !t.model.left?.[peer] && !t.revoked?.some((client) => client.author === peer)
 }
 export async function startPrivateWith(author, { peer, peerName, ownerName, advertisement, kind }) {
   return withThread(author, async (api, db) => {
@@ -412,6 +412,8 @@ export async function removePerson(author, id, key) {
     return synced.model.roles[key] ? api.remove(id, key) : synced
   })
 }
+// Ends access on all of this person's devices. What they already received stays.
+export const leaveThread = (author, id) => withThread(author, (api) => api.send(id, { type: 'leave' }))
 // Tell the others this person is here. Anything they send later says so too.
 const announce = (api, id) => api.send(id, { type: 'joined' }).catch(() => {})
 export async function joinWithTicket(author, ticket, owner) {

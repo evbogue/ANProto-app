@@ -79,6 +79,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
   async function sync(id) {
     const t = await load(id)
     if (!t) throw Error('This thread is unavailable for this identity on this device.')
+    if (t.left) return t
     if (t.pending) {
       const p = t.pending
       let receipt
@@ -90,7 +91,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
         t.pending = null
         if (p.event && !p.control && !p.outbox) t.retryEvent = p.event
         await save(id, t)
-        if (!p.event)
+        if (!p.event && !p.departed)
           throw Error('Membership changed concurrently. Review the current roster before retrying.')
       }
       if (receipt) {
@@ -109,6 +110,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
         }
         if (p.revoked) t.revoked.push(...p.revoked)
         t.pending = null
+        if (t.model.left?.[author]) return leave(t)
         await save(id, t)
       }
     }
@@ -129,6 +131,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
           if (row.commit) t.blockedEpoch = true
         }
         t.pos = row.pos
+        if (t.model.left?.[author]) return leave(t) // Left from another device.
       }
       if (rows.length) {
         t.active = Date.now()
@@ -160,7 +163,27 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
         control: true,
       })
     }
+    // Someone left. Only this device can change the keys, so finish it here.
+    const departed = t.manager && Object.keys(t.model.left || {}).length
+      ? (await mls.roster(t.group)).filter((person) => t.model.left[person.author]) : []
+    if (departed.length) return stage(t, { ...(await removal(t, departed)), departed: true })
     return t
+  }
+  // Forget the keys, so nothing sent from now on can be read here.
+  async function leave(t) {
+    Object.assign(t, { left: true, blockedEpoch: true, group: null, pending: null, active: Date.now() })
+    delete t.retryEvent
+    await save(t.id, t)
+    return t
+  }
+  async function removal(t, members) {
+    const change = await mls.removeClients(structuredClone(t.group), members.map((p) => p.index))
+    return {
+      next: change.newState,
+      rejectedState: change.newStateOnReject,
+      envelope: mls.pack(change.commit),
+      revoked: members,
+    }
   }
   async function stage(t, p) {
     t.pending = p
@@ -274,15 +297,8 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     if (!members.length) throw Error('No matching client')
     if (members.some((m) => m.index === t.group.privatePath.leafIndex))
       throw Error('The active owner client must remain enrolled')
-    const change = await mls.removeClients(
-      structuredClone(t.group),
-      members.map((p) => p.index),
-    )
     t = await stage(t, {
-      next: change.newState,
-      rejectedState: change.newStateOnReject,
-      envelope: mls.pack(change.commit),
-      revoked: members,
+      ...(await removal(t, members)),
       controls: key ? [] : [{ type: 'role', author: recipient, role: null }],
     })
     return t

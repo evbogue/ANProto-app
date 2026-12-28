@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Clock, Crown, Ellipsis, Lock, PenLine, Pencil, UserCheck, UserMinus, UserPlus, Users } from 'lucide-react'
+import { Clock, Crown, Ellipsis, Lock, LogOut, PenLine, Pencil, UserCheck, UserMinus, UserPlus, Users } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -20,6 +20,7 @@ export function PrivateNotice({ entry, nameOf, owner, isGroup }) {
     added: [UserPlus, `${nameOf(owner)} invited ${you ? 'you' : name}`],
     joined: [UserCheck, `${name} joined`],
     removed: [UserMinus, `${nameOf(owner)} removed ${you ? 'you' : name}`],
+    left: [LogOut, `${name} left`],
     editor: [PenLine, `${name} can edit the draft`],
     member: [PenLine, `${name} can no longer edit the draft`],
     title: [Pencil, `${nameOf(owner)} named the group “${entry.text}”`],
@@ -32,10 +33,11 @@ export function PrivateNotice({ entry, nameOf, owner, isGroup }) {
   </p>
 }
 
-export function PrivateMembers({ thread, author, profiles, devices, nameOf, group, busy, onAdd, onStartGroup, onRemove, onRemoveDevice, onRole, onRename, children }) {
+export function PrivateMembers({ thread, author, profiles, devices, nameOf, group, busy, onAdd, onStartGroup, onRemove, onRemoveDevice, onRole, onRename, onLeave, children }) {
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState(null)
   const [name, setName] = useState(null)
+  const [leaving, setLeaving] = useState(false)
   const { model } = thread
   const manage = Boolean(thread.manager) && !thread.blockedEpoch
   const pending = { ...thread.adding, ...(thread.start && thread.peer ? { [thread.peer]: thread.start } : {}) }
@@ -129,7 +131,12 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
           </li>
         })}
       </ul>
-      {!manage && !direct && <p className="px-4 py-2 text-xs text-muted-foreground">Only {nameOf(model.owner) === 'You' ? 'the device that started this' : nameOf(model.owner)} can add or remove people.</p>}
+      {!direct && !thread.blockedEpoch && (author !== model.owner
+        ? <div className="px-4 pt-3"><Button variant="outline" className="w-full justify-start text-destructive" disabled={busy} onClick={() => setLeaving(true)}>
+            <LogOut aria-hidden="true" />Leave {thread.kind === 'draft' ? 'draft' : 'group'}
+          </Button></div>
+        : group && <p className="px-4 py-2 text-xs text-muted-foreground">Owners can’t leave. Archive the group to hide it.</p>)}
+      {!manage && !direct && !thread.blockedEpoch && <p className="px-4 py-2 text-xs text-muted-foreground">Only {nameOf(model.owner) === 'You' ? 'the device that started this' : nameOf(model.owner)} can add or remove people.</p>}
       {manage && <details className="mt-auto border-t p-4 text-sm">
         <summary className="cursor-pointer text-muted-foreground">Invite with a code</summary>
         {children}
@@ -139,6 +146,18 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
           ? `Starts a new group with ${nameOf(peer)} and the people you choose. Nothing from this conversation is shared.`
           : earlier ? `They can read what is sent after you add them. The ${earlier === 1 ? 'earlier message stays' : earlier + ' earlier messages stay'} hidden from them.`
             : 'They can read what is sent after you add them.'} />}
+      <Dialog open={leaving} onOpenChange={setLeaving}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Leave this {thread.kind === 'draft' ? 'draft' : 'group'}?</DialogTitle>
+            <DialogDescription>You keep what you already received, but can’t read or send anything new on any of your devices. Everyone will see that you left. Only {nameOf(model.owner)} can add you back.</DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setLeaving(false)}>Cancel</Button>
+            <Button variant="destructive" disabled={busy} onClick={async () => { if (await onLeave()) setLeaving(false) }}>Leave</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog open={removing !== null} onOpenChange={(open) => { if (!open) setRemoving(null) }}>
         {removing && <DialogContent>
           <DialogHeader>

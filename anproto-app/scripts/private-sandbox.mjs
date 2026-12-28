@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { launchAPDS } from '../../shared/tests/fixtures/apds.mjs'
 import { createProtocol } from '../../shared/client/protocol.js'
-import { privateInboxClient } from '../../shared/client/private-inbox.js'
+import { claimPackage, depositTicket, privateInboxClient } from '../../shared/client/private-inbox.js'
 import { an } from '../../shared/vendor/anproto/an.js'
 import { yaml } from '../../shared/vendor/apds/yaml.js'
 import nacl from '../../shared/vendor/anproto/lib/nacl-fast-es.js'
@@ -68,7 +68,7 @@ try {
   await introduce('Robin', "I'm Robin. I haven't turned on private messages.")
   const casey = await introduce('Casey', "I'm Casey. Message me from my profile and I'll answer. Say “later” and I'll write again after 20 seconds, so you can try archiving.",
     { private: { v: 1, accepts: 'request', inbox: origin } })
-  const jordan = await introduce('Jordan', "I'm Jordan. Add me and Casey to a group to try one.",
+  const jordan = await introduce('Jordan', "I'm Jordan. Add me and Casey to a group to try one. Say “invite me” and I'll add you to a group of mine, so you can try leaving.",
     { private: { v: 1, accepts: 'request', inbox: origin } })
   const bots = [casey, jordan].map(keypair => keypair.slice(0, 44))
   await runBot('Casey', casey, bots)
@@ -91,6 +91,18 @@ async function runBot(name, keypair, bots) {
   const sha256 = async text => Buffer.from(await crypto.subtle.digest('SHA-256', Buffer.from(text))).toString('hex')
   const say = (id, text, reply) => api.send(id, { type: 'message', text, reply })
   const later = []
+  async function inviteTo(person) {
+    try {
+      const { offer } = await claimPackage(origin, person)
+      const { id } = await api.create('conversation', { ownerName: name })
+      await api.send(id, { type: 'title', text: name + '’s group' })
+      await depositTicket(origin, person, await api.invite(id, offer, person, 'member', null))
+      await say(id, 'Welcome to my group. Open Members to leave it.')
+      return 'Done. Look under Requests in Workspaces.'
+    } catch (error) {
+      return error.code === 'not-enabled' ? 'Choose “Enable private messages” in Workspaces first, then ask me again.' : 'That did not work: ' + error.message
+    }
+  }
   while (packages.length < 40) packages.push(await newPackage(client))
   await inbox.uploadPackages(packages.map(keys => ({ offer: keys.offer, expires: packageExpires(keys) })))
   async function turn() {
@@ -108,6 +120,10 @@ async function runBot(name, keypair, bots) {
       const { model } = await api.sync(id)
       for (const message of model.messages.slice(answered.get(id) || 0)) if (!bots.includes(message.author)) {
         await api.send(id, { type: 'reaction', target: message.id, emoji: '👋', active: true })
+        if (/\binvite me\b/i.test(message.text)) {
+          await say(id, await inviteTo(message.author), message.id)
+          continue
+        }
         const wait = /\blater\b/i.test(message.text)
         await say(id, wait ? "Sure, I'll write again in 20 seconds. Archive me and watch the sidebar." : name + ' here. I got: “' + message.text.slice(0, 200) + '”', message.id)
         if (wait) later.push({ id, at: Date.now() + 20000 })

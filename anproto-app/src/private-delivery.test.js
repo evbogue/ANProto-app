@@ -37,6 +37,7 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { lo
 globalThis.location = { origin: 'http://localhost' }
 globalThis.IDBKeyRange = { bound() {} }
 const app = await import('./private-browser.js')
+const { roster } = await import('./private-mls.js')
 
 const day = 86400000
 function relay(t) {
@@ -438,4 +439,92 @@ test('a removed person reads nothing new, and nothing from their absence when ad
   assert.ok(model.notices.some((entry) => entry.type === 'returned'))
   await send(bob, id, 'back')
   assert.deepEqual(await read(carol, id), ['one', 'two', 'three', 'back'])
+})
+
+const leave = (who, id) => as(who, (author) => app.leaveThread(author, id))
+const enrolled = async (who, id) => (await roster((await look(who, id)).group)).map((member) => member.author).sort()
+
+test('leaving ends access at once, and the owner\'s device removes the keys', async (t) => {
+  relay(t)
+  const [alice, bob, carol] = await people(3)
+  const { id } = await group(alice, [inboxed(bob, 'Bob'), inboxed(carol, 'Carol')])
+  await acceptOnly(bob)
+  await acceptOnly(carol)
+  await send(alice, id, 'one')
+  await read(bob, id)
+  await leave(bob, id)
+  const mine = await look(bob, id)
+  assert.equal(mine.left, true)
+  assert.equal(mine.group, null, 'no keys stay behind')
+  await assert.rejects(send(bob, id, 'still here'))
+  await send(carol, id, 'before the owner is back')
+  assert.deepEqual(await read(bob, id), ['one'])
+  assert.ok((await enrolled(carol, id)).includes(bob.author))
+  await as(alice, (author) => app.syncPrivateThreads(author)) // Only opening the app.
+  assert.deepEqual(await enrolled(alice, id), [alice.author, carol.author].sort())
+  assert.deepEqual(await enrolled(carol, id), [alice.author, carol.author].sort())
+  const { model } = await look(carol, id)
+  assert.deepEqual(model.notices.filter((entry) => entry.author === bob.author).map((entry) => entry.type).slice(-1), ['left'])
+  await send(alice, id, 'two')
+  assert.deepEqual(await read(carol, id), ['one', 'before the owner is back', 'two'])
+  await assert.rejects(leave(alice, id), /unavailable for your role/)
+  // Added back on the same device: old messages stay, the gap is not filled.
+  await add(alice, id, [inboxed(bob, 'Bob')])
+  await acceptOnly(bob)
+  await send(bob, id, 'back')
+  assert.deepEqual(await read(bob, id), ['one', 'back'])
+  assert.deepEqual((await read(alice, id)).at(-1), 'back')
+  assert.ok((await enrolled(alice, id)).includes(bob.author))
+})
+
+test('leaving covers every device of the person', async (t) => {
+  relay(t)
+  const [alice, bob] = await people(2), laptop = await device(bob.keypair)
+  const { id } = await group(alice, [inboxed(bob, 'Bob')])
+  await acceptOnly(bob)
+  const offer = await as(laptop, (author) => app.withThread(author, async (_api, _db, keys) => (await keys()).offer))
+  const ticket = await as(alice, (author) => app.inviteByCode(author, id, { offer, recipient: bob.author, role: 'member' }))
+  await as(laptop, (author) => app.joinWithTicket(author, ticket, alice.author))
+  assert.equal((await enrolled(alice, id)).length, 3)
+  await leave(bob, id)
+  await send(alice, id, 'after')
+  const other = await look(laptop, id)
+  assert.equal(other.left, true)
+  assert.equal(other.group, null)
+  assert.deepEqual(other.model.messages, [])
+  assert.deepEqual(await enrolled(alice, id), [alice.author])
+})
+
+for (const when of ['before', 'after']) {
+  test(`leaving and the removal survive a connection lost ${when} the relay answers`, async (t) => {
+    const state = relay(t)
+    const [alice, bob, carol] = await people(3)
+    const { id } = await group(alice, [inboxed(bob, 'Bob'), inboxed(carol, 'Carol')])
+    await acceptOnly(bob)
+    await acceptOnly(carol)
+    const posts = (path, o) => path.includes('private-threads') && o.method === 'POST' && when
+    state.drop = posts
+    await assert.rejects(leave(bob, id))
+    state.drop = null
+    await as(bob, (author) => app.syncPrivateThreads(author))
+    assert.equal((await look(bob, id)).left, true)
+    state.drop = posts
+    await assert.rejects(look(alice, id))
+    state.drop = null
+    await send(carol, id, 'meanwhile').catch(() => send(carol, id, 'meanwhile')) // Races the removal.
+    assert.deepEqual(await enrolled(alice, id), [alice.author, carol.author].sort())
+    assert.ok((await read(alice, id)).includes('meanwhile'))
+    assert.deepEqual(await enrolled(carol, id), [alice.author, carol.author].sort())
+  })
+}
+
+test('Draft on a profile starts fresh after the other person left', async (t) => {
+  relay(t)
+  const [alice, bob] = await people(2)
+  const first = await start(alice, bob, 'draft')
+  await acceptOnly(bob)
+  await leave(bob, first.id)
+  await look(alice, first.id)
+  assert.notEqual((await start(alice, bob, 'draft')).id, first.id)
+  assert.notEqual((await start(bob, alice, 'draft')).id, first.id)
 })
