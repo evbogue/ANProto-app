@@ -242,6 +242,15 @@ try {
 
   const response = await fetch(origin + '/' + webID)
   const html = await response.text()
+  const preview = /<meta property="og:image" content="([^"]+)"/.exec(html)[1]
+  // Set FFMPEG_PATH to check the server's own still for a post without a poster.
+  if (!blankPoster || process.env.FFMPEG_PATH) {
+    assert.equal(preview.endsWith('/still.jpg'), blankPoster)
+    const image = await fetch(preview)
+    assert.equal(image.status, 200)
+    assert.equal(image.headers.get('content-type'), 'image/jpeg')
+    console.log('link preview:', (await image.arrayBuffer()).byteLength, 'byte picture')
+  }
   if (!blankReader) for (const width of [390, 1024]) {
     const visitor = await context({ viewport: { width, height: 844 } })
     const page = await visitor.newPage()

@@ -5,6 +5,7 @@ import { createNotificationsService } from '../notifications_server.js'
 import { createAndFsMediaService } from '../andfs_media_server.js'
 import { createApdsRecordStore } from './apds-record-store.js'
 import { createPublicShare } from './public-share.js'
+import { createVideoStills } from './video-still.js'
 import { createStaticHandler } from './static.js'
 
 const workspaceGitRead = /^\/api\/git\/[A-Za-z0-9_-]+\/(overview|tree|blob|refs|commits|commit|diff|compare|bundle)$/
@@ -181,10 +182,13 @@ export async function createAnprotoAppHandler({ env = processEnv, root = cwd(), 
     const record = await raw.json()
     if (record.id === receipt.id) await notifications.confirmPost(record)
   }
+  const host = !env.HOST || env.HOST === '0.0.0.0' ? '127.0.0.1' : env.HOST
+  const stills = await createVideoStills({ dataDir: resolve(dataDir, 'video-stills'), readMedia: media.handleRequest,
+    mediaOrigin: env.PORT && 'http://' + host + ':' + env.PORT, command: env.FFMPEG_PATH || 'ffmpeg' })
   const publicShare = await createPublicShare({ origin: env.PUBLIC_SHARE_ORIGIN ?? env.WIREDOVE_PUBLIC_SHARE_ORIGIN,
     appOrigin: env.PUBLIC_SHARE_APP_ORIGIN ?? env.WIREDOVE_PUBLIC_SHARE_APP_ORIGIN, siteFeedAuthor, browserDatabase: env.APDS_BROWSER_DATABASE,
     dataDir: resolve(dataDir, 'public-share'),
-    readRecords: application.readRecords, readMedia: media.handleRequest })
+    readRecords: application.readRecords, readMedia: media.handleRequest, videoStill: stills?.path })
   await fs.mkdir(blobDir, { recursive: true })
   const privatePaths = [dataDir, applicationDir, blobDir, mediaDir, configFile]
   // A configured data directory may itself be a symlink within the checkout.
@@ -225,6 +229,8 @@ export async function createAnprotoAppHandler({ env = processEnv, root = cwd(), 
       }
       return git
     }
+    const still = await stills?.handleRequest(request)
+    if (still) return still
     for (const service of [application.handleRequest, media.handleRequest, legacyBlob, notifications.handleRequest]) {
       const response = await service(request)
       if (response) {

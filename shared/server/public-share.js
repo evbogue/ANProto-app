@@ -1,4 +1,3 @@
-import { deflateSync } from 'node:zlib'
 import { countThreadReplies } from '../client/thread-count.js'
 import { indexInteraction, isOperation, summarize, validInteraction } from '../client/interactions.js'
 import { createHash, createPublicKey, verify } from 'node:crypto'
@@ -12,6 +11,7 @@ import { yaml } from '../vendor/apds/yaml.js'
 import { replyExcerpt, parentChangedSinceReply } from '../client/ui/reply-preview.js'
 import { mergeAuthorProfile } from '../client/author-profiles.js'
 import { acceptGitFeedRecord, withGitActivity, gitRepositoryId, gitCardType } from '../client/git-feed.js'
+import { isFlatImage } from './video-still.js'
 import { renderShareNotFound, renderSharePage } from './public-share-page.js'
 
 const webID = value => value.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -53,7 +53,7 @@ function compareWebIDs(a, b) {
   return left === right ? 0 : left < right ? -1 : 1
 }
 
-export async function createPublicShare({ origin, appOrigin, dataDir, readRecords, readMedia, siteFeedAuthor, browserDatabase }) {
+export async function createPublicShare({ origin, appOrigin, dataDir, readRecords, readMedia, videoStill, siteFeedAuthor, browserDatabase }) {
   const homepageAuthor = siteFeedAuthor && webID(siteFeedAuthor)
   if (siteFeedAuthor && (!origin || !fullID.test(homepageAuthor))) {
     throw new Error('SITE_FEED_AUTHOR requires an ANProto public key and PUBLIC_SHARE_ORIGIN')
@@ -199,14 +199,13 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
     }
   }
 
-  // Some browsers saved an unpainted canvas as the poster. A flat JPEG repeats
-  // the same few bytes, while a real picture barely compresses any further.
+  // Some browsers saved an unpainted canvas as the poster.
   async function posterPath(id) {
     const path = await localMediaPath(id, mime => /^image\/(png|jpeg|webp|gif)$/.test(mime))
     if (!path) return null
     try {
       const bytes = new Uint8Array(await (await readMedia(new Request(canonicalOrigin + path))).arrayBuffer())
-      return deflateSync(bytes).length * 4 < bytes.length ? null : path
+      return isFlatImage(bytes) ? null : path
     } catch { return null }
   }
 
@@ -462,8 +461,11 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
     await Promise.all(bodies.map(({ body }) => resolveImages(parseMessageBody(body), paths)))
     const imagePaths = new Map(await Promise.all([...paths].map(async ([src, path]) => [src, await path])))
     const firstImage = displayed && imageReferences(parseMessageBody(displayed.parsed.body)).find(image => imagePaths.get(image.src))
+    const still = displayed?.parsed.type === 'video' && !firstImage && !posterPaths.get(displayed.id) &&
+      playbackPaths.get(displayed.id) && videoStill?.(displayed.parsed.andfs)
     const previewImage = firstImage ? { path: imagePaths.get(firstImage.src), alt: firstImage.alt }
-      : displayed && posterPaths.get(displayed.id) ? { path: posterPaths.get(displayed.id), alt: '' } : undefined
+      : displayed && posterPaths.get(displayed.id) ? { path: posterPaths.get(displayed.id), alt: '' }
+      : still ? { path: still, alt: '' } : undefined
     const avatarItems = new Map(cards.map(item => [item.id, item]))
     for (const item of cards) {
       for (const rows of [item.directReplies, item.activity.reposts, item.activity.quotes,

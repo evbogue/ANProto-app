@@ -436,3 +436,18 @@ test('social embeds show author and prose once, keeping image alternatives separ
   assert.equal(meta(profile, 'og:title'), 'Ev')
   assert.equal(meta(profile, 'og:description'), 'Writing about Chicago.')
 })
+
+test('a video without a usable poster uses its server still in link previews', async t => {
+  const dataDir = await fs.mkdtemp(join(tmpdir(), 'anproto-video-embed-'))
+  t.after(() => fs.rm(dataDir, { recursive: true, force: true }))
+  const video = 'V'.repeat(43)
+  const post = await protocol.compose(await an.gen(), 'Yoga', { name: 'Ev', type: 'video', andfs: video,
+    mime: 'video/mp4', media_name: 'yoga.mp4', media_size: 10, media_url: '/#' + video })
+  const options = { origin, dataDir, readRecords: cursor => ({ records: cursor ? [] : [post], cursor: 1 }),
+    readMedia: () => new Response(null, { headers: { 'Content-Type': 'video/mp4' } }) }
+  const read = async extra => (await (await createPublicShare({ ...options, ...extra }))(new Request(origin + '/' + webID(post.id)))).text()
+  const html = await read({ videoStill: id => '/media/' + id + '/still.jpg' })
+  assert(html.includes('<meta property="og:image" content="' + origin + '/media/' + video + '/still.jpg">'))
+  assert(html.includes('<meta name="twitter:card" content="summary_large_image">'))
+  assert((await read()).includes('<meta name="twitter:card" content="summary">'))
+})

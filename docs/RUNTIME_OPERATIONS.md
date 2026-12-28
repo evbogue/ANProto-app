@@ -102,6 +102,11 @@ after building to check upload, resume, playback and the public page. Use
 installed Chrome through `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to test an MP4 or MOV
 file passed as an argument.
 
+Link previews on other services show a video's signed poster. When a post has no
+usable poster, the server takes a frame with `ffmpeg` and keeps it in
+`DATA_DIR/video-stills`. Install `ffmpeg` on the host or set `FFMPEG_PATH`, then
+restart the app. Without it, previews show the author's photo.
+
 Browser tests take `chromium` from `anproto-app/scripts/isolated-browser.mjs`, which
 makes public relays unreachable so test posts stay on this machine.
 
