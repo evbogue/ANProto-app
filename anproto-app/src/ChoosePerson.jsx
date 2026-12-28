@@ -8,6 +8,11 @@ import { shortPublicKey } from './messages'
 const publicKey = /^[A-Za-z0-9+/]{43}=$/
 export function ChoosePerson({ kind, profiles, identity, onChoose, onEmpty, onClose }) {
   const [query, setQuery] = useState('')
+  const [opening, setOpening] = useState(false)
+  async function open(start) {
+    setOpening(true)
+    try { await start() } finally { setOpening(false) }
+  }
   const needle = query.trim().toLowerCase()
   const people = []
   for (const [id, profile] of profiles || []) {
@@ -32,7 +37,7 @@ export function ChoosePerson({ kind, profiles, identity, onChoose, onEmpty, onCl
         <ul aria-label="People" className="min-h-0 overflow-y-auto">
           {people.slice(0, 50).map(({ id, name, image, ready }) => (
             <li key={id}>
-              <Button variant="ghost" className="h-auto w-full justify-start gap-3 py-2 text-left" onClick={() => onChoose(id, name)}>
+              <Button variant="ghost" disabled={opening} className="h-auto w-full justify-start gap-3 py-2 text-left" onClick={() => open(() => onChoose(id, name))}>
                 <AuthorAvatar name={name} image={image} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{name}</span>
@@ -44,8 +49,9 @@ export function ChoosePerson({ kind, profiles, identity, onChoose, onEmpty, onCl
             </li>
           ))}
         </ul>
+        {opening && <p role="status" className="text-sm">Opening…</p>}
         {!people.length && <p role="status" className="text-sm">No matching people.</p>}
-        <Button variant="link" className="self-start px-0" onClick={onEmpty}>Start empty and invite by hand</Button>
+        <Button variant="link" disabled={opening} className="self-start px-0" onClick={() => open(onEmpty)}>Start empty and invite by hand</Button>
       </DialogContent>
     </Dialog>
   )

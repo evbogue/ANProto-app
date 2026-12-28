@@ -43,4 +43,6 @@ node anproto-app/scripts/private-workspace-agent.mjs "$RELAY_ORIGIN" "$PRIVATE_S
 
 ## Verification
 
+To try it by hand, build the app and run `node anproto-app/scripts/private-sandbox.mjs`. It serves a disposable copy at `http://localhost:8820` with public relays blocked and a sample person who answers.
+
 Run `npm --prefix anproto-app test` for disposable-identity checks covering membership changes, snapshots, interrupted writes, and conflicting saves. Build with `npm --prefix anproto-app run build`, then run `node anproto-app/scripts/test-private-workspaces-browser.mjs` from the checkout. Run `node anproto-app/scripts/test-private-delivery-browser.mjs` as well: it covers two sites, two devices for one identity, and an interrupted delivery against disposable servers. The browser fixture uses a local ordering service and disposable Social backend. It exercises the navbar panel at desktop and mobile widths, a separate agent process, and an interrupted public post delivery.

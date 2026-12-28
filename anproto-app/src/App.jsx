@@ -203,8 +203,9 @@ export default function App() {
       window.dispatchEvent(new Event('private-threads-list'))
     } catch (error) { toast.error(error.message) }
   }
+  // The picker stays up until the thread opens. Closing it first would leave the
+  // public composer in reach of someone already typing a private message.
   async function startPrivate(kind, peer, peerName) {
-    setChoosingPerson(null)
     try {
       const { withThread, startPrivateWith } = await import('./private-browser')
       const t = peer
@@ -213,6 +214,7 @@ export default function App() {
         : await withThread(identity, api => api.create(kind, { seen: 0, active: Date.now() }))
       window.dispatchEvent(new Event('private-threads-changed'))
       window.location.assign('#private/' + t.id)
+      setChoosingPerson(null)
     } catch (error) { toast.error(error.message) }
   }
   const readOnly = remotePreviewFeed && !identity
