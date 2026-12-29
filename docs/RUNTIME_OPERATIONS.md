@@ -217,6 +217,14 @@ signed-out homepage and the `/app` entry point. A failed rollout restores the pr
 pointer and restarts any services already switched. The command prints
 the backup path containing the previous release and unit settings.
 
+After every check passes, the command deletes superseded release directories.
+It keeps the current release, the two latest tested rollbacks, any release a
+process is running from, and any release named in `/etc/systemd/system`. Services
+can keep running from an older release after a compatible rollout. A release
+counts as tested when a later rollout recorded it as the previous release.
+Directories with local changes stay in place and are reported. If retention
+fails, the new release stays live and the command prints a warning.
+
 Run the local checks before publishing deployment changes:
 
 ```sh

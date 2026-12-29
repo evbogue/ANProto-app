@@ -138,3 +138,9 @@ for i in "${!units[@]}"; do
   fi
   echo "Verified $domain at $commit"
 done
+
+# The rollout is complete. A retention failure leaves it in place.
+if ! prune_releases "$releases" "$current" /root/deploy-backups /etc/systemd/system 2; then
+  echo "Release retention failed. Review $releases before the next rollout." >&2
+fi
+df -h "$releases"

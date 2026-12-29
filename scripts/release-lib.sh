@@ -44,3 +44,72 @@ compatible_runtime() {
   [[ -s $1/.runtime-id && -s $2/.runtime-id ]] &&
     cmp -s "$1/.runtime-id" "$2/.runtime-id"
 }
+
+# List release names in use by a process. Services keep running from an older
+# release when a rollout leaves their runtime unchanged.
+running_releases() {
+  local releases=$1 proc=$2 link target
+  for link in "$proc"/[0-9]*/cwd; do
+    target=$(readlink "$link" 2>/dev/null) || continue
+    if [[ $target == "$releases/"* ]]; then
+      target=${target#"$releases/"}
+      printf '%s\n' "${target%%/*}"
+    fi
+  done
+}
+
+# List verified releases, latest first. A rollout records the release it
+# replaces, so each recorded release passed its own rollout checks.
+tested_releases() {
+  local releases=$1 backups=$2 records record path
+  records=$(ls -t "$backups"/anproto-app-*/previous-release) || return 1
+  while read -r record; do
+    path=$(cat "$record") || return 1
+    if [[ $path == "$releases/"* && -d $path ]]; then
+      printf '%s\n' "${path##*/}"
+    fi
+  done <<< "$records"
+}
+
+# Print the releases that retention would delete. Read-only. Keeps the current
+# release, the latest tested rollbacks, and anything running or named by systemd.
+superseded_releases() {
+  local releases=$1 current=$2 backups=$3 units=$4 rollbacks=$5 proc=${6:-/proc}
+  local live tested running configured dir name
+  live=$(readlink -f "$current") || return 1
+  [[ $live == "$releases/"* && -d $live ]] || return 1
+  live=${live##*/}
+  tested=$(tested_releases "$releases" "$backups") || return 1
+  tested=$(awk -v live="$live" -v max="$rollbacks" \
+    '$0 != live && !seen[$0]++ && ++count <= max' <<< "$tested") || return 1
+  if (( $(grep -c . <<< "$tested") < rollbacks )); then
+    echo "Retention needs $rollbacks tested rollbacks" >&2
+    return 1
+  fi
+  running=$(running_releases "$releases" "$proc") || return 1
+  configured=$(grep -rhoE "$releases/[0-9a-f]{40}" "$units") || (( $? == 1 )) || return 1
+  configured=$(awk -F/ '{ print $NF }' <<< "$configured") || return 1
+  for dir in "$releases"/*; do
+    name=${dir##*/}
+    if [[ -L $dir || ! -d $dir || ! $name =~ ^[0-9a-f]{40}$ ]]; then continue; fi
+    if ! printf '%s\n' "$live" "$tested" "$running" "$configured" | grep -Fx "$name" >/dev/null; then
+      printf '%s\n' "$name"
+    fi
+  done
+}
+
+# Run under the deployment lock after a rollout passes every check.
+prune_releases() {
+  local releases=$1 names name changes
+  names=$(superseded_releases "$@") || return 1
+  for name in $names; do
+    # The build writes .runtime-id. Any other change could be unique data.
+    if ! changes=$(git -C "$releases/$name" status --porcelain -- . ':(exclude).runtime-id') ||
+       [[ -n $changes ]]; then
+      echo "Keeping superseded release $name (local changes)"
+      continue
+    fi
+    nice -n 10 rm -rf -- "${releases:?}/$name" || return 1
+    echo "Removed superseded release $name"
+  done
+}
