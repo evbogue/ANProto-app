@@ -17,6 +17,7 @@ const stubs = {
   './social': stub(`export const hostedPreview = false
     export const openIdentity = async () => ({ keypair: async () => globalThis.device.keypair })
     export const publishPost = async () => { if (globalThis.device.outbox) throw Error('pending'); return { id: 'profile' } }
+    export const readLocalPublicationReceipt = async () => undefined
     export const queuePrivateAdvertisement = async (_author, value) => { globalThis.device.queued = value }`),
   idb: stub(`export async function openDB() {
     const rows = globalThis.device.rows, at = (table, key) => table + '|' + JSON.stringify(key)
