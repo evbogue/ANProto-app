@@ -473,8 +473,12 @@ test('shared public posts render authorized versions and preserve conflicting sa
     ...base, editBase: first.id, writers: [],
   })
   const late = await protocol.compose(writer, 'Save under the old writer list', { ...base, editBase: second.id })
+  const initial = await protocol.compose(owner, 'Initially shared', { writers: [writer.slice(0, 44)] })
+  const initialEdit = await protocol.compose(writer, 'Revision to an initially shared post', {
+    edit: initial.id, editBase: initial.id, writerGrant: initial.id,
+  })
   clock.mock.restore()
-  const records = [late, forged, first, second, revoked, grant, earlier, post]
+  const records = [late, forged, first, second, revoked, grant, earlier, post, initialEdit, initial]
   const archive = await createApplicationBackend({ dataDir: join(dataDir, 'archive') })
   for (const record of records) {
     const response = await archive.handleRequest(new Request(origin + '/api/application', { method: 'POST', body: JSON.stringify(record) }))
@@ -491,4 +495,7 @@ test('shared public posts render authorized versions and preserve conflicting sa
   assert.match(html, /Save under the old writer list/)
   assert.match(html, /Original shared body/)
   assert.doesNotMatch(html, /Unauthorized writer save/)
+  const initialHTML = await (await share(new Request(origin + '/' + webID(initial.id)))).text()
+  assert.match(initialHTML, /og:description" content="Revision to an initially shared post/)
+  assert.match(initialHTML, /Initially shared/)
 })

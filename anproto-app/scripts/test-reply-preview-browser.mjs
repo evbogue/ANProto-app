@@ -98,45 +98,84 @@ try {
   async function verifySharedEdit() {
     const owner = await an.gen()
     const writer = await an.gen()
+    const writerKey = writer.slice(0, 44)
+    await publish(writer, 'Writer profile fixture', { name: 'Document writer' })
     const shared = await publish(owner, 'Shared document original', { name: 'Document owner' })
-    const path = origin + '/app#' + shared
-    async function editShared(key, text, writerKey) {
-      const context = await signedInContext(key)
-      try {
-        const page = await context.newPage()
-        await page.goto(path)
+    const endpoint = r => new URL(r.url()).pathname === '/api/application' && r.request().method() === 'POST'
+    async function expectPublish(page, control, key) {
+      const posted = page.waitForResponse(endpoint, { timeout: 8000 })
+      await control.click()
+      const response = await posted
+      assert.ok(response.ok(), await response.text())
+      const { content, signature, id } = response.request().postDataJSON()
+      assert.equal((await protocol.verify(signature, content)).author, key.slice(0, 44))
+      return { id, parsed: await yaml.parse(content) }
+    }
+    async function selectWriter(picker, query = writerKey) {
+      await picker.getByRole('textbox', { name: 'Search people' }).fill(query)
+      await picker.getByRole('list', { name: 'People' }).getByRole('button').first().click()
+    }
+    const ownerContext = await signedInContext(owner)
+    const ownerPage = await ownerContext.newPage()
+    await ownerPage.goto(origin + '/app#' + shared)
+    const card = ownerPage.getByRole('list', { name: 'Thread' }).locator('[data-slot="card"]')
+    await card.getByRole('button', { name: 'More message actions' }).click()
+    await ownerPage.getByRole('menuitem', { name: 'Manage writers' }).click()
+    const manage = ownerPage.getByRole('dialog', { name: 'Manage writers' })
+    assert.equal(await ownerPage.getByRole('textbox', { name: 'Edit message' }).count(), 0)
+    await selectWriter(manage)
+    const grant = await expectPublish(ownerPage, manage.getByRole('button', { name: 'Publish writer list' }), owner)
+    assert.deepEqual(grant.parsed.writers, [writerKey])
+    assert.equal(grant.parsed.editBase, shared)
+    assert.equal(grant.parsed.body.trim(), 'Shared document original')
+    await manage.waitFor({ state: 'hidden' })
+
+    await ownerPage.goto(origin + '/app')
+    await ownerPage.getByRole('button', { name: 'New post', exact: true }).click()
+    const composer = ownerPage.getByRole('dialog', { name: 'New post' })
+    await composer.getByRole('textbox', { name: 'Message', exact: true }).fill('Shared from the start')
+    await composer.getByRole('button', { name: 'Add writers', exact: true }).click()
+    const add = ownerPage.getByRole('dialog', { name: 'Add writers' })
+    await selectWriter(add, 'Document writer')
+    await add.getByRole('button', { name: 'Done', exact: true }).click()
+    await composer.getByRole('button', { name: 'Preview', exact: true }).click()
+    const initial = await expectPublish(ownerPage, ownerPage.getByRole('region', { name: 'Preview · Message' })
+      .getByRole('button', { name: 'Publish', exact: true }), owner)
+    assert.deepEqual(initial.parsed.writers, [writerKey])
+    assert.equal(initial.parsed.edit, undefined)
+
+    const writerContext = await signedInContext(writer)
+    try {
+      const page = await writerContext.newPage()
+      for (const [post, policy] of [[shared, grant.id], [initial.id, initial.id]]) {
+        await page.goto(origin + '/app#' + post)
         const card = page.getByRole('list', { name: 'Thread' }).locator('[data-slot="card"]')
         await card.getByRole('button', { name: 'More message actions' }).click()
+        assert.equal(await page.getByRole('menuitem', { name: 'Manage writers' }).count(), 0)
         await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
-        await page.getByRole('textbox', { name: 'Edit message' }).fill(text)
-        if (writerKey) {
-          await page.getByText('Writers', { exact: true }).click()
-          await page.getByRole('textbox', { name: 'Writer public keys, one per line' }).fill(writerKey)
-        } else {
-          assert.equal(await page.getByText('Writers', { exact: true }).count(), 0)
-        }
+        await page.getByRole('textbox', { name: 'Edit message' }).fill('Saved by the invited writer')
         await page.getByRole('button', { name: 'Preview', exact: true }).click()
-        const posted = page.waitForResponse(r => new URL(r.url()).pathname === '/api/application' && r.request().method() === 'POST')
-        await page.getByRole('region', { name: 'Preview · Edit message' }).getByRole('button', { name: 'Publish', exact: true }).click()
-        const response = await posted
-        assert.ok(response.ok(), await response.text())
-        const { content, signature, id } = response.request().postDataJSON()
-        assert.equal((await protocol.verify(signature, content)).author, key.slice(0, 44))
-        await card.getByText(text, { exact: true }).waitFor()
-        assert.equal(new URL(page.url()).hash, '#' + shared)
-        return { id, parsed: await yaml.parse(content) }
-      } finally {
-        await context.close()
+        const save = await expectPublish(page, page.getByRole('region', { name: 'Preview · Edit message' })
+          .getByRole('button', { name: 'Publish', exact: true }), writer)
+        assert.equal(save.parsed.writerGrant, policy)
+        assert.equal(save.parsed.editBase, policy)
+        assert.equal(save.parsed.edit, post)
+        await card.getByText('Saved by the invited writer', { exact: true }).waitFor()
+        assert.equal(new URL(page.url()).hash, '#' + post)
       }
+    } finally {
+      await writerContext.close()
     }
-    const grant = await editShared(owner, 'Document ready to share', writer.slice(0, 44))
-    assert.deepEqual(grant.parsed.writers, [writer.slice(0, 44)])
-    assert.equal(grant.parsed.editBase, shared)
-    const save = await editShared(writer, 'Saved by the invited writer')
-    assert.equal(save.parsed.writerGrant, grant.id)
-    assert.equal(save.parsed.editBase, grant.id)
-    assert.equal(save.parsed.edit, shared)
-    console.log('The edit composer grants access and an invited writer saves at the original URL.')
+    await ownerPage.goto(origin + '/app#' + initial.id)
+    await ownerPage.getByRole('list', { name: 'Thread' }).getByRole('button', { name: 'More message actions' }).click()
+    await ownerPage.getByRole('menuitem', { name: 'Manage writers' }).click()
+    await manage.getByRole('button', { name: 'Remove Document writer' }).click()
+    const removal = await expectPublish(ownerPage, manage.getByRole('button', { name: 'Publish writer list' }), owner)
+    assert.deepEqual(removal.parsed.writers, [])
+    assert.equal(removal.parsed.writerGrant, initial.id)
+    assert.equal(removal.parsed.body.trim(), 'Saved by the invited writer')
+    await ownerContext.close()
+    console.log('The people picker grants writers on new and existing posts, and writers save at the original URLs.')
   }
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
   await verifySharedEdit()

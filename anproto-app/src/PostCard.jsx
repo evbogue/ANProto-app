@@ -24,7 +24,7 @@ import { SocialActions } from './SocialActions'
 const actionClass = 'max-sm:px-1.5 text-muted-foreground hover:bg-accent focus-visible:bg-accent dark:hover:bg-accent'
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, conflicts, canEdit, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, openReaction, onReactionClosed, onChooseReaction, collapseBody = false, gitGroup }) {
+export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, conflicts, canEdit, onWriters, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, openReaction, onReactionClosed, onChooseReaction, collapseBody = false, gitGroup }) {
   const [dialog, setDialog] = useState(null)
   const [gitExpanded, setGitExpanded] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -91,6 +91,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
           <DropdownMenuContent align="end">
             {!concealed && hasActivity > 0 && <DropdownMenuItem onSelect={() => showActivity(null)}>Post activity</DropdownMenuItem>}
             {canEdit && !git && !concealed && !readOnly && <DropdownMenuItem disabled={composeDisabled} onSelect={() => onCompose('edit', post, latest.parsed.body)}>Edit</DropdownMenuItem>}
+            {own && !git && !concealed && !readOnly && <DropdownMenuItem disabled={composeDisabled} onSelect={onWriters}>Manage writers</DropdownMenuItem>}
             {videoHref && <DropdownMenuItem asChild>
               <a href={videoHref} target="_blank" rel="noopener noreferrer">Direct video link</a>
             </DropdownMenuItem>}

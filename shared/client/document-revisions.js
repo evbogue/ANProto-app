@@ -11,12 +11,13 @@ export function canEditDocument(post, policy, author) {
 
 const newestFirst = (a, b) => b.timestamp - a.timestamp || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
-export function documentRevisions(post, candidates) {
+export function documentRevisions(post, candidates = []) {
+  const initialPolicy = validWriters(post.parsed.writers, post.author) ? post : undefined
   const records = new Map(candidates.filter(row => row.parsed.edit === post.id &&
     row.timestamp >= post.timestamp && typeof row.parsed.body === 'string' && row.parsed.body.trim())
     .map(row => [row.id, row]))
   const parents = new Map()
-  const policies = []
+  const policies = initialPolicy ? [initialPolicy] : []
   const supersededPolicies = new Set()
   const children = new Map()
   const ready = [post.id]
@@ -30,12 +31,12 @@ export function documentRevisions(post, candidates) {
     if (!children.has(base)) children.set(base, [])
     children.get(base).push(row)
   }
-  const grants = new Map([[post.id, undefined]])
+  const grants = new Map([[post.id, initialPolicy]])
   // Walk from the original so missing parents and cycles cannot authorize saves.
   for (const base of ready) {
     for (const row of children.get(base) || []) {
       const { editBase, writerGrant, writers } = row.parsed
-      const grant = grants.get(base)
+      const grant = editBase === undefined ? undefined : grants.get(base)
       if (writerGrant !== (grant?.id) && editBase !== undefined) continue
       if (!canEditDocument(post, grant, row.author)) continue
       parents.set(row.id, base)

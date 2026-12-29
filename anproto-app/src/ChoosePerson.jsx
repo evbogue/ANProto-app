@@ -11,14 +11,13 @@ import { shortPublicKey } from './messages'
 const publicKey = /^[A-Za-z0-9+/]{43}=$/
 // Pick one person with `onChoose`, or several with `actions`: buttons that act on
 // everyone selected. `exclude` hides people who are already there.
-export function ChoosePerson({ title, description, profiles, latestActivity, identity, exclude = [], onChoose, onGroup, onEmpty, actions, onClose }) {
+export function ChoosePerson({ title, description, profiles, latestActivity, identity, exclude = [], onChoose, onGroup, onEmpty, actions, onClose, initialKeys = [], publicSelection = false, selectionLimit = Infinity }) {
   const { follows } = useFollows(identity)
   const isActive = latestActivity && recentlyActive(latestActivity)
   const compare = latestActivity
     ? peopleByActivity(latestActivity, follows)
     : (a, b) => Boolean(b.inbox) - Boolean(a.inbox) || a.name.localeCompare(b.name)
   const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState([])
   const [opening, setOpening] = useState(false)
   async function open(start) {
     setOpening(true)
@@ -29,12 +28,13 @@ export function ChoosePerson({ title, description, profiles, latestActivity, ide
   const person = (id) => {
     const profile = profiles?.get(id)
     const { inbox, accepts } = profile?.private?.value || {}
-    return { key: id, name: profile?.name?.value || shortPublicKey(id), image: profile?.image?.value, inbox, off: accepts === 'none' }
+    return { key: id, name: profile?.name?.value || shortPublicKey(id), image: profile?.image?.value, inbox, off: !publicSelection && accepts === 'none' }
   }
+  const [selected, setSelected] = useState(() => initialKeys.map(person))
   const people = []
   for (const [id, profile] of profiles || []) {
     const name = profile.name?.value
-    if (skip.has(id) || !name || (isActive && !isActive(id))) continue
+    if (skip.has(id) || !name || (!publicSelection && isActive && !isActive(id))) continue
     if (name.toLowerCase().includes(needle) || id.toLowerCase().includes(needle)) people.push(person(id))
   }
   people.sort((a, b) => a.off - b.off || compare(a, b))
@@ -58,7 +58,7 @@ export function ChoosePerson({ title, description, profiles, latestActivity, ide
         <ul aria-label="People" className="min-h-0 overflow-y-auto">
           {people.slice(0, 50).map((item) => (
             <li key={item.key}>
-              <Button variant="ghost" disabled={opening || item.off} aria-pressed={actions ? chosen(item.key) : undefined}
+              <Button variant="ghost" disabled={opening || item.off || (actions && selected.length >= selectionLimit && !chosen(item.key))} aria-pressed={actions ? chosen(item.key) : undefined}
                 className="h-auto w-full justify-start gap-3 py-2 text-left"
                 onClick={() => actions ? toggle(item) : open(() => onChoose(item.key, item.name))}>
                 <AuthorAvatar name={item.name} image={item.image} />
@@ -78,9 +78,13 @@ export function ChoosePerson({ title, description, profiles, latestActivity, ide
         {opening && <p role="status" className="text-sm">Opening…</p>}
         {!people.length && <p role="status" className="text-sm">No matching people.</p>}
         {actions && <>
-          {selected.length > 0 && <p className="text-sm text-muted-foreground">Selected: {selected.map(({ name }) => name).join(', ')}</p>}
+          {publicSelection && selected.length > 0 && <ul aria-label="Selected writers" className="flex flex-wrap gap-1">
+            {selected.map(item => <li key={item.key}><Button variant="outline" size="sm" disabled={opening}
+              aria-label={'Remove ' + item.name} onClick={() => toggle(item)}>{item.name} ×</Button></li>)}
+          </ul>}
+          {!publicSelection && selected.length > 0 && <p className="text-sm text-muted-foreground">Selected: {selected.map(({ name }) => name).join(', ')}</p>}
           <div className="flex flex-wrap justify-end gap-2">
-            {actions.map(({ label, variant, run }) => <Button key={label} variant={variant} disabled={opening || !selected.length}
+            {actions.map(({ label, variant, run, allowEmpty }) => <Button key={label} variant={variant} disabled={opening || (!allowEmpty && !selected.length)}
               onClick={() => open(() => run(selected))}>{label}</Button>)}
           </div>
         </>}

@@ -546,7 +546,7 @@ export async function publishPost(hosted, expectedKey, body, metadata, { editPos
     const author = await apds.pubkey()
     if (metadata.edit && (editPost?.id !== metadata.edit || metadata.writerGrant !== editPolicy?.id ||
         !canEditDocument(editPost, editPolicy, author))) throw Error('Writer access is required to edit this message.')
-    if (metadata.writers !== undefined && (editPost?.author !== author || !validWriters(metadata.writers, author))) {
+    if (metadata.writers !== undefined && ((metadata.edit && editPost?.author !== author) || !validWriters(metadata.writers, author))) {
       throw Error('Only the original author can change the writer list.')
     }
     if (!author) throw new Error('Choose a public key before publishing.')

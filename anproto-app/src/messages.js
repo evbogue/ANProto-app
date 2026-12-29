@@ -78,7 +78,10 @@ export function indexMessages(records, excluded) {
     index.get(id).push(record)
   }
 
-  for (const post of posts) add(byAuthor, post.author, post)
+  for (const post of posts) {
+    add(byAuthor, post.author, post)
+    if (post.parsed.writers !== undefined) edits.set(post.id, [])
+  }
   for (const post of records) {
     const original = byId.get(post.parsed.edit)
     if (original) {

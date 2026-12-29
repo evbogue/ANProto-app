@@ -1,4 +1,4 @@
-import { canEditDocument, validWriters } from '../../shared/client/document-revisions.js'
+import { canEditDocument, writerLimit } from '../../shared/client/document-revisions.js'
 import { useActivity } from './hooks/use-activity'
 import { recordEmoji } from './emoji-history'
 import { PostActivity } from './PostActivity'
@@ -8,6 +8,7 @@ import { offerFirstPostNotifications } from './PostNotifications'
 import { isFirstConfirmedPost } from './first-post-notifications.js'
 import { additionalTipSources } from './peer-connections'
 import { useFollows } from './hooks/use-follows'
+import { ChoosePerson } from './ChoosePerson'
 import { ChoosePeople, FollowButton } from './Following'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
@@ -156,6 +157,8 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     const timer = setTimeout(() => setProfileSaveStatus(null), 6000)
     return () => clearTimeout(timer)
   }, [profileSaveStatus])
+  const [draftWriters, setDraftWriters] = useState([])
+  const [writerPicker, setWriterPicker] = useState(null)
   const [review, setReview] = useState(null)
   const reviewHeading = useRef(null)
   const [openComposition, setComposition] = useState(null)
@@ -340,10 +343,9 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
       const document = kind === 'edit' ? messages.documents.get(post.id) : undefined
       const editBase = kind === 'edit' ? document?.current?.id || post.id : undefined
       const writerGrant = document?.policy?.id
-      const writerList = document?.policy?.parsed.writers.join('\n') || ''
       // Mount the field during the tap so mobile browsers can open the keyboard.
       flushSync(() => {
-        setComposition({ key, token, identity, kind, post, recipient, replyRevision, editBase, writerGrant, writerList, originalWriterList: writerList, body: value, attachments: [], loading: true })
+        setComposition({ key, token, identity, kind, post, recipient, replyRevision, editBase, writerGrant, writers: [], body: value, attachments: [], loading: true })
         setNotice(null)
       })
       readComposerDraft(key).then(saved => {
@@ -358,11 +360,11 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   }
 
   function updateComposition(context, changes) {
-    const { body, attachments, writerList } = { ...context, ...changes }
+    const { body, attachments, writers } = { ...context, ...changes }
     const revision = crypto.randomUUID()
-    setComposition({ ...context, body, attachments, writerList, revision, draftError: null })
-    saveComposerDraft(context.key, { body, attachments, revision,
-      ...(context.editBase && { editBase: context.editBase, writerGrant: context.writerGrant, writerList, originalWriterList: context.originalWriterList }),
+    setComposition({ ...context, body, attachments, writers, revision, draftError: null })
+    saveComposerDraft(context.key, { body, attachments, revision, writers,
+      ...(context.editBase && { editBase: context.editBase, writerGrant: context.writerGrant }),
       ...(context.replyRevision && { replyRevision: context.replyRevision }),
     }).catch(() => {
       setComposition(current => current?.revision === revision
@@ -458,6 +460,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           versions={messages.edits.get(post.id) || []}
           conflicts={messages.documents.get(post.id)?.conflicts}
           canEdit={canEditDocument(post, messages.documents.get(post.id)?.policy, identity)}
+          onWriters={() => openWriterPicker({ post })}
           replyCount={post.id === threadRoot?.id ? threadPostCount - 1
             : replyParentId(post) ? replies.length : totalReplies(post)} edits={messages.edits}
           replies={activityReplies(replies)}
@@ -638,12 +641,14 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     reviewHeading.current?.focus({ preventScroll: true })
   }
 
-  async function interact(post, operation) {
+  async function interact(post, operation, { body = '', editPolicy } = {}) {
     if (readOnly || !identity || busy || pending !== false) return
     setBusy('interaction')
     setNotice(null)
     try {
-      const result = await publishPost(hosted, identity, '', { ...operation, target: post.id }, {
+      const result = await publishPost(hosted, identity, body, operation.edit ? operation : { ...operation, target: post.id }, {
+        editPost: operation.edit ? post : undefined,
+        editPolicy,
         fallbackProfile: { name: ownName || name.trim(), image: ownPhoto },
         async onStaged(record) {
           if (operation.type === 'reaction' && operation.active) recordEmoji(identity, operation.emoji)
@@ -655,6 +660,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
       if (result.relayed === false) setNotice({ message: result.error || 'Waiting for delivery', postId: post.id })
       else if (online) announcePeerPost(result)
       setAttempt(n => n + 1)
+      return true
     } catch (error) {
       setNotice({ message: error.message, postId: post.id })
       setPending(await pendingPost(hosted).catch(() => ({ postId: post.id })))
@@ -694,6 +700,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
         }
       } else {
         setDraft('')
+        setDraftWriters([])
         setDraftAttachments([])
         setComposerOpen(false)
         if (!route) window.scrollTo({ top: 0 })
@@ -704,21 +711,20 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
       const editing = context?.kind === 'edit'
       if (context?.kind === 'quote' && attachments.some(({ file }) => !file.type?.startsWith('image/'))) throw Error('Quotes support images only.')
       const policy = editing ? messages.documents.get(post.id)?.policy : undefined
-      const writersChanged = editing && context.writerList !== context.originalWriterList
       if (!retry && editing && !canEditDocument(post, policy, identity)) throw Error('Your writer access has changed.')
-      if (!retry && writersChanged && context.writerGrant !== policy?.id) throw Error('The writer list changed. Reopen the editor before changing writers.')
       const edit = editing ? {
         edit: post.id, editBase: context.editBase,
         ...(context.writerGrant && { writerGrant: context.writerGrant }),
-        ...(writersChanged && { writers: writerKeys(context.writerList) }),
       } : undefined
       const metadata = context?.kind === 'quote' ? { type: 'quote', target: post.id, quoteRevision: context.replyRevision } : editing ? edit : post ? { reply: post.id, replyto: post.author, replyRevision: context.replyRevision }
         : context?.recipient ? { replyto: context.recipient } : {}
+      const writers = context ? context.writers : draftWriters
+      if (!editing && writers?.length) metadata.writers = writers
       const result = retry
         ? await retryPost(hosted)
         : await publishPost(hosted, identity, body.trim(), metadata, {
           editPost: editing ? post : undefined,
-          editPolicy: editing ? messages.edits.get(post.id)?.find(row => row.id === context.writerGrant) : undefined,
+          editPolicy: editing ? (context.writerGrant === post.id ? post : messages.edits.get(post.id)?.find(row => row.id === context.writerGrant)) : undefined,
           attachments,
           profile: review.profile,
           fallbackProfile: { name: ownName || name.trim(), image: ownPhoto },
@@ -763,8 +769,37 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     }
   }
 
-  function writerKeys(value) {
-    return value.trim().split(/\s+/).filter(Boolean)
+  function openWriterPicker({ post, context }) {
+    const document = post && messages.documents.get(post.id)
+    setWriterPicker({
+      post, context, identity, policy: document?.policy, base: document?.current || post,
+      writers: post ? document?.policy?.parsed.writers || [] : context ? context.writers || [] : draftWriters,
+    })
+  }
+
+  async function saveWriters(selected) {
+    const { post, context, policy, base, writers } = writerPicker
+    const keys = selected.map(person => person.key)
+    if (!post) {
+      if (context) {
+        if (composition?.token === context.token) updateComposition(composition, { writers: keys })
+      } else setDraftWriters(keys)
+      setWriterPicker(null)
+      return
+    }
+    if (keys.length === writers.length && keys.every(key => writers.includes(key))) {
+      setWriterPicker(null)
+      return
+    }
+    const current = messages.documents.get(post.id)
+    if (current?.policy?.id !== policy?.id || (current?.current || post).id !== base.id) {
+      setWriterPicker(null)
+      setNotice({ message: 'The post changed. Reopen Manage writers to try again.', postId: post.id })
+      return
+    }
+    if (await interact(post, {
+      edit: post.id, editBase: base.id, writers: keys, ...(policy && { writerGrant: policy.id }),
+    }, { body: base.parsed.body, editPolicy: policy })) setWriterPicker(null)
   }
 
   function renderComposer(context = null) {
@@ -780,9 +815,9 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     const reviewing = isReviewing(context, body, attachments)
     const composerProfile = reviewing ? review.profile : null
     const promptForProfile = reviewing && review.profileInitial && review.profile === undefined
-    const managesWriters = editing && context.post.author === identity
-    const invalidWriters = managesWriters && !validWriters(writerKeys(context.writerList), identity)
-    const publicationDisabled = invalidWriters || !identity || (!body.trim() && !attachments.length) || attachmentsDisabled || pending !== false
+    const writers = (context ? context.writers : draftWriters) || []
+    const writerNames = writers.map(key => profiles.get(key)?.name?.value || key.slice(0, 12)).join(', ')
+    const publicationDisabled = !identity || (!body.trim() && !attachments.length) || attachmentsDisabled || pending !== false
     const recipient = context?.recipient
     const replyContext = context?.kind === 'reply'
       ? getReplyContext(context.post.id, context.replyRevision, context.post) : null
@@ -828,9 +863,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
             </h2>
             <PopupBody {...(popup ? { className: "popup-composer-preview-body" } : {})}>
               <PostBody body={body.trim()} attachment={editing ? context.post.parsed : undefined} />
-              {managesWriters && context.writerList !== context.originalWriterList && (
-                <p className="break-all text-sm">Writers after publishing · {writerKeys(context.writerList).join(', ') || 'Only you'}</p>
-              )}
+              {!editing && writerNames && <p className="break-words text-sm">Writers · {writerNames}</p>}
               {attachments.length > 0 && <DraftAttachmentsPreview attachments={attachments} />}
             </PopupBody>
             <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
@@ -861,15 +894,11 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
             <Textarea aria-label={label} className={popup ? "popup-composer-text" : "bg-muted dark:bg-muted"} ref={context ? actionField : composer} value={body}
               onChange={event => context ? updateComposition(context, { body: event.target.value }) : setDraft(event.target.value)}
               readOnly={context?.loading} placeholder={placeholder} rows={3} maxLength={16000} />
-            {managesWriters && <details open={context.writerList ? true : undefined}>
-              <summary className="cursor-pointer text-sm font-medium">Writers</summary>
-              <label className="mt-2 block space-y-1 text-sm">
-                <span>Writer public keys, one per line</span>
-                <Textarea value={context.writerList} onChange={event => updateComposition(context, { writerList: event.target.value })}
-                  disabled={attachmentsDisabled} rows={2} maxLength={1500} aria-invalid={invalidWriters} />
-              </label>
-              {invalidWriters && <p role="alert" className="text-sm text-destructive">Enter up to 32 distinct public keys. Your key already has access.</p>}
-            </details>}
+            {!editing && identity && <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" size="sm" disabled={attachmentsDisabled}
+                onClick={() => openWriterPicker({ context })}>{writers.length ? 'Manage writers' : 'Add writers'}</Button>
+              {writerNames && <span className="break-words text-sm text-muted-foreground">{writerNames}</span>}
+            </div>}
             {context?.draftError && <p role="alert" className="text-sm text-destructive">{context.draftError}</p>}
             {!editing && <PopupBody {...(popup ? { className: "popup-composer-attachments" } : {})}>
               <MediaAttachments key={context?.key || 'draft'} attachments={attachments} onChange={setAttachments} input={mediaInput} disabled={attachmentsDisabled} />
@@ -1100,6 +1129,14 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
             {route && !searching && route.kind !== 'author' && <EmptyDescription>This ID was not found in the current feed source.</EmptyDescription>}
           </EmptyHeader>
         </Empty>
+      )}
+      {writerPicker && writerPicker.identity === identity && (
+        <ChoosePerson title={writerPicker.post ? 'Manage writers' : 'Add writers'}
+          description="Writers can publish revisions to this public post."
+          profiles={profiles} latestActivity={latestActivity} identity={identity} publicSelection
+          initialKeys={writerPicker.writers} selectionLimit={writerLimit}
+          actions={[{ label: writerPicker.post ? 'Publish writer list' : 'Done', allowEmpty: true, run: saveWriters }]}
+          onClose={() => setWriterPicker(null)} />
       )}
     </div>
   )
