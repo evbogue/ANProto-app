@@ -236,11 +236,9 @@ export default function App() {
     : thread.unnamed && thread.peer ? { ...thread, title: profiles?.get(thread.peer)?.name?.value || shortPublicKey(thread.peer) } : thread)
   async function startPrivate(peer, peerName, onOpened) {
     try {
-      const { withThread, startPrivateWith } = await import('./private-browser')
-      const t = peer
-        ? await startPrivateWith(identity, { peer, peerName, ownerName: ownProfile?.name || name.trim(),
-          advertisement: profiles?.get(peer)?.private?.value })
-        : await withThread(identity, api => api.create({ seen: 0, active: Date.now() }))
+      const { startPrivateWith } = await import('./private-browser')
+      const t = await startPrivateWith(identity, { peer, peerName, ownerName: ownProfile?.name || name.trim(),
+        advertisement: profiles?.get(peer)?.private?.value })
       onOpened?.()
       window.dispatchEvent(new Event('private-threads-changed'))
       window.location.assign('#private/' + t.id)
@@ -469,10 +467,10 @@ export default function App() {
             <Settings theme={theme} setTheme={setTheme} identity={identity} name={ownProfile?.name || name.trim()} open={settingsOpen} onOpenChange={setSettingsOpen} hideTrigger />
             {choosingPerson === 'group'
               ? <ChoosePerson key="group" title="New group" description="Everyone you choose can read what is sent after you add them." profiles={profiles} latestActivity={latestActivity} identity={identity}
-                  onClose={() => setChoosingPerson(null)} actions={[{ label: 'Start group', run: startGroup }]} />
+                  onClose={() => setChoosingPerson(null)} actions={[{ label: 'Start group', run: startGroup, allowEmpty: true }]} />
               : choosingPerson && <ChoosePerson key={choosingPerson} title="New message" description="Choose who you want to message privately."
                   profiles={profiles} latestActivity={latestActivity} identity={identity} onClose={() => setChoosingPerson(null)} onGroup={() => setChoosingPerson('group')}
-                  onChoose={startPrivate} onEmpty={() => startPrivate()} />}
+                  onChoose={startPrivate} />}
             {!identity && (identity !== undefined || identityError) &&
               <ChoosePublicKey open={choosingKey} setOpen={changeKeyDialog} unavailable={identityError && identity === undefined}
                 onReady={setIdentity} onChoose={finishKeySetup} onRestore={joining ? finishInteractionSetup : openIdentityProfile} />}

@@ -3,7 +3,6 @@ import { canEditDocument, writerLimit } from '../../shared/client/document-revis
 import { ChoosePerson } from './ChoosePerson'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
 import { Lock, Send, Users, X } from 'lucide-react'
@@ -14,8 +13,8 @@ import { permalinkHref, shortPublicKey } from './messages'
 import { peopleNames } from './private-names'
 import { PrivateMembers, PrivateNotice } from './PrivateMembers'
 import { PrivateBadge, PrivateMessage } from './PrivateMessage'
-import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, joinWithTicket, leaveThread, inviteByCode, parseGroupJoin, requestRejoin, renamePrivateDevice, reviewRejoin, approveRejoin, rejoinWithTicket, isGroup, othersIn, startOf } from './private-browser'
-import { devicesOf, enrolled, privateMessageLimit, queuedIn, privateDocument, privateWriters } from './private-events'
+import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, leaveThread, parseGroupJoin, requestRejoin, renamePrivateDevice, reviewRejoin, approveRejoin, rejoinWithTicket, isGroup, othersIn, startOf } from './private-browser'
+import { devicesOf, privateMessageLimit, queuedIn, privateDocument, privateWriters } from './private-events'
 
 const field = 'w-full rounded-md border bg-background p-2'
 const section = 'space-y-3 rounded-lg border p-4'
@@ -50,16 +49,12 @@ function PrivateConversation({ id, author, profiles, choose }) {
   useEffect(() => {
     if (author) sessionStorage.setItem(inputKey, JSON.stringify({ message, reply, writers: draftWriters }))
   }, [author, inputKey, message, reply, draftWriters])
-  const [recipient, setRecipient] = useState('')
-  const [offer, setOffer] = useState('')
-  const [ticket, setTicket] = useState('')
-  const [replace, setReplace] = useState(false)
+  const [recoveryTicket, setRecoveryTicket] = useState('')
   const [rejoinCode, setRejoinCode] = useState('')
   const [rejoinApproval, setRejoinApproval] = useState('')
   const [rejoinRequest, setRejoinRequest] = useState('')
   const [rejoinReview, setRejoinReview] = useState(null)
   const lock = useRef(false)
-  const joining = id === 'join'
   const requesting = id === 'requests'
   const [requests, setRequests] = useState([])
   const nameOf = (key) => key === author ? 'You' : thread?.peerName && key === thread?.peer ? thread.peerName : key.slice(0, 8) + '…'
@@ -188,7 +183,7 @@ function PrivateConversation({ id, author, profiles, choose }) {
     }
   }
   const refresh = useCallback(async () => {
-    if (!author || joining || requesting) return
+    if (!author || requesting) return
     await withThread(author, async (api, db) => {
       const cached = await db.get('threads', id)
       if (cached) setThread(cached)
@@ -210,7 +205,7 @@ function PrivateConversation({ id, author, profiles, choose }) {
       await markThreadRead(author, id)
       window.dispatchEvent(new Event('private-threads-list'))
     })
-  }, [author, id, joining, requesting])
+  }, [author, id, requesting])
   useEffect(() => {
     let fetching = false
     async function update() {
@@ -305,7 +300,7 @@ function PrivateConversation({ id, author, profiles, choose }) {
         <AuthorAvatar name={publicName(thread.peer)} image={profileOf(thread.peer)?.image?.value} />
       </a>}
       <h1 className="text-xl font-semibold">
-        {requesting ? 'Message requests' : joining ? 'Join a private thread' : heading || 'Private conversation'}
+        {requesting ? 'Message requests' : heading || 'Private conversation'}
       </h1>
       <PrivateBadge />
       {thread && <PrivateMembers thread={thread} author={author} profiles={profiles} devices={members} nameOf={memberName} group={group} busy={busy}
@@ -318,49 +313,24 @@ function PrivateConversation({ id, author, profiles, choose }) {
         onRename={(text) => send({ type: 'title', text })}
         rejoin={rejoin}>
         <div className="space-y-3 pt-3">
-          <p className="text-muted-foreground">For agents, or anyone whose app cannot be reached. Ask for their join request, then send back the invitation privately.</p>
-                  <Input
-                    aria-label="Invitee ANProto public key"
-                    placeholder="Invitee ANProto public key"
-                    value={recipient}
-                    onChange={(e) => setRecipient(e.target.value)}
-                  />
-                  {area('Invitee’s join request', offer, setOffer)}
-                  <label className="block">
-                    <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />{' '}
-                    Approve replacement for a revoked client
-                  </label>
-                  <Button
-                    onClick={() =>
-                      run(async () =>
-                        setTicket(await inviteByCode(author, id, { offer: offer.trim(), recipient: recipient.trim(), replace })),
-                      false)
-                    }
-                  >
-                    Create invitation
-                  </Button>
-                  {Object.values(thread.invites || {}).filter((invite) => !thread.model.joined[invite.recipient] && enrolled(thread.model, invite.key)).map((invite) =>
-                    <Button key={invite.key} variant="outline" onClick={() => run(async (api) => setTicket(await api.invitation(thread, invite.key)))}>
-                      Show invitation for {publicName(invite.recipient)}
-                    </Button>)}
-                  <div className="space-y-2 border-t pt-3">
-                    {area('Request to rejoin from an existing device', rejoinRequest, (value) => {
-                      setRejoinRequest(value)
-                      setRejoinReview(null)
-                    })}
-                    {!rejoinReview ? <Button variant="outline" disabled={busy || !rejoinRequest.trim()} onClick={() => run(async () => {
-                      setRejoinReview(await reviewRejoin(author, id, rejoinRequest.trim()))
-                    }, false)}>Review rejoin request</Button> : <>
-                      <p className="break-words font-medium">{rejoinReview.label} for {publicName(rejoinReview.author)}</p>
-                      {rejoinReview.requestedName !== undefined && <p className="break-words text-sm">Name in the request: {rejoinReview.requestedName || 'Unnamed device'}</p>}
-                      <p className="text-xs text-muted-foreground">Confirm who sent the request before approving. This gives their device access to new messages.</p>
-                      <Button variant="outline" disabled={busy} onClick={() => run(async () => {
-                        setTicket(await approveRejoin(author, id, rejoinRequest.trim()))
-                        setRejoinReview(null)
-                      }, false)}>Approve rejoin request</Button>
-                    </> }
-                  </div>
-                  {ticket && area('Send this invitation to the recipient', ticket, setTicket)}
+          {area('Rejoin code from an existing device', rejoinRequest, value => {
+            setRejoinRequest(value)
+            setRejoinReview(null)
+            setRecoveryTicket('')
+          })}
+          {!rejoinReview ? <Button variant="outline" disabled={busy || !rejoinRequest.trim()} onClick={() => run(async () => {
+            setRejoinReview(await reviewRejoin(author, id, rejoinRequest.trim()))
+          }, false)}>Review rejoin request</Button> : <>
+            <p className="break-words font-medium">{rejoinReview.label} for {publicName(rejoinReview.author)}</p>
+            {rejoinReview.requestedName !== undefined && <p className="break-words text-sm">Name in the request: {rejoinReview.requestedName || 'Unnamed device'}</p>}
+            <p className="text-xs text-muted-foreground">Confirm who sent the request before approving.</p>
+            <Button variant="outline" disabled={busy} onClick={() => run(async () => {
+              setRecoveryTicket(await approveRejoin(author, id, rejoinRequest.trim()))
+              setRejoinReview(null)
+            }, false)}>Approve rejoin request</Button>
+          </>}
+          {recoveryTicket && <Textarea readOnly value={recoveryTicket} aria-label="Send this approval to the existing device" />}
+          {error && <p role="alert">{error}</p>}
         </div>
       </PrivateMembers>}
       </header>
@@ -455,36 +425,6 @@ function PrivateConversation({ id, author, profiles, choose }) {
             )
           })}
         </div>
-      ) : joining ? (
-        <fieldset className={section} disabled={busy}>
-          <Button onClick={() => run(async (_api, _db, keys) => setOffer((await keys()).offer))}>
-            Get my join request
-          </Button>
-          {offer && (
-            <>
-              <p>Waiting to join. Send your identity and this request to the owner.</p>
-              {area('My join request', offer, setOffer)}
-            </>
-          )}
-          <Input
-            aria-label="Owner ANProto public key"
-            placeholder="Owner ANProto public key"
-            value={recipient}
-            onChange={(e) => setRecipient(e.target.value)}
-          />
-          {area('Invitation from the owner', ticket, setTicket)}
-          <Button
-            onClick={() =>
-              run(async () => {
-                const t = await joinWithTicket(author, ticket, recipient.trim())
-                window.dispatchEvent(new Event('private-threads-changed'))
-                location.hash = 'private/' + t.id
-              }, false)
-            }
-          >
-            Join thread
-          </Button>
-        </fieldset>
       ) : (
         thread && (
           <>

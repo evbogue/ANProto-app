@@ -55,7 +55,6 @@ Devices signed in with the same ANProto identity on the same site share conversa
 
 ## Joining and editing
 
-The paste flow remains as a fallback: choose **Join with an invitation** and send your public ANProto identity and join request to the owner. Each browser profile or agent installation has its own MLS credential. The owner opens **Members**, then **Invite with a code**, enters the identity and join request, and returns the invitation privately. Enter that invitation and the expected owner's identity on the device that made the request. Additional clients use the same procedure. Until someone has joined, the owner can show their invitation again in the same place.
 
 Old recipients can retain what they already saw. A replacement for a revoked client requires explicit approval.
 
@@ -86,11 +85,11 @@ Run `npm --prefix anproto-app test` for disposable-identity checks covering memb
 
 ## Join by QR code
 
-The group owner can open **Members → Join QR code** and share the code or link. Scanning opens a request page. The owner approves or declines in the same Members panel on the device that created the link. A person who joins can read messages sent after approval. The link expires after seven days and the owner can revoke it at any time.
+The group owner can open **Members → Invite with a code** to display the QR immediately. Scanning opens a request page. The owner approves or declines in the same QR dialog on the device that created the link. A person who joins can read messages sent after approval. The link expires after seven days and the owner can revoke it at any time.
 
 ## Rejoin from a saved conversation
 
-If an enrolled device can’t help you reconnect, open **Members → Request to rejoin** in the saved conversation when the device loses access. Generate a code and send it privately to the conversation owner. The owner opens **Members → Invite with a code**, pastes the request, and chooses **Review rejoin request**. ANProto shows the saved device name and short device identifier. Confirm who sent it, then choose **Approve rejoin request**. Paste the approval back into the same conversation on the device that generated the request.
+If an enrolled device can’t help you reconnect, open **Members → Request to rejoin** in the saved conversation when the device loses access. Generate a code and send it privately to the conversation owner. The owner opens **Members → Approve device recovery**, pastes the request, and chooses **Review rejoin request**. ANProto shows the saved device name and short device identifier. Confirm who sent it, then choose **Approve rejoin request**. Paste the approval back into the same conversation on the device that generated the request.
 
 Rejoining keeps the messages already saved on the device. The fresh invitation grants access from rejoining onward. Any unsent text from the prior session stays available under **Recover unsent messages** so you can choose what to resend. The code exchange requires a conversation owner with access to the conversation.
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { ShareQr } from './ShareQr'
 import { shortPublicKey } from './messages'
 import { groupJoinLink, requestGroupJoin, reviewGroupJoin, revokeGroupJoinLink } from './private-browser'
@@ -100,21 +100,33 @@ export function GroupJoinCode({ author, id, profiles }) {
     }
   }
 
-  return <details className="border-t p-4 text-sm" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary className="cursor-pointer">Join QR code</summary>
-    {open && <div className="space-y-3 pt-3">
-      {!link ? <Button size="sm" disabled={busy} onClick={() => run(async () => setLink(await groupJoinLink(author, id, true)))}>Create join QR code</Button>
-        : <>
+  const load = () => run(async () => setLink(await groupJoinLink(author, id, true)))
+  return <div className="border-t p-4">
+    <Dialog open={open} onOpenChange={next => {
+      setOpen(next)
+      if (next) {
+        setLink(null)
+        void load()
+      }
+    }}>
+      <DialogTrigger asChild>
+        <Button variant="outline" className="w-full justify-start">Invite with a code</Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[85svh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Invite with a code</DialogTitle>
+          <DialogDescription>Scan to request to join.</DialogDescription>
+        </DialogHeader>
+        {!link ? (
+          busy ? <p role="status" className="text-sm">Preparing QR code…</p>
+            : <Button variant="outline" size="sm" onClick={load}>Retry</Button>
+        ) : <>
           <ShareQr link={url} />
-          <p className="text-muted-foreground">Anyone with the code can request access. You approve who joins.</p>
-          <Input aria-label="Join link" readOnly value={url} onFocus={event => event.target.select()} />
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => navigator.clipboard.writeText(url))}>Copy link</Button>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => run(async () => {
-              await revokeGroupJoinLink(author, id, link.token)
-              setLink(null)
-            })}>Revoke link</Button>
-          </div>
+          <Button variant="ghost" size="sm" className="justify-self-end" disabled={busy} onClick={() => run(async () => {
+            await revokeGroupJoinLink(author, id, link.token)
+            setLink(null)
+            setOpen(false)
+          })}>Revoke code</Button>
           {!!link.requests.length && <ul aria-label="Join requests" className="space-y-3">
             {link.requests.map(request => <li key={request.author} className="space-y-1 border-t pt-2">
               <p className="break-words">{profiles?.get(request.author)?.name?.value || shortPublicKey(request.author)}</p>
@@ -132,7 +144,8 @@ export function GroupJoinCode({ author, id, profiles }) {
             </li>)}
           </ul>}
         </>}
-      {error && <p role="alert" className="text-destructive">{error}</p>}
-    </div>}
-  </details>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      </DialogContent>
+    </Dialog>
+  </div>
 }

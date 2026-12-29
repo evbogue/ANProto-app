@@ -155,7 +155,7 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
       {(manage || rejoin) && <div className="mt-auto">
         {group && manage && <GroupJoinCode author={author} id={thread.id} profiles={profiles} />}
         {manage && <details className="border-t p-4 text-sm">
-          <summary className="cursor-pointer text-muted-foreground">Invite with a code</summary>
+          <summary className="cursor-pointer text-muted-foreground">Approve device recovery</summary>
           {children}
         </details>}
         {rejoin}

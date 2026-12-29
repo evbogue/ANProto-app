@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import jsQR from 'jsqr'
 import { once } from 'node:events'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, extname } from 'node:path'
 import { chromium } from './isolated-browser.mjs'
@@ -38,33 +38,26 @@ const server = createNodeServer(async (req) => {
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const origin = 'http://127.0.0.1:' + server.address().port
-const agentIdentity = await an.gen()
-const agentPath = join(dir, 'identity.json')
-await writeFile(
-  agentPath,
-  JSON.stringify({ keypair: agentIdentity, publicKey: agentIdentity.slice(0, 44) }),
-  { mode: 0o600 },
-)
-async function agent(command) {
-  const child = spawn(process.execPath, [
-    'anproto-app/scripts/private-workspace-agent.mjs',
-    origin,
-    join(dir, 'agent'),
-    agentPath,
-  ])
-  let output = '',
-    error = ''
-  child.stdout.on('data', (chunk) => {
-    output += chunk
+async function scanQr(code) {
+  const { pixels, size } = await code.evaluate(svg => {
+    const width = svg.viewBox.baseVal.width
+    const scale = 6
+    const size = width * scale
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = size
+    const ctx = canvas.getContext('2d')
+    ctx.scale(scale, scale)
+    ctx.fillStyle = 'white'
+    ctx.fillRect(0, 0, width, width)
+    ctx.fillStyle = 'black'
+    ctx.fill(new Path2D(svg.querySelector('path').getAttribute('d')))
+    return { pixels: Array.from(ctx.getImageData(0, 0, size, size).data), size }
   })
-  child.stderr.on('data', (chunk) => {
-    error += chunk
-  })
-  child.stdin.end(JSON.stringify(command))
-  const [code] = await once(child, 'close')
-  assert.equal(code, 0, error)
-  return JSON.parse(output)
+  const result = jsQR(Uint8ClampedArray.from(pixels), size, size)
+  assert(result, 'the on-screen QR is scannable')
+  return result.data
 }
+
 const browser = await chromium.launch({
   executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
 })
@@ -100,122 +93,91 @@ try {
     const toggle = page.getByRole('banner').getByRole('button', { name: 'Messages', exact: true })
     if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
     await page.getByRole('button', { name: 'New message', exact: true }).click()
-    await page.getByRole('button', { name: 'Start empty and invite by hand' }).click()
-    await page.getByRole('heading', { name: 'Private conversation' }).waitFor()
-    assert.equal(await page.getByRole('button', { name: /^(Conversation|Add draft|New shared draft)$/ }).count(), 0)
-    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('local private reply')
-    await page.getByRole('button', { name: 'Send message' }).click()
-    await page.getByText('local private reply', { exact: true }).waitFor()
-    if (width === 1200) {
-      const request = await agent({ action: 'request' })
-      assert.equal(await page.getByText('Request to rejoin', { exact: true }).count(), 0)
-      await page.getByRole('button', { name: /^Members, / }).click()
-      assert.equal(await page.getByRole('dialog', { name: 'Members' }).getByText('Request to rejoin', { exact: true }).count(), 0)
-      await page.getByText('Invite with a code', { exact: true }).click()
-      await page.getByLabel('Invitee ANProto public key').fill(request.author)
-      await page.getByLabel('Invitee’s join request').fill(request.offer)
-      await page.getByRole('button', { name: 'Create invitation' }).click()
-      const ticket = await page.getByLabel('Send this invitation to the recipient').inputValue()
-      await page.keyboard.press('Escape')
-      const joined = await agent({ action: 'join', owner: ownerIdentity.slice(0, 44), ticket })
-      assert.equal(joined.model.messages.length, 0)
-      await agent({ action: 'send', thread: joined.thread, event: { type: 'message', text: 'agent reply' } })
-      await page.getByText('agent reply', { exact: true }).waitFor()
-      await page.getByRole('textbox', { name: 'Message', exact: true }).fill('reply to agent')
-      await page.getByRole('button', { name: 'Send message' }).click()
-      await page.getByText('reply to agent', { exact: true }).waitFor()
-      const read = await agent({ action: 'read', thread: joined.thread })
-      assert.equal(read.model.messages.at(-1).text, 'reply to agent')
-      const original = read.model.messages.at(-1)
-      const card = page.getByRole('article').filter({ hasText: 'reply to agent' })
-      await card.getByRole('button', { name: 'More private message actions' }).click()
-      await page.getByRole('menuitem', { name: 'Manage writers' }).click()
-      const chooseWriter = async (title, action) => {
-        const picker = page.getByRole('dialog', { name: title })
-        await picker.getByRole('textbox', { name: 'Search people' }).fill(request.author)
-        await picker.getByRole('list', { name: 'People' }).getByRole('button').click()
-        await picker.getByRole('button', { name: action, exact: true }).click()
-        await picker.waitFor({ state: 'hidden' })
-      }
-      await chooseWriter('Manage writers', 'Save')
-      await card.locator('span').filter({hasText: /^ with |^with /}).first().waitFor()
-      assert.equal(await card.getByRole('button', { name: 'Edit history', exact: true }).count(), 0, 'Adding writers leaves the text unedited')
-      const granted = await agent({ action: 'read', thread: joined.thread })
-      const grant = granted.model.revisions[original.id].at(-1)
-      assert.deepEqual(grant.writers, [request.author])
-      await agent({ action: 'send', thread: joined.thread, event: {
-        type: 'message-revision', target: original.id, editBase: grant.id, writerGrant: grant.id,
-        text: 'private text revised by writer',
-      } })
-      const revised = page.locator('#private-' + original.id)
-      await revised.getByText('private text revised by writer', { exact: true }).waitFor()
-      await revised.getByRole('button', { name: 'Edit history', exact: true }).click()
-      const history = page.getByRole('dialog', { name: 'Edit history' })
-      await history.getByRole('listitem').filter({ hasText: 'Original' }).getByText('reply to agent', { exact: true }).waitFor()
-      await page.keyboard.press('Escape')
-      await revised.getByRole('button', { name: 'More private message actions' }).click()
-      await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
-      await revised.getByRole('textbox', { name: 'Edit private message' }).fill('edited inline by the author')
-      await revised.getByRole('button', { name: 'Save', exact: true }).click()
-      await page.getByText('edited inline by the author', { exact: true }).waitFor()
-      await page.getByRole('button', { name: 'Add writers', exact: true }).click()
-      await chooseWriter('Add writers', 'Done')
-      await page.getByRole('textbox', { name: 'Message', exact: true }).fill('shared private message at creation')
-      await page.getByRole('button', { name: 'Send message' }).click()
-      await page.getByText('shared private message at creation', { exact: true }).waitFor()
-      const readInitial = await agent({ action: 'read', thread: joined.thread })
-      assert.deepEqual(readInitial.model.messages.at(-1).writers, [request.author])
+    await page.getByRole('button', { name: 'New group', exact: true }).click()
+    const newGroup = page.getByRole('dialog', { name: 'New group' })
+    await newGroup.getByRole('button', { name: 'Start group', exact: true }).click()
+    await newGroup.waitFor({ state: 'hidden' })
+    await page.getByRole('heading', { name: 'Private group' }).waitFor()
+    const send = async (target, text) => {
+      await target.getByRole('textbox', { name: 'Message', exact: true }).fill(text)
+      await target.getByRole('button', { name: 'Send message' }).click()
+      await target.getByText(text, { exact: true }).waitFor()
+    }
+    await send(page, 'Before the QR request')
+    const groupHash = new URL(page.url()).hash
+    assert.equal(await page.getByText('Request to rejoin', { exact: true }).count(), 0)
+    await page.getByRole('button', { name: /^Members, / }).click()
+    const members = page.getByRole('dialog', { name: 'Members' })
+    assert.equal(await members.getByText('Request to rejoin', { exact: true }).count(), 0)
+    await members.getByRole('button', { name: 'Invite with a code', exact: true }).click()
+    const invite = page.getByRole('dialog', { name: 'Invite with a code' })
+    const qr = invite.getByRole('img', { name: 'QR code for the share link' })
+    await qr.waitFor()
+    const link = await scanQr(qr)
+    assert(!link.includes(groupHash.slice(9)))
+    assert.equal(await invite.getByRole('textbox').count(), 0, 'the invite is QR-only')
 
-      if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
-      await page.getByRole('button', { name: 'New message', exact: true }).click()
-      await page.getByRole('button', { name: 'New group', exact: true }).click()
-      const newGroup = page.getByRole('dialog', { name: 'New group' })
-      await newGroup.getByRole('textbox', { name: 'Search people' }).fill(request.author)
-      await newGroup.getByRole('list', { name: 'People' }).getByRole('button').click()
-      await newGroup.getByRole('button', { name: 'Start group', exact: true }).click()
-      await newGroup.waitFor({ state: 'hidden' })
-      await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Before the QR request')
-      await page.getByRole('button', { name: 'Send message' }).click()
-      await page.getByText('Before the QR request', { exact: true }).waitFor()
-      const groupHash = new URL(page.url()).hash
-      await page.getByRole('button', { name: /^Members, / }).click()
-      const groupMembers = page.getByRole('dialog', { name: 'Members' })
-      await groupMembers.getByText('Join QR code', { exact: true }).click()
-      await groupMembers.getByRole('button', { name: 'Create join QR code' }).click()
-      await groupMembers.getByRole('img', { name: 'QR code for the share link' }).waitFor()
-      const link = await groupMembers.getByRole('textbox', { name: 'Join link' }).inputValue()
-      assert(!link.includes(groupHash.slice(9)), 'The QR does not expose the group ID')
-      const guest = await browser.newContext({ serviceWorkers: 'block' })
-      try {
-        await guest.route('**/*', r => (r.request().url().startsWith(origin) ? r.continue() : r.abort()))
-        await guest.routeWebSocket('**/*', r => r.close())
-        const guestIdentity = await an.gen()
-        await seedBrowserIdentity(guest, origin, guestIdentity)
-        const guestPage = await guest.newPage()
-        await guestPage.goto(link)
-        await guestPage.getByRole('button', { name: 'Request to join' }).click()
-        await guestPage.getByRole('status').filter({ hasText: 'Waiting for the owner to approve' }).waitFor()
-        assert.equal(await guestPage.getByText('Before the QR request', { exact: true }).count(), 0)
-        const pending = groupMembers.getByRole('list', { name: 'Join requests' })
-        await pending.getByText(guestIdentity.slice(0, 44), { exact: true }).waitFor()
-        await pending.getByRole('button', { name: 'Approve', exact: true }).click()
-        await guestPage.waitForURL(url => url.hash === groupHash)
-        await guestPage.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
-        assert.equal(await guestPage.getByText('Before the QR request', { exact: true }).count(), 0)
+    const guest = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' })
+    try {
+      await guest.route('**/*', r => (r.request().url().startsWith(origin) ? r.continue() : r.abort()))
+      await guest.routeWebSocket('**/*', r => r.close())
+      const guestIdentity = await an.gen()
+      const writer = guestIdentity.slice(0, 44)
+      await seedBrowserIdentity(guest, origin, guestIdentity)
+      const guestPage = await guest.newPage()
+      await guestPage.goto(link)
+      await guestPage.getByRole('button', { name: 'Request to join' }).click()
+      await guestPage.getByRole('status').filter({ hasText: 'Waiting for the owner to approve' }).waitFor()
+      const pending = invite.getByRole('list', { name: 'Join requests' })
+      await pending.getByText(writer, { exact: true }).waitFor()
+      await pending.getByRole('button', { name: 'Approve', exact: true }).click()
+      await guestPage.waitForURL(url => url.hash === groupHash)
+      await guestPage.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
+      assert.equal(await guestPage.getByText('Before the QR request', { exact: true }).count(), 0)
+      await page.keyboard.press('Escape')
+      await invite.waitFor({ state: 'hidden' })
+      await page.keyboard.press('Escape')
+      await members.waitFor({ state: 'hidden' })
+      await send(page, 'After QR approval')
+      await guestPage.getByText('After QR approval', { exact: true }).waitFor()
+
+      if (width === 1200) {
+        async function chooseWriter(title, action) {
+          const picker = page.getByRole('dialog', { name: title })
+          await picker.getByRole('textbox', { name: 'Search people' }).fill(writer)
+          await picker.getByRole('list', { name: 'People' }).getByRole('button').click()
+          await picker.getByRole('button', { name: action, exact: true }).click()
+          await picker.waitFor({ state: 'hidden' })
+        }
+        const card = page.getByRole('article').filter({ hasText: 'After QR approval' })
+        await card.getByRole('button', { name: 'More private message actions' }).click()
+        await page.getByRole('menuitem', { name: 'Manage writers' }).click()
+        await chooseWriter('Manage writers', 'Save')
+        assert.equal(await card.getByRole('button', { name: 'Edit history', exact: true }).count(), 0)
+        const guestCard = guestPage.getByRole('article').filter({ hasText: 'After QR approval' })
+        await guestCard.getByRole('button', { name: 'More private message actions' }).click()
+        await guestPage.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+        await guestPage.getByRole('textbox', { name: 'Edit private message' }).fill('Revised by the invited writer')
+        await guestPage.getByRole('button', { name: 'Save', exact: true }).click()
+        const revised = page.getByRole('article').filter({ hasText: 'Revised by the invited writer' })
+        await revised.getByRole('button', { name: 'Edit history', exact: true }).click()
+        const history = page.getByRole('dialog', { name: 'Edit history' })
+        await history.getByRole('listitem').filter({ hasText: 'Original' }).getByText('After QR approval', { exact: true }).waitFor()
         await page.keyboard.press('Escape')
-        await page.getByRole('textbox', { name: 'Message', exact: true }).fill('After QR approval')
-        await page.getByRole('button', { name: 'Send message' }).click()
-        await guestPage.getByText('After QR approval', { exact: true }).waitFor()
-      } finally {
-        await guest.close()
+        await page.getByRole('button', { name: 'Add writers', exact: true }).click()
+        await chooseWriter('Add writers', 'Done')
+        await send(page, 'Shared private message at creation')
+        const newCard = guestPage.getByRole('article').filter({ hasText: 'Shared private message at creation' })
+        await newCard.getByRole('button', { name: 'More private message actions' }).click()
+        await guestPage.getByRole('menuitem', { name: 'Edit', exact: true }).waitFor()
       }
-
-
+    } finally {
+      await guest.close()
     }
     assert.equal(posts.length, 0, 'nothing private is posted')
     await context.close()
   }
-  console.log('Desktop and mobile private messages, code invitations and QR approval passed.')
+  console.log('Desktop and mobile QR invitations, owner approval and private shared messages passed.')
 } finally {
   await browser.close()
   await new Promise((resolve) => server.close(resolve))

@@ -11,7 +11,7 @@ import { shortPublicKey } from './messages'
 const publicKey = /^[A-Za-z0-9+/]{43}=$/
 // Pick one person with `onChoose`, or several with `actions`: buttons that act on
 // everyone selected. `exclude` hides people who are already there.
-export function ChoosePerson({ title, description, profiles, latestActivity, identity, exclude = [], onChoose, onGroup, onEmpty, actions, onClose, initialKeys = [], writerSelection = false, selectionLimit = Infinity, eligible, nameFor }) {
+export function ChoosePerson({ title, description, profiles, latestActivity, identity, exclude = [], onChoose, onGroup, actions, onClose, initialKeys = [], writerSelection = false, selectionLimit = Infinity, eligible, nameFor }) {
   const { follows } = useFollows(identity)
   const isActive = latestActivity && recentlyActive(latestActivity)
   const compare = latestActivity
@@ -88,7 +88,6 @@ export function ChoosePerson({ title, description, profiles, latestActivity, ide
               onClick={() => open(() => run(selected))}>{label}</Button>)}
           </div>
         </>}
-        {onEmpty && <Button variant="link" disabled={opening} className="self-start px-0" onClick={() => open(onEmpty)}>Start empty and invite by hand</Button>}
       </DialogContent>
     </Dialog>
   )
