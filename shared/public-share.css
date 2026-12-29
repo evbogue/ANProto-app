@@ -135,6 +135,9 @@ main { gap: 1.25rem; }
 .thread-child.depth-3 { margin-inline-start: calc(2 * var(--thread-gutter)); }
 .muted, .muted-card { color: var(--muted-foreground); }
 .card-byline { min-width: 0; }
+.collaborators { color: var(--muted-foreground); overflow-wrap: anywhere; }
+.collaborators a { color: inherit; text-decoration: none; }
+.collaborators a:hover { text-decoration: underline; }
 .card-meta { display: block; color: var(--muted-foreground); }
 .card-meta .date, .card-meta .recipient { display: inline; color: inherit; text-decoration: none; }
 .card-meta a:hover { text-decoration: underline; }

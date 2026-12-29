@@ -1,9 +1,10 @@
+import { Fragment } from 'react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { AuthorAvatar } from './AuthorAvatar'
 
-export function MessageAuthorHeader({ name, image, href, className, aside, afterName, children }) {
+export function MessageAuthorHeader({ name, image, href, className, aside, afterName, collaborators, children }) {
   const avatar = <AuthorAvatar name={name} image={image} />
   return (
     <CardHeader className={cn('flex items-start gap-3', className)}>
@@ -18,6 +19,13 @@ export function MessageAuthorHeader({ name, image, href, className, aside, after
         <CardTitle className={afterName ? "git-push-byline" : "break-all text-sm"}>
           {href ? <a className="hover:underline focus-visible:underline" href={href}>{name}</a> : name}
           {afterName}
+          {collaborators?.length > 0 && <span className="break-words font-normal text-muted-foreground">
+            <span aria-hidden="true">{' with '}</span><span className="sr-only">{' Writers: '}</span>
+            {collaborators.map(({ key, name, href }, index) => <Fragment key={key}>
+              {index > 0 && ', '}
+              {href ? <a className="underline-offset-2 hover:underline" href={href}>{name}</a> : name}
+            </Fragment>)}
+          </span>}
         </CardTitle>
         <CardDescription className="flex min-w-0 items-baseline gap-2">{children}</CardDescription>
       </div>

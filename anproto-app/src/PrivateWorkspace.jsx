@@ -1,6 +1,5 @@
 import { canEditDocument, writerLimit } from '../../shared/client/document-revisions.js'
 import { ChoosePerson } from './ChoosePerson'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -490,9 +489,17 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                     const canManage = isOwner && (eligible.length > 0 || Boolean(policy?.parsed.writers.length))
                     return [...noticesAt(index), <li key={m.id}>
                       <PrivateMessage message={m} document={document} writers={writers} nameFor={publicName}
-                        waiting={unsent.has(m.id)} delivery={unsent.has(m.id) || unsent.has(base?.id) ? 'Waiting to send' : recoveredIds.has(m.id) ? 'Recovered unsent text' : m.author === author ? 'Sent to server' : undefined} name={publicName(m.author)} image={profileOf(m.author)?.image?.value}
+                        waiting={unsent.has(m.id)} delivery={unsent.has(m.id) || unsent.has(base?.id) ? 'Waiting to send' : recoveredIds.has(m.id) ? 'Recovered unsent text' : undefined} name={publicName(m.author)} image={profileOf(m.author)?.image?.value}
                         profiles={profiles} identity={author} reactions={reactionsTo(m.id)} replyContext={replyContext(m.reply)}
                         disabled={thread.blockedEpoch || uninvited || sending} onReact={react}
+                        editForm={editing?.target.id === m.id && <form className="space-y-2" onSubmit={saveRevision}>
+                          <Textarea autoFocus aria-label="Edit private message" value={editing.text} maxLength={privateMessageLimit}
+                            onChange={event => setEditing({ ...editing, text: event.target.value })} readOnly={sending} rows={3} />
+                          <div className="flex justify-end gap-2">
+                            <Button type="button" size="sm" variant="ghost" disabled={sending} onClick={() => setEditing(null)}>Cancel</Button>
+                            <Button type="submit" size="sm" disabled={sending || !editing.text.trim()}>Save</Button>
+                          </div>
+                        </form>}
                         onManageWriters={canManage ? () => setWriterPicker({ target: m, base, policy, eligible, initial: writers }) : undefined}
                         onEdit={canEdit ? () => setEditing({ target: m, base, policy, text: base?.parsed.body || m.text }) : undefined}
                         onReply={(target) => { setReply({ ...target, text: base?.parsed.body || target.text }); composer.current?.focus() }} />
@@ -517,13 +524,6 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                         <Button variant="ghost" size="icon-xs" aria-label="Cancel reply" title="Cancel reply" onClick={() => setReply(null)}><X /></Button>
                       </p>
                     )}
-                    {draftEligible.length > 0 && <div className="flex flex-wrap items-center gap-2">
-                      <Button type="button" variant="outline" size="sm" disabled={!canCompose || sending}
-                        onClick={() => setWriterPicker({ eligible: draftEligible, initial: chosenWriters })}>
-                        {chosenWriters.length ? 'Manage writers' : 'Add writers'}
-                      </Button>
-                      {chosenWriters.length > 0 && <span className="text-sm text-muted-foreground">{chosenWriters.map(publicName).join(', ')}</span>}
-                    </div>}
                     <Textarea ref={composer} rows={1} className="max-h-40 min-h-10 resize-none" aria-label="Message" value={message} readOnly={sending} disabled={!canCompose}
                       placeholder={heading ? `Send private message to ${heading}…` : 'Send private message…'}
                       onChange={(event) => setMessage(event.target.value)}
@@ -535,7 +535,14 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                       }} />
                   </CardContent>
                   <CardFooter className="justify-between gap-3 bg-transparent py-0">
-                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Lock aria-hidden="true" className="size-3.5" />Encrypted, never posted publicly</span>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 text-muted-foreground" title="Encrypted"><Lock aria-hidden="true" className="size-3.5" /><span className="sr-only">Encrypted</span></span>
+                      {draftEligible.length > 0 && <Button type="button" variant="ghost" size="sm" disabled={!canCompose || sending}
+                        aria-label={chosenWriters.length ? 'Manage writers' : 'Add writers'}
+                        className="min-w-0 justify-start" onClick={() => setWriterPicker({ eligible: draftEligible, initial: chosenWriters })}>
+                        <span className="truncate">{chosenWriters.length ? 'With ' + chosenWriters.map(publicName).join(', ') : 'Add writers'}</span>
+                      </Button>}
+                    </div>
                     <Button disabled={sending || !canCompose || !message.trim()} aria-label="Send message" onClick={submit}><Send aria-hidden="true" />Send</Button>
                   </CardFooter>
                 </Card>
@@ -545,24 +552,11 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
         )
       )}
       {writerPicker && <ChoosePerson title={writerPicker.target ? 'Manage writers' : 'Add writers'}
-        description="Choose who can edit this message. Only members who already have access can be writers."
+        description="Choose who can edit."
         identity={author} profiles={profiles} nameFor={publicName} writerSelection eligible={writerPicker.eligible}
         initialKeys={writerPicker.initial} selectionLimit={writerLimit}
-        actions={[{ label: writerPicker.target ? 'Save writers' : 'Done', allowEmpty: true, run: saveWriters }]}
+        actions={[{ label: writerPicker.target ? 'Save' : 'Done', allowEmpty: true, run: saveWriters }]}
         onClose={() => setWriterPicker(null)} />}
-      <Dialog open={Boolean(editing)} onOpenChange={open => { if (!open && !sending) setEditing(null) }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Edit private message</DialogTitle>
-            <DialogDescription>People in this conversation can see the revision and its author.</DialogDescription>
-          </DialogHeader>
-          {editing && <form className="space-y-3" onSubmit={saveRevision}>
-            <Textarea aria-label="Edit private message" value={editing.text} maxLength={privateMessageLimit}
-              onChange={event => setEditing({ ...editing, text: event.target.value })} readOnly={sending} rows={5} />
-            <Button type="submit" disabled={sending || !editing.text.trim()}>Save revision</Button>
-          </form>}
-        </DialogContent>
-      </Dialog>
     </section>
   )
 }

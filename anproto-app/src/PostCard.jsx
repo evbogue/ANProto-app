@@ -2,7 +2,7 @@ import '../../shared/client/ui/git-feed.css'
 import { ActivityPanel } from './ActivityPanel'
 import { ReactionStrip } from './ReactionStrip'
 import { human } from '../../shared/client/ui/format.js'
-import { Fragment, useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { gitHref } from './git-route.js'
 import { ArrowRight, ChevronDown, ChevronRight, ChevronUp, CodeXml, Copy, Ellipsis, GitBranch, GitCommitHorizontal, ShieldCheck } from 'lucide-react'
@@ -24,7 +24,7 @@ import { SocialActions } from './SocialActions'
 const actionClass = 'max-sm:px-1.5 text-muted-foreground hover:bg-accent focus-visible:bg-accent dark:hover:bg-accent'
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, conflicts, writers, canEdit, onWriters, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, openReaction, onReactionClosed, onChooseReaction, collapseBody = false, gitGroup }) {
+export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, conflicts, writers, textRevision, canEdit, onWriters, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, openReaction, onReactionClosed, onChooseReaction, collapseBody = false, gitGroup }) {
   const [dialog, setDialog] = useState(null)
   const [gitExpanded, setGitExpanded] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -62,7 +62,6 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
   const author = profile?.name?.value || authorName(post)
   const latest = versions[0] || post
   const originalDate = new Date(post.timestamp)
-  const editedDate = versions.length > 0 ? new Date(latest.timestamp) : null
   const git = gitCardType(post.parsed)
   const gitLinks = gitCardLinks(git ? post : latest)
   const concealed = blocked || muted || hidden
@@ -92,6 +91,8 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
             {!concealed && hasActivity > 0 && <DropdownMenuItem onSelect={() => showActivity(null)}>Post activity</DropdownMenuItem>}
             {canEdit && !git && !concealed && !readOnly && <DropdownMenuItem disabled={composeDisabled} onSelect={() => onCompose('edit', post, latest.parsed.body)}>Edit</DropdownMenuItem>}
             {own && !git && !concealed && !readOnly && <DropdownMenuItem disabled={composeDisabled} onSelect={onWriters}>Manage writers</DropdownMenuItem>}
+            {!concealed && versions.length > 0 && !textRevision &&
+              <DropdownMenuItem onSelect={() => setDialog('history')}>Edit history</DropdownMenuItem>}
             {videoHref && <DropdownMenuItem asChild>
               <a href={videoHref} target="_blank" rel="noopener noreferrer">Direct video link</a>
             </DropdownMenuItem>}
@@ -121,14 +122,14 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
         }} {...(dialog !== 'history' && { 'aria-describedby': undefined })}>
           <DialogHeader>
             <DialogTitle>{dialog === 'activity' ? 'Post activity' : dialog === 'raw' ? 'Raw' : 'Edit history'}</DialogTitle>
-            {dialog === 'history' && <DialogDescription>Signed versions and their writers.</DialogDescription>}
+            {dialog === 'history' && <DialogDescription className="sr-only">Signed versions and their writers.</DialogDescription>}
           </DialogHeader>
           {dialog === 'history' && (
             <ol className="max-h-[60vh] space-y-4 overflow-auto">
               {[...versions, post].map(version => (
                 <li key={version.id} className="border-b pb-3">
                   <p className="text-sm text-muted-foreground"><time dateTime={new Date(version.timestamp).toISOString()} title={dateFormat.format(version.timestamp)}>{human(version.timestamp)}</time>{' · '}<a href={authorHref(version.author)}>{authorName(version)}</a>
-                    {version === post && ' · Original'}{conflicts?.has(version.id) && ' · Conflicting save'}</p>
+                    {version === post && ' · Original'}{version.parsed.writers !== undefined && version !== post && ' · Writers updated'}{conflicts?.has(version.id) && ' · Conflicting save'}</p>
                   <PostBody body={version.parsed.body} />
                 </li>
               ))}
@@ -208,6 +209,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
       </div>}
       <MessageAuthorHeader afterName={push ? <><ArrowRight aria-label="pushed to" className="git-push-verb size-3.5 shrink-0" />{destination}</> : undefined} name={author} href={permalinkHref(post.author)}
         image={concealed ? undefined : profile?.image?.value ?? post.parsed.image}
+        collaborators={!concealed && writers?.map(key => ({ key, name: profiles?.get(key)?.name?.value || shortPublicKey(key), href: permalinkHref(key) }))}
         aside={!concealed && replyContext
           ? <ReplyContext context={replyContext} className="reply-context-header" /> : undefined}>
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
@@ -216,17 +218,18 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
               {human(post.timestamp)}
             </time>
           </a>
-          {editedDate && (
+          {textRevision && (
             <>
               <span aria-hidden="true">·</span>
               {concealed ? <span>edit</span> : (
                 <button type="button" aria-haspopup="dialog"
+                  aria-label="Edit history" title={textRevision.author === post.author ? 'Edit history' : 'Edited by ' + authorName(textRevision)}
                   className="cursor-pointer text-left underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:decoration-solid"
                   onClick={event => {
                     historyTrigger.current = event.currentTarget
                     setDialog('history')
                   }}>
-                  {latest.author !== post.author ? 'Edited by ' + authorName(latest) : 'edit'} <time dateTime={editedDate.toISOString()} title={dateFormat.format(editedDate)}>{human(latest.timestamp)}</time>
+                  Edited
                 </button>
               )}
             </>
@@ -236,11 +239,6 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
           <a className="min-w-0 truncate underline-offset-2 hover:underline focus-visible:underline"
             href={authorHref(recipientContext.id)}>To {recipientContext.name}</a>
         )}
-        {!concealed && writers?.length > 0 && <span className="break-words">
-          Writers · {writers.map((key, index) => <Fragment key={key}>{index > 0 && ', '}
-            <a className="underline-offset-2 hover:underline" href={permalinkHref(key)}>{profiles?.get(key)?.name?.value || shortPublicKey(key)}</a>
-          </Fragment>)}
-        </span>}
       </MessageAuthorHeader>
       <CardContent>
         {!concealed && replyContext && (

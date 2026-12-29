@@ -56,7 +56,14 @@ export function documentRevisions(post, candidates = [], isRevisionId = isMessag
   const eligible = policy ? versions.filter(row => grants.get(row.id) === policy) : versions
   const eligibleParents = new Set(eligible.map(row => parents.get(row.id)))
   const current = eligible.find(row => !eligibleParents.has(row.id))
+  // A permission change can carry the current text without editing it.
+  let textRevision = current
+  while (textRevision?.parsed.writers !== undefined) {
+    const base = records.get(parents.get(textRevision.id)) || post
+    if (textRevision.parsed.body !== base.parsed.body) break
+    textRevision = base === post ? undefined : base
+  }
   const conflicts = new Set(versions.filter(row => row.id !== current?.id && !superseded.has(row.id) &&
     (policy || row.parsed.editBase !== undefined)).map(row => row.id))
-  return { policy, current, conflicts, versions: current ? [current, ...versions.filter(row => row !== current)] : [] }
+  return { policy, current, textRevision, conflicts, versions: current ? [current, ...versions.filter(row => row !== current)] : [] }
 }

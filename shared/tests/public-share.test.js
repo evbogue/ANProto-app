@@ -498,6 +498,6 @@ test('shared public posts render authorized versions and preserve conflicting sa
   const initialHTML = await (await share(new Request(origin + '/' + webID(initial.id)))).text()
   assert.match(initialHTML, /og:description" content="Revision to an initially shared post/)
   assert.match(initialHTML, /Initially shared/)
-  assert.match(initialHTML, /Writers ·/)
-  assert.match(initialHTML, /Edited by /)
+  assert.match(initialHTML, /class="collaborators"> with /)
+  assert.match(initialHTML, /class="edited">Edited/)
 })

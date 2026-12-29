@@ -29,30 +29,30 @@ export function PrivateTime({ at }) {
 
 // The same card, header, body and controls as a public post. Repost, quote and
 // share are left out: a private message has nowhere public to go.
-export function PrivateMessage({ message, document, writers = [], nameFor, name, image, profiles, identity, reactions = [], replyContext, disabled, waiting, delivery, onReply, onReact, onRemove, onEdit, onManageWriters }) {
+export function PrivateMessage({ message, document, writers = [], nameFor, name, image, profiles, identity, reactions = [], replyContext, disabled, waiting, delivery, onReply, onReact, onRemove, onEdit, onManageWriters, editForm }) {
   const [details, setDetails] = useState(null)
   const [history, setHistory] = useState(false)
   const current = document?.current
+  const textRevision = document?.textRevision
   const activity = { reactions }
   const post = { id: message.id }
   return (
     <article id={'private-' + message.id} tabIndex={-1} aria-label={'Private message from ' + name} className="scroll-mt-16 scroll-mb-40 rounded-xl focus-visible:outline-2">
       <Card size="sm" className={'min-w-0 gap-2' + (waiting ? ' opacity-75' : '')}>
         <MessageAuthorHeader name={name} image={image} href={permalinkHref(message.author)}
+          collaborators={writers.map(key => ({ key, name: nameFor(key) }))}
           aside={replyContext ? <ReplyContext context={replyContext} className="reply-context-header" /> : undefined}>
           <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
             <PrivateTime at={message.at} />
-            <PrivateBadge />
-            {current && <button type="button" className="underline underline-offset-2" onClick={() => setHistory(true)}>
-              {current.author === message.author ? 'Edit history' : 'Edited by ' + nameFor(current.author)}
-            </button>}
+            {textRevision && <button type="button" aria-label="Edit history"
+              title={textRevision.author === message.author ? 'Edit history' : 'Edited by ' + nameFor(textRevision.author)}
+              className="underline decoration-dotted underline-offset-2" onClick={() => setHistory(true)}>Edited</button>}
             {delivery && <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">{waiting && <Clock aria-hidden="true" className="size-3.5" />}{delivery}</span>}
           </span>
-          {writers.length > 0 && <span className="break-words">Writers · {writers.map(nameFor).join(', ')}</span>}
         </MessageAuthorHeader>
         <CardContent>
           {replyContext && <div className="reply-context-below mb-2"><ReplyContext context={replyContext} /></div>}
-          <PostBody body={current?.parsed.body || message.text} quiet />
+          {editForm || <PostBody body={current?.parsed.body || message.text} quiet />}
           {!waiting && <ReactionStrip profiles={profiles} post={post} activity={activity} identity={identity} composeDisabled={disabled}
             onInteract={(_post, operation) => onReact(message, operation)} onDetails={(_trigger, emoji) => setDetails({ emoji })} />}
         </CardContent>
@@ -63,12 +63,13 @@ export function PrivateMessage({ message, document, writers = [], nameFor, name,
               <Button variant="ghost" size="icon" aria-label="Reply" title="Reply" disabled={disabled} onClick={() => onReply(message)}><MessageSquare /></Button>
               <ReactButton post={post} reactions={reactions} identity={identity} disabled={disabled} note="Only people in this conversation can see reactions."
                 onInteract={(_post, operation) => onReact(message, operation)} />
-              {(onEdit || onManageWriters) && <DropdownMenu>
+              {(onEdit || onManageWriters || (current && !textRevision)) && <DropdownMenu>
                 <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="ml-auto"
                   aria-label="More private message actions" disabled={disabled}><Ellipsis /></Button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   {onEdit && <DropdownMenuItem onSelect={onEdit}>Edit</DropdownMenuItem>}
                   {onManageWriters && <DropdownMenuItem onSelect={onManageWriters}>Manage writers</DropdownMenuItem>}
+                  {current && !textRevision && <DropdownMenuItem onSelect={() => setHistory(true)}>Edit history</DropdownMenuItem>}
                 </DropdownMenuContent>
               </DropdownMenu>}
             </>}
@@ -80,7 +81,7 @@ export function PrivateMessage({ message, document, writers = [], nameFor, name,
           <ol className="max-h-[60vh] space-y-4 overflow-auto">
             {document?.versions.map(row => <li key={row.id}>
               <p className="text-sm text-muted-foreground">{nameFor(row.author)} · <PrivateTime at={row.timestamp} />
-                {row.parsed.writers !== undefined && ' · Writer list updated'}
+                {row.parsed.writers !== undefined && ' · Writers updated'}
                 {document.conflicts.has(row.id) && ' · Conflicting save'}</p>
               <PostBody body={row.parsed.body} quiet />
             </li>)}

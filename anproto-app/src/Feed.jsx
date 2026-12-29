@@ -460,6 +460,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           versions={messages.edits.get(post.id) || []}
           conflicts={messages.documents.get(post.id)?.conflicts}
           writers={messages.documents.get(post.id)?.policy?.parsed.writers}
+          textRevision={messages.documents.get(post.id)?.textRevision}
           canEdit={canEditDocument(post, messages.documents.get(post.id)?.policy, identity)}
           onWriters={() => openWriterPicker({ post })}
           replyCount={post.id === threadRoot?.id ? threadPostCount - 1
@@ -864,7 +865,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
             </h2>
             <PopupBody {...(popup ? { className: "popup-composer-preview-body" } : {})}>
               <PostBody body={body.trim()} attachment={editing ? context.post.parsed : undefined} />
-              {!editing && writerNames && <p className="break-words text-sm">Writers · {writerNames}</p>}
+              {!editing && writerNames && <p className="break-words text-sm">With {writerNames}</p>}
               {attachments.length > 0 && <DraftAttachmentsPreview attachments={attachments} />}
             </PopupBody>
             <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
@@ -895,11 +896,6 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
             <Textarea aria-label={label} className={popup ? "popup-composer-text" : "bg-muted dark:bg-muted"} ref={context ? actionField : composer} value={body}
               onChange={event => context ? updateComposition(context, { body: event.target.value }) : setDraft(event.target.value)}
               readOnly={context?.loading} placeholder={placeholder} rows={3} maxLength={16000} />
-            {!editing && identity && <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="outline" size="sm" disabled={attachmentsDisabled}
-                onClick={() => openWriterPicker({ context })}>{writers.length ? 'Manage writers' : 'Add writers'}</Button>
-              {writerNames && <span className="break-words text-sm text-muted-foreground">{writerNames}</span>}
-            </div>}
             {context?.draftError && <p role="alert" className="text-sm text-destructive">{context.draftError}</p>}
             {!editing && <PopupBody {...(popup ? { className: "popup-composer-attachments" } : {})}>
               <MediaAttachments key={context?.key || 'draft'} attachments={attachments} onChange={setAttachments} input={mediaInput} disabled={attachmentsDisabled} />
@@ -907,6 +903,11 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           </PopupBody>
           <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
             {!editing && <MediaPicker input={mediaInput} disabled={attachmentsDisabled} />}
+            {!editing && identity && <Button type="button" variant="ghost" size="sm" disabled={attachmentsDisabled}
+              aria-label={writers.length ? 'Manage writers' : 'Add writers'} title={writerNames || undefined}
+              className="max-w-[50%] min-w-0 justify-start" onClick={() => openWriterPicker({ context })}>
+              <span className="truncate">{writerNames ? 'With ' + writerNames : 'Add writers'}</span>
+            </Button>}
             {!identity && onChooseKey
               ? <ComposerAction label="Choose a public key" icon={KeyRound} variant="default" onClick={() => {
                   if (popup) {
@@ -1133,10 +1134,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
       )}
       {writerPicker && writerPicker.identity === identity && (
         <ChoosePerson title={writerPicker.post ? 'Manage writers' : 'Add writers'}
-          description="Writers can publish revisions to this public post."
+          description="Choose who can edit."
           profiles={profiles} latestActivity={latestActivity} identity={identity} writerSelection
           initialKeys={writerPicker.writers} selectionLimit={writerLimit}
-          actions={[{ label: writerPicker.post ? 'Publish writer list' : 'Done', allowEmpty: true, run: saveWriters }]}
+          actions={[{ label: writerPicker.post ? 'Publish' : 'Done', allowEmpty: true, run: saveWriters }]}
           onClose={() => setWriterPicker(null)} />
       )}
     </div>
