@@ -1,8 +1,8 @@
 import { attachmentDisplayBody } from '../andfs.js'
 import { parseMessageBody, plainTextEntities as plainText } from './body.js'
 
-// Revisions here come from the verified message index, which checks original
-// author and edit target. A signed reference by itself isn't proof of either.
+// The verified revision index checks the edit target and writer permissions.
+// A signed reply reference alone does not authorize a revision.
 export function parentChangedSinceReply(seenId, parent, edits = []) {
   const current = edits[0] || parent
   return typeof seenId === 'string' && seenId !== current.id

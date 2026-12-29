@@ -1,3 +1,4 @@
+import { documentRevisions } from '../client/document-revisions.js'
 import { countThreadReplies } from '../client/thread-count.js'
 import { indexInteraction, isOperation, summarize, validInteraction } from '../client/interactions.js'
 import { createHash, createPublicKey, verify } from 'node:crypto'
@@ -105,7 +106,7 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
           if (!current || post.timestamp > current.timestamp) profiles.set(author, post)
           if ((typeof post.parsed?.body !== 'string' || !post.parsed.body.trim()) && !isAndFSPlayableMedia(post.parsed)) continue
           if (typeof post.parsed.edit === 'string') {
-            const key = post.parsed.edit + ':' + post.author
+            const key = post.parsed.edit
             const versions = edits.get(key) || []
             if (!versions.some(version => version.id === post.id)) versions.push(post)
             edits.set(key, versions)
@@ -387,17 +388,19 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
     const items = !post && profile ? pagedItems.slice(0, 12) : false
     const nextBefore = items && pagedItems.length > items.length
       ? items.at(-1).timestamp + ':' + webID(items.at(-1).id) : null
+    const documents = new Map()
+    function documentOf(item) {
+      if (!documents.has(item.id)) documents.set(item.id, documentRevisions(item, edits.get(item.id) || []))
+      return documents.get(item.id)
+    }
     function versionsOf(item) {
-      if (!item) return []
-      return (edits.get(item.id + ':' + item.author) || [])
-        .filter(version => version.timestamp >= item.timestamp)
-        .sort((a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id))
+      return item ? documentOf(item).versions : []
     }
     function editOf(item) {
       return versionsOf(item)[0] || null
     }
     if (bootstrap) {
-      const records = [post || profile, ...ancestors, ...versionsOf(post), ...replies,
+      const records = [post || profile, ...ancestors, ...ancestors.flatMap(versionsOf), ...versionsOf(post), ...replies,
         ...replies.flatMap(reply => versionsOf(reply)), ...(items || [])].filter(Boolean)
       return Response.json({ records: records.map(({ id, signature, content }) => ({ id, signature, content })) },
         { headers: { 'Cache-Control': 'no-store' } })
@@ -420,6 +423,8 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
         parsed: edit ? { ...item.parsed, body: edit.parsed.body } : item.parsed,
         edited: Boolean(edit),
         versions,
+        originalBody: item.parsed.body,
+        conflicts: documentOf(item).conflicts,
         activity: summarize(interactions.get(item.id)),
         directReplies: byParent.get(webID(item.id)) || [],
         activityBody: row => homepage && webID(row.author) !== homepageAuthor

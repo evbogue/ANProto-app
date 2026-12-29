@@ -1,3 +1,4 @@
+import { documentRevisions } from '../../shared/client/document-revisions.js'
 import { filters } from './post-activity.js'
 import { isOperation, indexInteraction, summarize } from '../../shared/client/interactions.js'
 import { isMessageHash } from '../../shared/client/protocol.js'
@@ -71,6 +72,7 @@ export function indexMessages(records, excluded) {
   const byAuthor = new Map()
   const replies = new Map()
   const edits = new Map()
+  const documents = new Map()
   function add(index, id, record) {
     if (!index.has(id)) index.set(id, [])
     index.get(id).push(record)
@@ -79,13 +81,18 @@ export function indexMessages(records, excluded) {
   for (const post of posts) add(byAuthor, post.author, post)
   for (const post of records) {
     const original = byId.get(post.parsed.edit)
-    if (original && original.author === post.author && post.timestamp >= original.timestamp) {
+    if (original) {
       add(edits, original.id, post)
     }
     const parent = replyParentId(post)
     if (!post.parsed.edit && parent) add(replies, parent, post)
   }
-  return { posts, byId, byAuthor, edits, replies, activity }
+  for (const [id, candidates] of edits) {
+    const document = documentRevisions(byId.get(id), candidates)
+    documents.set(id, document)
+    edits.set(id, document.versions)
+  }
+  return { posts, byId, byAuthor, edits, documents, replies, activity }
 }
 
 export function collectThread(target, byId, expanded, repliesFor, concealed) {

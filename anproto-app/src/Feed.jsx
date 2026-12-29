@@ -1,3 +1,4 @@
+import { canEditDocument, validWriters } from '../../shared/client/document-revisions.js'
 import { useActivity } from './hooks/use-activity'
 import { recordEmoji } from './emoji-history'
 import { PostActivity } from './PostActivity'
@@ -336,9 +337,13 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
       const token = Symbol()
       // Pin what the reply action was opened on, not a later edit during typing.
       const replyRevision = kind === 'reply' || kind === 'quote' ? messages.edits.get(post.id)?.[0]?.id || post.id : undefined
+      const document = kind === 'edit' ? messages.documents.get(post.id) : undefined
+      const editBase = kind === 'edit' ? document?.current?.id || post.id : undefined
+      const writerGrant = document?.policy?.id
+      const writerList = document?.policy?.parsed.writers.join('\n') || ''
       // Mount the field during the tap so mobile browsers can open the keyboard.
       flushSync(() => {
-        setComposition({ key, token, identity, kind, post, recipient, replyRevision, body: value, attachments: [], loading: true })
+        setComposition({ key, token, identity, kind, post, recipient, replyRevision, editBase, writerGrant, writerList, originalWriterList: writerList, body: value, attachments: [], loading: true })
         setNotice(null)
       })
       readComposerDraft(key).then(saved => {
@@ -353,10 +358,11 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
   }
 
   function updateComposition(context, changes) {
-    const { body, attachments } = { ...context, ...changes }
+    const { body, attachments, writerList } = { ...context, ...changes }
     const revision = crypto.randomUUID()
-    setComposition({ ...context, body, attachments, revision, draftError: null })
+    setComposition({ ...context, body, attachments, writerList, revision, draftError: null })
     saveComposerDraft(context.key, { body, attachments, revision,
+      ...(context.editBase && { editBase: context.editBase, writerGrant: context.writerGrant, writerList, originalWriterList: context.originalWriterList }),
       ...(context.replyRevision && { replyRevision: context.replyRevision }),
     }).catch(() => {
       setComposition(current => current?.revision === revision
@@ -450,6 +456,8 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
         <PostCard profiles={profiles} post={post} activity={messages.activity.get(post.id)} identity={identity} quoted={quoted} onInteract={interact} repoName={repoName} profile={profiles.get(post.author)} replyContext={replyContext} recipientContext={recipientContext} selected={selected} own={post.author === identity}
           collapseBody={routeKind !== 'message'}
           versions={messages.edits.get(post.id) || []}
+          conflicts={messages.documents.get(post.id)?.conflicts}
+          canEdit={canEditDocument(post, messages.documents.get(post.id)?.policy, identity)}
           replyCount={post.id === threadRoot?.id ? threadPostCount - 1
             : replyParentId(post) ? replies.length : totalReplies(post)} edits={messages.edits}
           replies={activityReplies(replies)}
@@ -695,12 +703,22 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
       const post = context?.post
       const editing = context?.kind === 'edit'
       if (context?.kind === 'quote' && attachments.some(({ file }) => !file.type?.startsWith('image/'))) throw Error('Quotes support images only.')
-      const metadata = context?.kind === 'quote' ? { type: 'quote', target: post.id, quoteRevision: context.replyRevision } : editing ? { edit: post.id } : post ? { reply: post.id, replyto: post.author, replyRevision: context.replyRevision }
+      const policy = editing ? messages.documents.get(post.id)?.policy : undefined
+      const writersChanged = editing && context.writerList !== context.originalWriterList
+      if (!retry && editing && !canEditDocument(post, policy, identity)) throw Error('Your writer access has changed.')
+      if (!retry && writersChanged && context.writerGrant !== policy?.id) throw Error('The writer list changed. Reopen the editor before changing writers.')
+      const edit = editing ? {
+        edit: post.id, editBase: context.editBase,
+        ...(context.writerGrant && { writerGrant: context.writerGrant }),
+        ...(writersChanged && { writers: writerKeys(context.writerList) }),
+      } : undefined
+      const metadata = context?.kind === 'quote' ? { type: 'quote', target: post.id, quoteRevision: context.replyRevision } : editing ? edit : post ? { reply: post.id, replyto: post.author, replyRevision: context.replyRevision }
         : context?.recipient ? { replyto: context.recipient } : {}
       const result = retry
         ? await retryPost(hosted)
         : await publishPost(hosted, identity, body.trim(), metadata, {
-          editAuthor: editing ? post.author : undefined,
+          editPost: editing ? post : undefined,
+          editPolicy: editing ? messages.edits.get(post.id)?.find(row => row.id === context.writerGrant) : undefined,
           attachments,
           profile: review.profile,
           fallbackProfile: { name: ownName || name.trim(), image: ownPhoto },
@@ -745,6 +763,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     }
   }
 
+  function writerKeys(value) {
+    return value.trim().split(/\s+/).filter(Boolean)
+  }
+
   function renderComposer(context = null) {
     const popup = !context && composerOpen
     const PopupBody = popup ? 'div' : Fragment
@@ -758,13 +780,15 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     const reviewing = isReviewing(context, body, attachments)
     const composerProfile = reviewing ? review.profile : null
     const promptForProfile = reviewing && review.profileInitial && review.profile === undefined
-    const publicationDisabled = !identity || (!body.trim() && !attachments.length) || attachmentsDisabled || pending !== false
+    const managesWriters = editing && context.post.author === identity
+    const invalidWriters = managesWriters && !validWriters(writerKeys(context.writerList), identity)
+    const publicationDisabled = invalidWriters || !identity || (!body.trim() && !attachments.length) || attachmentsDisabled || pending !== false
     const recipient = context?.recipient
     const replyContext = context?.kind === 'reply'
       ? getReplyContext(context.post.id, context.replyRevision, context.post) : null
     const label = context?.kind === 'quote' ? 'Quote post' : editing ? 'Edit message' : recipient ? 'Public message to ' + profileName
       : replyContext ? (replyContext.author ? 'Replying to ' + replyContext.author : 'Replying to a message') : 'Message'
-    const placeholder = context?.kind === 'quote' ? 'Add your thoughts…' : editing ? 'Edit your message…' : recipient ? 'Write a public message…'
+    const placeholder = context?.kind === 'quote' ? 'Add your thoughts…' : editing ? 'Edit message…' : recipient ? 'Write a public message…'
       : replyContext ? (replyContext.author ? 'Reply to ' + replyContext.author + '…' : 'Write a reply…') : 'Write a post…'
     return (
       <div className={popup ? "popup-composer" : "space-y-3"}>
@@ -804,6 +828,9 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
             </h2>
             <PopupBody {...(popup ? { className: "popup-composer-preview-body" } : {})}>
               <PostBody body={body.trim()} attachment={editing ? context.post.parsed : undefined} />
+              {managesWriters && context.writerList !== context.originalWriterList && (
+                <p className="break-all text-sm">Writers after publishing · {writerKeys(context.writerList).join(', ') || 'Only you'}</p>
+              )}
               {attachments.length > 0 && <DraftAttachmentsPreview attachments={attachments} />}
             </PopupBody>
             <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
@@ -834,6 +861,15 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
             <Textarea aria-label={label} className={popup ? "popup-composer-text" : "bg-muted dark:bg-muted"} ref={context ? actionField : composer} value={body}
               onChange={event => context ? updateComposition(context, { body: event.target.value }) : setDraft(event.target.value)}
               readOnly={context?.loading} placeholder={placeholder} rows={3} maxLength={16000} />
+            {managesWriters && <details open={context.writerList ? true : undefined}>
+              <summary className="cursor-pointer text-sm font-medium">Writers</summary>
+              <label className="mt-2 block space-y-1 text-sm">
+                <span>Writer public keys, one per line</span>
+                <Textarea value={context.writerList} onChange={event => updateComposition(context, { writerList: event.target.value })}
+                  disabled={attachmentsDisabled} rows={2} maxLength={1500} aria-invalid={invalidWriters} />
+              </label>
+              {invalidWriters && <p role="alert" className="text-sm text-destructive">Enter up to 32 distinct public keys. Your key already has access.</p>}
+            </details>}
             {context?.draftError && <p role="alert" className="text-sm text-destructive">{context.draftError}</p>}
             {!editing && <PopupBody {...(popup ? { className: "popup-composer-attachments" } : {})}>
               <MediaAttachments key={context?.key || 'draft'} attachments={attachments} onChange={setAttachments} input={mediaInput} disabled={attachmentsDisabled} />

@@ -58,7 +58,7 @@ export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecor
           const parent = replyParentId(current)
           const [replies, edits] = await Promise.all([
             lookupIndex.ids('reply', current.id, depth ? 8 : 20),
-            lookupIndex.ids('edit', current.id, 4),
+            lookupIndex.ids('edit', current.id, depth ? 4 : Infinity),
           ])
           await read([...replies, ...edits, ...(parent ? [parent] : [])])
           if (!parent || parent === current.id) break
@@ -237,7 +237,7 @@ export function createArchiveSync({ endpoint, verify, store, onRecord, loadRecor
         await resolve(parent, { author })
         const revision = record.parsed.replyRevision ?? record.parsed.quoteRevision
         if (isMessageHash(revision) && revision !== parent) {
-          await resolve(revision, { author: peer.author(parent), editOf: parent })
+          await resolve(revision, { editOf: parent })
         }
       } catch {
         replies.set(key, { record, parent })

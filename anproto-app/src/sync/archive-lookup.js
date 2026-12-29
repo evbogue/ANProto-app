@@ -21,7 +21,7 @@ export function createArchiveLookup(store) {
     write: proof => store.setMany(entries(proof)),
     async ids(kind, id, limit = lookupSize) {
       const range = IDBKeyRange.bound([kind, id], [kind, id, []])
-      const keys = await store.keys(range, limit).catch(() => [])
+      const keys = await store.keys(range, Number.isFinite(limit) ? limit : undefined).catch(() => [])
       return keys.map(key => key[3]).filter(isMessageHash)
     },
     async save(entries) {

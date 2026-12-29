@@ -1,3 +1,4 @@
+import { canEditDocument, validWriters } from '../../shared/client/document-revisions.js'
 import { validInteraction, isOperation } from '../../shared/client/interactions.js'
 import { sendAcceptance } from './merge-acceptance.js'
 import { imageMime } from '../../shared/client/ui/image-source.js'
@@ -539,11 +540,15 @@ async function saveAttachments(attachments, store, author) {
   return { images: images.join('\n'), playable }
 }
 
-export async function publishPost(hosted, expectedKey, body, metadata, { editAuthor, attachments = [], onStaged, profile, fallbackProfile } = {}) {
+export async function publishPost(hosted, expectedKey, body, metadata, { editPost, editPolicy, attachments = [], onStaged, profile, fallbackProfile } = {}) {
   return navigator.locks.request(databaseName(hosted), async () => {
     const { apds, session, store } = await openWriter(hosted)
     const author = await apds.pubkey()
-    if (metadata.edit && (!author || author !== editAuthor)) throw new Error('Only the original author can edit this message.')
+    if (metadata.edit && (editPost?.id !== metadata.edit || metadata.writerGrant !== editPolicy?.id ||
+        !canEditDocument(editPost, editPolicy, author))) throw Error('Writer access is required to edit this message.')
+    if (metadata.writers !== undefined && (editPost?.author !== author || !validWriters(metadata.writers, author))) {
+      throw Error('Only the original author can change the writer list.')
+    }
     if (!author) throw new Error('Choose a public key before publishing.')
     if (author !== expectedKey) throw new Error('The identity changed. Reload before publishing.')
     await restorePublishingHead(hosted, author, { apds, session, store })

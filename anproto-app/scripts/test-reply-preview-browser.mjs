@@ -88,6 +88,61 @@ try {
   async function publish(key, body, meta) {
     return deliver(await protocol.compose(key, body, meta))
   }
+  async function signedInContext(key = replier) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' })
+    await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
+    await seedBrowserIdentity(context, origin, key)
+    await context.routeWebSocket('**/*', route => route.close())
+    return context
+  }
+  async function verifySharedEdit() {
+    const owner = await an.gen()
+    const writer = await an.gen()
+    const shared = await publish(owner, 'Shared document original', { name: 'Document owner' })
+    const path = origin + '/app#' + shared
+    async function editShared(key, text, writerKey) {
+      const context = await signedInContext(key)
+      try {
+        const page = await context.newPage()
+        await page.goto(path)
+        const card = page.getByRole('list', { name: 'Thread' }).locator('[data-slot="card"]')
+        await card.getByRole('button', { name: 'More message actions' }).click()
+        await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+        await page.getByRole('textbox', { name: 'Edit message' }).fill(text)
+        if (writerKey) {
+          await page.getByText('Writers', { exact: true }).click()
+          await page.getByRole('textbox', { name: 'Writer public keys, one per line' }).fill(writerKey)
+        } else {
+          assert.equal(await page.getByText('Writers', { exact: true }).count(), 0)
+        }
+        await page.getByRole('button', { name: 'Preview', exact: true }).click()
+        const posted = page.waitForResponse(r => new URL(r.url()).pathname === '/api/application' && r.request().method() === 'POST')
+        await page.getByRole('region', { name: 'Preview · Edit message' }).getByRole('button', { name: 'Publish', exact: true }).click()
+        const response = await posted
+        assert.ok(response.ok(), await response.text())
+        const { content, signature, id } = response.request().postDataJSON()
+        assert.equal((await protocol.verify(signature, content)).author, key.slice(0, 44))
+        await card.getByText(text, { exact: true }).waitFor()
+        assert.equal(new URL(page.url()).hash, '#' + shared)
+        return { id, parsed: await yaml.parse(content) }
+      } finally {
+        await context.close()
+      }
+    }
+    const grant = await editShared(owner, 'Document ready to share', writer.slice(0, 44))
+    assert.deepEqual(grant.parsed.writers, [writer.slice(0, 44)])
+    assert.equal(grant.parsed.editBase, shared)
+    const save = await editShared(writer, 'Saved by the invited writer')
+    assert.equal(save.parsed.writerGrant, grant.id)
+    assert.equal(save.parsed.editBase, grant.id)
+    assert.equal(save.parsed.edit, shared)
+    console.log('The edit composer grants access and an invited writer saves at the original URL.')
+  }
+  browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
+  await verifySharedEdit()
+  if (!process.argv.includes('--shared-posts')) await verifyReplyPreviews()
+
+  async function verifyReplyPreviews() {
   const parent = await publish(author, 'Original parent text', { name: 'Parent Author' })
   await publish(replier, 'Reply with a visible parent', { name: 'Replier', reply: parent, replyto: author.slice(0, 44) })
   await publish(replier, 'Reply with an unavailable parent', { name: 'Replier', reply: 'a'.repeat(43) + '=' })
@@ -287,7 +342,6 @@ try {
     }
     await page.setViewportSize({ width: 390, height: 844 })
   }
-  browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
   // Signed-out static profile uses the same reply card, before client sync.
   const staticContext = await browser.newContext({ viewport: { width: 390, height: 844 },
     isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block', javaScriptEnabled: false })
@@ -327,13 +381,6 @@ try {
   await videoContext.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
   await verifyYouTube(videoContext, await videoContext.newPage(), '/' + staticID(videoPost))
   await videoContext.close()
-  async function signedInContext() {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', serviceWorkers: 'block' })
-    await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
-    await seedBrowserIdentity(context, origin, replier)
-    await context.routeWebSocket('**/*', route => route.close())
-    return context
-  }
   // Reproduce a phone's old cache: only signed push announcements are
   // available. Receipts/update/repo records cannot arrive through the
   // background archive until explicitly released.
@@ -924,6 +971,7 @@ try {
     await context.close()
   }
   console.log('Reply and public-message previews passed, including recipient navigation, signed message content, and mobile thread hashlinks with late ancestors.')
+  }
 } finally {
   await browser?.close()
   if (app && app.exitCode === null && app.signalCode === null) {

@@ -451,3 +451,44 @@ test('a video without a usable poster uses its server still in link previews', a
   assert(html.includes('<meta name="twitter:card" content="summary_large_image">'))
   assert((await read()).includes('<meta name="twitter:card" content="summary">'))
 })
+
+test('shared public posts render authorized versions and preserve conflicting saves at the original URL', async t => {
+  const dataDir = await fs.mkdtemp(join(tmpdir(), 'shared-post-'))
+  t.after(() => fs.rm(dataDir, { recursive: true, force: true }))
+  const owner = await an.gen()
+  const writer = await an.gen()
+  const stranger = await an.gen()
+  let time = Date.now()
+  const clock = t.mock.method(Date, 'now', () => time++)
+  const post = await protocol.compose(owner, 'Original shared body')
+  const earlier = await protocol.compose(owner, 'Previous owner edit', { edit: post.id })
+  const grant = await protocol.compose(owner, 'Previous owner edit', {
+    edit: post.id, editBase: earlier.id, writers: [writer.slice(0, 44)],
+  })
+  const base = { edit: post.id, editBase: grant.id, writerGrant: grant.id }
+  const first = await protocol.compose(writer, 'First writer save', { ...base, name: 'Writer <one>' })
+  const second = await protocol.compose(writer, 'Concurrent writer save', base)
+  const forged = await protocol.compose(stranger, 'Unauthorized writer save', base)
+  const revoked = await protocol.compose(owner, 'Accepted writer body', {
+    ...base, editBase: first.id, writers: [],
+  })
+  const late = await protocol.compose(writer, 'Save under the old writer list', { ...base, editBase: second.id })
+  clock.mock.restore()
+  const records = [late, forged, first, second, revoked, grant, earlier, post]
+  const archive = await createApplicationBackend({ dataDir: join(dataDir, 'archive') })
+  for (const record of records) {
+    const response = await archive.handleRequest(new Request(origin + '/api/application', { method: 'POST', body: JSON.stringify(record) }))
+    assert.equal(response.status, 200)
+  }
+  const share = await createPublicShare({ origin, dataDir, readRecords: archive.readRecords })
+  const response = await share(new Request(origin + '/' + webID(post.id)))
+  assert.equal(response.status, 200)
+  const html = await response.text()
+  assert.match(html, /og:description" content="Accepted writer body/)
+  assert.match(html, /Writer &lt;one&gt;/)
+  assert.match(html, /Conflicting save/)
+  assert.match(html, /Concurrent writer save/)
+  assert.match(html, /Save under the old writer list/)
+  assert.match(html, /Original shared body/)
+  assert.doesNotMatch(html, /Unauthorized writer save/)
+})

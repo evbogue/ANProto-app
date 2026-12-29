@@ -24,7 +24,7 @@ import { SocialActions } from './SocialActions'
 const actionClass = 'max-sm:px-1.5 text-muted-foreground hover:bg-accent focus-visible:bg-accent dark:hover:bg-accent'
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, openReaction, onReactionClosed, onChooseReaction, collapseBody = false, gitGroup }) {
+export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, conflicts, canEdit, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, openReaction, onReactionClosed, onChooseReaction, collapseBody = false, gitGroup }) {
   const [dialog, setDialog] = useState(null)
   const [gitExpanded, setGitExpanded] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -90,7 +90,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {!concealed && hasActivity > 0 && <DropdownMenuItem onSelect={() => showActivity(null)}>Post activity</DropdownMenuItem>}
-            {own && !git && !concealed && !readOnly && <DropdownMenuItem disabled={composeDisabled} onSelect={() => onCompose('edit', post, latest.parsed.body)}>Edit</DropdownMenuItem>}
+            {canEdit && !git && !concealed && !readOnly && <DropdownMenuItem disabled={composeDisabled} onSelect={() => onCompose('edit', post, latest.parsed.body)}>Edit</DropdownMenuItem>}
             {videoHref && <DropdownMenuItem asChild>
               <a href={videoHref} target="_blank" rel="noopener noreferrer">Direct video link</a>
             </DropdownMenuItem>}
@@ -120,13 +120,14 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
         }} {...(dialog !== 'history' && { 'aria-describedby': undefined })}>
           <DialogHeader>
             <DialogTitle>{dialog === 'activity' ? 'Post activity' : dialog === 'raw' ? 'Raw' : 'Edit history'}</DialogTitle>
-            {dialog === 'history' && <DialogDescription>Signed versions from the original author.</DialogDescription>}
+            {dialog === 'history' && <DialogDescription>Signed versions and their writers.</DialogDescription>}
           </DialogHeader>
           {dialog === 'history' && (
             <ol className="max-h-[60vh] space-y-4 overflow-auto">
               {[...versions, post].map(version => (
                 <li key={version.id} className="border-b pb-3">
-                  <p className="text-sm text-muted-foreground"><time dateTime={new Date(version.timestamp).toISOString()} title={dateFormat.format(version.timestamp)}>{human(version.timestamp)}</time>{version === post && ' · Original'}</p>
+                  <p className="text-sm text-muted-foreground"><time dateTime={new Date(version.timestamp).toISOString()} title={dateFormat.format(version.timestamp)}>{human(version.timestamp)}</time>{' · '}<a href={authorHref(version.author)}>{authorName(version)}</a>
+                    {version === post && ' · Original'}{conflicts?.has(version.id) && ' · Conflicting save'}</p>
                   <PostBody body={version.parsed.body} />
                 </li>
               ))}
