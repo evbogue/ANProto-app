@@ -1,4 +1,4 @@
-import { BookOpen, KeyRound, MessagesSquare, Users } from 'lucide-react'
+import { BookOpen, KeyRound, Lock, MessagesSquare, PenLine, Users } from 'lucide-react'
 import { TryAnproto } from './TryAnproto'
 import { AnprotoMark } from './AnprotoMark'
 import { Button } from '@/components/ui/button'
@@ -46,6 +46,29 @@ export function About({ identity, onChooseKey }) {
             </p>
           </CardContent>
         </Card>
+        <Card>
+          <CardContent className="space-y-2">
+            <Lock aria-hidden="true" className="size-5 text-muted-foreground" />
+            <h2 className="font-semibold">Private messaging with DMLS</h2>
+            <p className="text-sm text-muted-foreground">
+              Private conversations are end-to-end encrypted using Distributed MLS (DMLS).
+              Each device sends through its own encrypted group. People invited later can read
+              new messages, while earlier messages stay on the devices that received them.
+            </p>
+            <a className="text-sm underline underline-offset-2" href="https://datatracker.ietf.org/doc/html/draft-xue-distributed-mls-02">Distributed MLS draft</a>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="space-y-2">
+            <PenLine aria-hidden="true" className="size-5 text-muted-foreground" />
+            <h2 className="font-semibold">Collaborative messaging</h2>
+            <p className="text-sm text-muted-foreground">
+              Add writers to a public post or a private message so it can grow into a shared document.
+              The original author stays on the message. Edit history shows who changed it and preserves
+              conflicting saves for review.
+            </p>
+          </CardContent>
+        </Card>
       </div>
       <Card>
         <CardContent className="space-y-2">
@@ -59,7 +82,7 @@ export function About({ identity, onChooseKey }) {
       </Card>
       <p className="text-sm text-muted-foreground">
         You can browse without creating an identity. Create an account when you're ready to post.
-        Posts are public and can be copied, so keep private information out of them.
+        Public posts can be copied by anyone.
       </p>
     </article>
   )

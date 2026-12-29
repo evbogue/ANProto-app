@@ -1,3 +1,4 @@
+import { HelpPopover } from './HelpPopover'
 import { GroupJoinRequest } from './PrivateJoinCode'
 import { canEditDocument, writerLimit } from '../../shared/client/document-revisions.js'
 import { ChoosePerson } from './ChoosePerson'
@@ -275,10 +276,14 @@ function PrivateConversation({ id, author, profiles, choose }) {
     <details className="border-t p-4 text-sm" open={thread.blockedEpoch || thread.rejoinPending || undefined}>
       <summary className="cursor-pointer text-muted-foreground">Request to rejoin</summary>
       <div className="space-y-3 pt-3">
-        <p className="text-muted-foreground">Send your rejoin code to the conversation owner.</p>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => run(async () => {
-          setRejoinCode(await requestRejoin(author, id))
-        }, false)}>Get rejoin code</Button>
+        <div className="flex items-center gap-1">
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => run(async () => {
+            setRejoinCode(await requestRejoin(author, id))
+          }, false)}>Get rejoin code</Button>
+          <HelpPopover label="About rejoining">
+            Send your rejoin code to the conversation owner and paste their approval here.
+          </HelpPopover>
+        </div>
         {rejoinCode && <Textarea readOnly value={rejoinCode} aria-label="Rejoin code" />}
         {area('Approval from the conversation owner', rejoinApproval, setRejoinApproval)}
         <Button disabled={busy || !rejoinApproval.trim()} onClick={async () => {
@@ -303,6 +308,12 @@ function PrivateConversation({ id, author, profiles, choose }) {
         {requesting ? 'Message requests' : heading || 'Private conversation'}
       </h1>
       <PrivateBadge />
+      {requesting ? <HelpPopover label="About message requests">
+        Accepting opens the conversation on this device. Declining sends no reply.
+      </HelpPopover> : <HelpPopover label="About private messages">
+        <p>Private messages are end-to-end encrypted. Members receive messages sent while they have access. Earlier messages stay on the devices that received them.</p>
+        <p>Message authors can give other members permission to edit. The original author stays on the message, and edits appear in its history.</p>
+      </HelpPopover>}
       {thread && <PrivateMembers thread={thread} author={author} profiles={profiles} devices={members} nameOf={memberName} group={group} busy={busy}
         onStartGroup={startGroup}
         onAdd={(people) => run(() => addPeople(author, id, people), false)}
@@ -323,11 +334,15 @@ function PrivateConversation({ id, author, profiles, choose }) {
           }, false)}>Review rejoin request</Button> : <>
             <p className="break-words font-medium">{rejoinReview.label} for {publicName(rejoinReview.author)}</p>
             {rejoinReview.requestedName !== undefined && <p className="break-words text-sm">Name in the request: {rejoinReview.requestedName || 'Unnamed device'}</p>}
-            <p className="text-xs text-muted-foreground">Confirm who sent the request before approving.</p>
-            <Button variant="outline" disabled={busy} onClick={() => run(async () => {
-              setRecoveryTicket(await approveRejoin(author, id, rejoinRequest.trim()))
-              setRejoinReview(null)
-            }, false)}>Approve rejoin request</Button>
+            <div className="flex items-center gap-1">
+              <Button variant="outline" disabled={busy} onClick={() => run(async () => {
+                setRecoveryTicket(await approveRejoin(author, id, rejoinRequest.trim()))
+                setRejoinReview(null)
+              }, false)}>Approve rejoin request</Button>
+              <HelpPopover label="About approving recovery">
+                Confirm who sent the request. Approval restores their device’s access to new messages.
+              </HelpPopover>
+            </div>
           </>}
           {recoveryTicket && <Textarea readOnly value={recoveryTicket} aria-label="Send this approval to the existing device" />}
           {error && <p role="alert">{error}</p>}
@@ -339,15 +354,19 @@ function PrivateConversation({ id, author, profiles, choose }) {
         <p role="status">{syncIssue?.missing
           ? 'The server no longer has this conversation. Your saved messages are still here. Start a new conversation to keep talking.'
           : syncIssue?.rejected && syncIssue.pending
-            ? 'The server rejected a send. Your message is still saved here. If retrying fails, recover the text below.'
+            ? 'Couldn’t send. Your message is saved on this device.'
           : syncIssue?.pending || thread?.deliveryError
-            ? 'Your message is saved on this device and still waiting to send. ANProto retries while the conversation is open.'
+            ? 'Waiting to send. Your message is saved on this device.'
             : 'Couldn’t check for new messages. Check your connection and try again.'}</p>
         {!syncIssue?.missing && <Button variant="outline" size="sm" disabled={busy} onClick={() => run()}>Retry now</Button>}
       </div>}
       {recoveryNeeded && <details className={section}>
         <summary className="cursor-pointer font-medium">Recover unsent messages</summary>
-        <p className="text-sm text-muted-foreground">Copy this text into a new private message. The original stays here. Check the conversation before resending in case a previous attempt went through.</p>
+        <div className="flex justify-end">
+          <HelpPopover label="About recovering unsent messages">
+            Copy the text into a new private message. Check the conversation before resending in case a previous attempt went through.
+          </HelpPopover>
+        </div>
         {recoverable.map((item) => {
           const key = item.id || item.key
           return <div key={key} className="space-y-2">
@@ -365,12 +384,20 @@ function PrivateConversation({ id, author, profiles, choose }) {
           </div>
         })}
       </details>}
-      {!syncIssue && thread?.held?.some((row) => thread.logs[row.log]) && <p role="status">
-        Some messages are still catching up. If this continues after reconnecting, open Messages and choose New message to keep talking. Your saved history stays here.
-      </p>}
-      {thread?.blockedEpoch && <p role="status">{thread.left ? 'You left.' : thread.model.devices[thread.clientKey]?.retired
-        ? 'This device was inactive and needs to reconnect. Open ANProto on another of your devices in this conversation to rejoin automatically.'
-        : 'This device is no longer in the conversation. Ask for a new invitation to rejoin.'} Your saved messages are still here.</p>}
+      {!syncIssue && thread?.held?.some((row) => thread.logs[row.log]) && <div className="flex items-center gap-1">
+        <p role="status">Some messages are still catching up.</p>
+        <HelpPopover label="About messages catching up">
+          If this continues after reconnecting, you can start a new conversation from Messages. Your saved history stays here.
+        </HelpPopover>
+      </div>}
+      {thread?.blockedEpoch && <div className="flex items-center gap-1">
+        <p role="status">{thread.left ? 'You left this conversation.' : 'This device no longer has access to new messages.'}</p>
+        <HelpPopover label="About restoring access">
+          {thread.model.devices[thread.clientKey]?.retired
+            ? 'Open ANProto on another of your devices in this conversation to reconnect automatically.'
+            : 'Open Members → Request to rejoin to ask the owner for access.'} Your saved messages stay here.
+        </HelpPopover>
+      </div>}
       {start && (
         <div role="status" className={section}>
           <p>
@@ -378,8 +405,11 @@ function PrivateConversation({ id, author, profiles, choose }) {
               ? `This invitation can't be delivered. Start again from ${thread.peerName || 'their'}${thread.peerName ? '’s' : ''} profile.`
               : start.ticket
                 ? `The invitation to ${thread.peerName || 'them'} hasn't been delivered yet. It will retry automatically.`
-                : `${thread.peerName || 'This person'} ${start.code === 'closed' ? "isn't accepting new private conversations" : "can't be reached yet"}. You can write now. ANProto will send your message when they become reachable while the app is open.`}
+                : `${thread.peerName || 'This person'} ${start.code === 'closed' ? "isn't accepting new private conversations" : "can't be reached yet"}.`}
           </p>
+          {!start.failed && !start.ticket && <HelpPopover label="About waiting invitations">
+            You can write now. ANProto sends your message when the recipient becomes reachable while the app is open.
+          </HelpPopover>}
           {start.error && !['not-enabled', 'closed'].includes(start.code) && <p className="text-sm text-muted-foreground">{start.error}</p>}
           {!start.failed && (
             <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => retryStart(author, id, inboxOf), false)}>
@@ -392,7 +422,6 @@ function PrivateConversation({ id, author, profiles, choose }) {
         <Button onClick={choose}>Choose identity</Button>
       ) : requesting ? (
         <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">People who started a conversation with you from your profile. Accepting joins with this device; declining sends nothing back.</p>
           {!requests.length && <p>No requests.</p>}
           {requests.map((request) => {
             // The name in the invitation is only a claim. Use their signed profile and show the key.
@@ -430,7 +459,6 @@ function PrivateConversation({ id, author, profiles, choose }) {
           <>
             <div className="flex min-w-0 flex-1 flex-col gap-3">
                 <h2 className="sr-only">Messages</h2>
-                {!messageCount && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Lock aria-hidden="true" className="size-4" />Only people in this conversation can read what you write here.</p>}
                 <ol aria-label="Private messages" className="space-y-3">
                   {thread.model.messages.flatMap((m, index) => {
                     const document = privateDocument(thread.model, m)

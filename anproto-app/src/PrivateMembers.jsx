@@ -9,6 +9,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { AuthorAvatar } from './AuthorAvatar'
 import { ChoosePerson } from './ChoosePerson'
 import { permalinkHref, shortPublicKey } from './messages'
+import { HelpPopover } from './HelpPopover'
 import { GroupJoinCode } from './PrivateJoinCode'
 import { PrivateTime } from './PrivateMessage'
 import { startOf } from './private-browser'
@@ -25,9 +26,9 @@ export function PrivateNotice({ entry, nameOf, owner, isGroup }) {
     removed: [UserMinus, `${nameOf(owner)} removed ${you ? 'you' : name}`],
     left: [LogOut, `${name} left`],
     title: [Pencil, `${nameOf(owner)} named the group “${entry.text}”`],
-    here: isGroup ? [Lock, 'You can’t see messages from before you were added.'] : [],
-    device: [Lock, 'This device was added. Earlier messages stay on your other devices.'],
-    returned: [Lock, 'You were added back. You can’t see messages sent while you were away.'],
+    here: isGroup ? [Lock, 'You joined'] : [],
+    device: [Lock, 'This device was added.'],
+    returned: [Lock, 'You rejoined'],
   }[entry.type] || []
   if (!text) return null
   return <p className="flex flex-wrap items-center justify-center gap-x-1.5 px-4 text-center text-xs text-muted-foreground">
@@ -72,8 +73,17 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
     </SheetTrigger>
     <SheetContent className="flex min-h-0 flex-col gap-0 overflow-y-auto">
       <SheetHeader>
-        <SheetTitle>Members</SheetTitle>
-        <SheetDescription>Only these people can read this conversation.</SheetDescription>
+        <div className="flex items-center gap-1">
+          <SheetTitle>Members</SheetTitle>
+          <HelpPopover label="About conversation members">
+            <p>Members can read messages sent while they have access.</p>
+            {direct ? <p>Add people starts a separate group. This conversation stays between the two of you.</p>
+              : <p>{manage ? 'You can invite or remove members.' : `Only ${nameOf(model.owner)} can add or remove people.`} New members only receive messages sent after they join.</p>}
+            <p>Your device name is visible to members of your private conversations.</p>
+            {group && manage && <p>Owners can archive a group to hide it.</p>}
+          </HelpPopover>
+        </div>
+        <SheetDescription className="sr-only">Manage conversation members and devices.</SheetDescription>
       </SheetHeader>
       {group && manage && <form className="flex items-end gap-2 px-4 pb-3" onSubmit={async (event) => {
         event.preventDefault()
@@ -87,9 +97,6 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
       </form>}
       {canAdd && <div className="px-4 pb-2">
         <Button variant="outline" className="w-full justify-start" disabled={busy} onClick={() => setAdding(true)}><UserPlus aria-hidden="true" />Add people</Button>
-        <p className="pt-2 text-xs text-muted-foreground">{direct
-          ? 'Starts a new group. This conversation stays between the two of you.'
-          : 'New members can read what is sent after you add them, never earlier messages.'}</p>
       </div>}
       <ul aria-label="Members" className="px-4">
         {keys.map((key) => {
@@ -125,7 +132,6 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
                 <Input aria-label="Name this device in private conversations" placeholder="Name this device" maxLength={deviceNameLimit}
                   value={deviceName ?? (model.devices[thread.clientKey]?.name || '')} onChange={(event) => setDeviceName(event.target.value)} />
                 {deviceName !== null && <Button type="submit" size="sm" disabled={busy}>Save device name</Button>}
-                {deviceName !== null && <p className="w-full text-xs text-muted-foreground">Visible to members of your private conversations.</p>}
               </form>}
             </div>
             {(removable || (own && !thread.blockedEpoch && others.length > 0)) && <DropdownMenu>
@@ -146,12 +152,11 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
           </li>
         })}
       </ul>
-      {!direct && !thread.blockedEpoch && (author !== model.owner
-        ? <div className="px-4 pt-3"><Button variant="outline" className="w-full justify-start text-destructive" disabled={busy} onClick={() => setLeaving(true)}>
-            <LogOut aria-hidden="true" />Leave group
-          </Button></div>
-        : group && <p className="px-4 py-2 text-xs text-muted-foreground">Owners can’t leave. Archive the group to hide it.</p>)}
-      {!manage && !direct && !thread.blockedEpoch && <p className="px-4 py-2 text-xs text-muted-foreground">Only {nameOf(model.owner)} can add or remove people.</p>}
+      {!direct && !thread.blockedEpoch && author !== model.owner && (
+        <div className="px-4 pt-3"><Button variant="outline" className="w-full justify-start text-destructive" disabled={busy} onClick={() => setLeaving(true)}>
+          <LogOut aria-hidden="true" />Leave group
+        </Button></div>
+      )}
       {(manage || rejoin) && <div className="mt-auto">
         {group && manage && <GroupJoinCode author={author} id={thread.id} profiles={profiles} />}
         {manage && <details className="border-t p-4 text-sm">
