@@ -383,6 +383,7 @@ export async function sendMessage(author, id, event) {
       await db.put('threads', t, id)
     }
     if (waiting(t)) {
+      if (event.type === 'message-revision' || event.writers?.length) throw Error('Writer access is available when the recipient joins.')
       return api.send(id, { ...event, type: 'queue', key: queueKey() })
     }
     if (queuedIn(t.model).length) await api.sendQueued(id)

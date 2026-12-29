@@ -1,3 +1,6 @@
+import { canEditDocument, writerLimit } from '../../shared/client/document-revisions.js'
+import { ChoosePerson } from './ChoosePerson'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -12,7 +15,7 @@ import { peopleNames } from './private-names'
 import { PrivateMembers, PrivateNotice } from './PrivateMembers'
 import { PrivateBadge, PrivateMessage } from './PrivateMessage'
 import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, joinWithTicket, leaveThread, inviteByCode, requestRejoin, renamePrivateDevice, reviewRejoin, approveRejoin, rejoinWithTicket, isGroup, othersIn, startOf } from './private-browser'
-import { devicesOf, enrolled, privateMessageLimit, queuedIn } from './private-events'
+import { devicesOf, enrolled, privateMessageLimit, queuedIn, privateDocument, privateWriters } from './private-events'
 
 const field = 'w-full rounded-md border bg-background p-2'
 const section = 'space-y-3 rounded-lg border p-4'
@@ -35,10 +38,13 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
     }
   })
   const [message, setMessage] = useState(saved.message || '')
+  const [draftWriters, setDraftWriters] = useState(saved.writers || [])
+  const [writerPicker, setWriterPicker] = useState(null)
+  const [editing, setEditing] = useState(null)
   const [reply, setReply] = useState(saved.reply || null)
   useEffect(() => {
-    if (author) sessionStorage.setItem(inputKey, JSON.stringify({ message, reply }))
-  }, [author, inputKey, message, reply])
+    if (author) sessionStorage.setItem(inputKey, JSON.stringify({ message, reply, writers: draftWriters }))
+  }, [author, inputKey, message, reply, draftWriters])
   const [recipient, setRecipient] = useState('')
   const [offer, setOffer] = useState('')
   const [ticket, setTicket] = useState('')
@@ -84,13 +90,15 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
     }
     return [...byEmoji].sort(([a, x], [b, y]) => y.length - x.length || (a < b ? -1 : 1))
   }
+  const draftEligible = thread ? privateWriters(thread.model, { author }) : []
+  const chosenWriters = draftWriters.filter(key => draftEligible.includes(key))
   const replyContext = (target) => {
     if (!target) return undefined
     const parent = thread.model.messages.find((m) => m.id === target)
     if (!parent) return { id: target, excerpt: 'From before you joined' , onOpen: () => {} }
     return {
       id: target, author: publicName(parent.author), image: profileOf(parent.author)?.image?.value,
-      excerpt: parent.text.replace(/\s+/g, ' ').trim().slice(0, 160),
+      excerpt: (privateDocument(thread.model, parent).current?.parsed.body || parent.text).replace(/\s+/g, ' ').trim().slice(0, 160),
       onOpen: () => {
         const card = document.getElementById('private-' + target)
         card?.scrollIntoView({ block: 'center' })
@@ -128,12 +136,50 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
     setSending(true)
     setError('')
     try {
-      setThread(await sendMessage(author, id, { type: 'message', text: message, reply: reply?.id }))
+      setThread(await sendMessage(author, id, { type: 'message', text: message, reply: reply?.id, ...(chosenWriters.length && { writers: chosenWriters }) }))
       setMessage('')
+      setDraftWriters([])
       setReply(null)
     } catch (e) { setError(e.message) } finally {
       setSending(false)
       requestAnimationFrame(() => composer.current?.focus())
+    }
+  }
+  async function revise(target, base, policy, changes) {
+    const result = await sendMessage(author, id, {
+      type: 'message-revision', target: target.id, editBase: base?.id || target.id,
+      ...(policy && { writerGrant: policy.id }), ...changes,
+    })
+    setThread(result)
+  }
+  async function saveWriters(selection) {
+    const writers = selection.map(person => person.key)
+    if (!writerPicker.target) {
+      setDraftWriters(writers)
+      setWriterPicker(null)
+      return
+    }
+    const { target, base, policy } = writerPicker
+    const initial = policy?.parsed.writers || []
+    try {
+      if (initial.length !== writers.length || initial.some(key => !writers.includes(key))) {
+        await revise(target, base, policy, { writers, text: base?.parsed.body || target.text })
+      }
+      setWriterPicker(null)
+    } catch (error) {
+      toast.error(error.message)
+    }
+  }
+  async function saveRevision(event) {
+    event.preventDefault()
+    setSending(true)
+    try {
+      await revise(editing.target, editing.base, editing.policy, { text: editing.text })
+      setEditing(null)
+    } catch (error) {
+      toast.error(error.message)
+    } finally {
+      setSending(false)
     }
   }
   const refresh = useCallback(async () => {
@@ -434,14 +480,24 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                 <h2 className="sr-only">Messages</h2>
                 {!messageCount && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Lock aria-hidden="true" className="size-4" />Only people in this conversation can read what you write here.</p>}
                 <ol aria-label="Private messages" className="space-y-3">
-                  {thread.model.messages.flatMap((m, index) => [...noticesAt(index),
-                    <li key={m.id}>
-                      <PrivateMessage message={m} waiting={unsent.has(m.id)} delivery={unsent.has(m.id) ? 'Waiting to send' : recoveredIds.has(m.id) ? 'Recovered unsent text' : m.author === author ? 'Sent to server' : undefined} name={publicName(m.author)} image={profileOf(m.author)?.image?.value}
+                  {thread.model.messages.flatMap((m, index) => {
+                    const document = privateDocument(thread.model, m)
+                    const { current: base, policy } = document
+                    const eligible = privateWriters(thread.model, m)
+                    const writers = (policy?.parsed.writers || []).filter(key => eligible.includes(key))
+                    const isOwner = m.author === author
+                    const canEdit = canEditDocument(m, policy, author) && (isOwner || eligible.includes(author))
+                    const canManage = isOwner && (eligible.length > 0 || Boolean(policy?.parsed.writers.length))
+                    return [...noticesAt(index), <li key={m.id}>
+                      <PrivateMessage message={m} document={document} writers={writers} nameFor={publicName}
+                        waiting={unsent.has(m.id)} delivery={unsent.has(m.id) || unsent.has(base?.id) ? 'Waiting to send' : recoveredIds.has(m.id) ? 'Recovered unsent text' : m.author === author ? 'Sent to server' : undefined} name={publicName(m.author)} image={profileOf(m.author)?.image?.value}
                         profiles={profiles} identity={author} reactions={reactionsTo(m.id)} replyContext={replyContext(m.reply)}
-                        disabled={thread.blockedEpoch || uninvited} onReact={react}
-                        onReply={(target) => { setReply(target); composer.current?.focus() }} />
-                    </li>,
-                  ])}
+                        disabled={thread.blockedEpoch || uninvited || sending} onReact={react}
+                        onManageWriters={canManage ? () => setWriterPicker({ target: m, base, policy, eligible, initial: writers }) : undefined}
+                        onEdit={canEdit ? () => setEditing({ target: m, base, policy, text: base?.parsed.body || m.text }) : undefined}
+                        onReply={(target) => { setReply({ ...target, text: base?.parsed.body || target.text }); composer.current?.focus() }} />
+                    </li>]
+                  })}
                   {noticesAt(thread.model.messages.length)}
                   {queued.map(({ key, text, reply, at }) => (
                     <li key={key}>
@@ -461,6 +517,13 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
                         <Button variant="ghost" size="icon-xs" aria-label="Cancel reply" title="Cancel reply" onClick={() => setReply(null)}><X /></Button>
                       </p>
                     )}
+                    {draftEligible.length > 0 && <div className="flex flex-wrap items-center gap-2">
+                      <Button type="button" variant="outline" size="sm" disabled={!canCompose || sending}
+                        onClick={() => setWriterPicker({ eligible: draftEligible, initial: chosenWriters })}>
+                        {chosenWriters.length ? 'Manage writers' : 'Add writers'}
+                      </Button>
+                      {chosenWriters.length > 0 && <span className="text-sm text-muted-foreground">{chosenWriters.map(publicName).join(', ')}</span>}
+                    </div>}
                     <Textarea ref={composer} rows={1} className="max-h-40 min-h-10 resize-none" aria-label="Message" value={message} readOnly={sending} disabled={!canCompose}
                       placeholder={heading ? `Send private message to ${heading}…` : 'Send private message…'}
                       onChange={(event) => setMessage(event.target.value)}
@@ -481,6 +544,25 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
           </>
         )
       )}
+      {writerPicker && <ChoosePerson title={writerPicker.target ? 'Manage writers' : 'Add writers'}
+        description="Choose who can edit this message. Only members who already have access can be writers."
+        identity={author} profiles={profiles} nameFor={publicName} writerSelection eligible={writerPicker.eligible}
+        initialKeys={writerPicker.initial} selectionLimit={writerLimit}
+        actions={[{ label: writerPicker.target ? 'Save writers' : 'Done', allowEmpty: true, run: saveWriters }]}
+        onClose={() => setWriterPicker(null)} />}
+      <Dialog open={Boolean(editing)} onOpenChange={open => { if (!open && !sending) setEditing(null) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit private message</DialogTitle>
+            <DialogDescription>People in this conversation can see the revision and its author.</DialogDescription>
+          </DialogHeader>
+          {editing && <form className="space-y-3" onSubmit={saveRevision}>
+            <Textarea aria-label="Edit private message" value={editing.text} maxLength={privateMessageLimit}
+              onChange={event => setEditing({ ...editing, text: event.target.value })} readOnly={sending} rows={5} />
+            <Button type="submit" disabled={sending || !editing.text.trim()}>Save revision</Button>
+          </form>}
+        </DialogContent>
+      </Dialog>
     </section>
   )
 }

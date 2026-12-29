@@ -1,3 +1,4 @@
+import { canEditDocument, documentRevisions, validWriters } from '../../shared/client/document-revisions.js'
 import { validEmoji } from '../../shared/client/interactions.js'
 
 // What a conversation means, once its Send Groups are decrypted. Send Groups have
@@ -33,7 +34,7 @@ function updateDeviceName(device, name, at) {
 export function newThread(owner) {
   return {
     owner, people: { [owner]: { on: true, at: 0, off: 0 } }, devices: {}, roles: {},
-    messages: [], reactions: [], unreacted: {}, notices: [], joined: {}, count: 0, queued: {}, unqueued: {},
+    messages: [], revisions: {}, reactions: [], unreacted: {}, notices: [], joined: {}, count: 0, queued: {}, unqueued: {},
   }
 }
 export function notice(thread, entry) {
@@ -109,6 +110,38 @@ function mergeDevices(thread, sender, devices, trusted) {
 export const privateMessageLimit = 16000
 const validMessage = (text) => typeof text === 'string' && text.length <= privateMessageLimit && Boolean(text.trim())
 const queueKey = /^[a-f0-9]{64}$/
+const isPrivateRevisionId = id => typeof id === 'string' && queueKey.test(id)
+const asRevision = ({ id, author, at, text, target, editBase, writerGrant, writers }) => ({
+  id, author, timestamp: at ?? 0,
+  parsed: { body: text, edit: target, editBase, writerGrant, writers },
+})
+
+export function privateWriters(thread, message) {
+  return [...new Set(devicesOf(thread).map(device => device.author))].filter(author =>
+    author !== message.author && thread.people[author].at <= (message.at ?? Infinity))
+}
+
+export function privateDocument(thread, message) {
+  return documentRevisions(asRevision(message), (thread.revisions?.[message.id] || []).map(asRevision), isPrivateRevisionId)
+}
+
+export function canSendPrivateRevision(thread, author, event) {
+  if (event.type === 'message' && event.writers !== undefined) {
+    return validWriters(event.writers, author) && event.writers.every(key => privateWriters(thread, { author }).includes(key))
+  }
+  if (event.type !== 'message-revision') return true
+  const message = thread.messages.find(row => row.id === event.target)
+  if (!message) return false
+  const { policy, current, versions } = privateDocument(thread, message)
+  if (!canEditDocument(message, policy, author) || event.writerGrant !== policy?.id) return false
+  if (author !== message.author && !privateWriters(thread, message).includes(author)) return false
+  if (event.writers !== undefined) {
+    return author === message.author && event.editBase === (current?.id || message.id) &&
+      validWriters(event.writers, author) && event.writers.every(key => privateWriters(thread, message).includes(key))
+  }
+  return event.editBase === message.id || versions.some(row => row.id === event.editBase)
+}
+
 export const queuedIn = (thread) =>
   Object.entries(thread.queued).map(([key, item]) => ({ key, ...item })).sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1))
 function queue(thread, key, { text, reply, at }) {
@@ -167,11 +200,20 @@ export function applyEvent(thread, from, event, id) {
     return true
   }
   if (event.type === 'message') {
-    if (!validMessage(event.text)) return false
+    if (!validMessage(event.text) || (event.writers !== undefined && !validWriters(event.writers, author))) return false
     if (from.trusted && event.key) unqueue(thread, event.key)
     if (thread.messages.some((message) => message.id === id)) return false
-    thread.messages.push({ id, author, text: event.text, reply: typeof event.reply === 'string' ? event.reply : null, at, n: ++thread.count })
+    thread.messages.push({ id, author, text: event.text, ...(event.writers?.length && { writers: event.writers }), reply: typeof event.reply === 'string' ? event.reply : null, at, n: ++thread.count })
     thread.messages.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
+  } else if (event.type === 'message-revision') {
+    const { target, editBase, writerGrant, text, writers } = event
+    if (!isPrivateRevisionId(target) || !isPrivateRevisionId(editBase) ||
+      (writerGrant !== undefined && !isPrivateRevisionId(writerGrant)) || !validMessage(text) ||
+      (writers !== undefined && !validWriters(writers, author))) return false
+    // The original and its revisions can arrive from different send groups.
+    const revisions = ((thread.revisions ||= {})[target] ||= [])
+    if (revisions.some(row => row.id === id)) return false
+    revisions.push({ id, author, at, target, editBase, writerGrant, text, writers })
   } else if (event.type === 'reaction') {
     // Its message may still be on the way from another Send Group.
     const { target, emoji, active } = event

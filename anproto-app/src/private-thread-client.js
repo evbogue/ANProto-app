@@ -1,6 +1,6 @@
 import { an } from '../../shared/vendor/anproto/an.js'
 import * as mls from './private-mls.js'
-import { newThread, applyEvent, enrolled, devicesOf, notice, snapshot, queuedIn } from './private-events.js'
+import { newThread, applyEvent, enrolled, devicesOf, notice, snapshot, queuedIn, canSendPrivateRevision } from './private-events.js'
 
 const day = 86400000
 const renewAfter = day // A sender renews its keys before writing if they are older than this,
@@ -365,7 +365,8 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       const at = tick(t)
       content = { type: 'state', people: { [author]: { on: false, left: true, at, off: at } } }
     } else if (content.type === 'reaction' && !t.model.messages.some((message) => message.id === content.target)) throw denied()
-    else if (!['message', 'reaction', 'joined', 'queue', 'unqueue', 'device-name'].includes(content.type) ||
+    else if (!['message', 'message-revision', 'reaction', 'joined', 'queue', 'unqueue', 'device-name'].includes(content.type) ||
+        !canSendPrivateRevision(t.model, author, content) ||
         !applyEvent(structuredClone(t.model), { author, key: clientKey, trusted: true }, { at: Date.now(), ...content }, 'preview')) throw denied()
     // Someone else is here now, so nothing may wait where they could read it.
     if (content.type === 'queue' && Object.keys(t.model.roles).length) content = { ...content, type: 'message' }

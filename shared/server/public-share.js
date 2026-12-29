@@ -422,9 +422,11 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
         gitRepoName: gitRecords.get(gitRepositoryId(item))?.parsed?.name,
         parsed: edit ? { ...item.parsed, body: edit.parsed.body } : item.parsed,
         edited: Boolean(edit),
+        editor: edit && edit.author !== item.author ? displayName(edit) : null,
         versions,
         originalBody: item.parsed.body,
         conflicts: documentOf(item).conflicts,
+        writers: documentOf(item).policy?.parsed.writers,
         activity: summarize(interactions.get(item.id)),
         directReplies: byParent.get(webID(item.id)) || [],
         activityBody: row => homepage && webID(row.author) !== homepageAuthor

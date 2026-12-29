@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { privateOrder } from '../../shared/server/private-order.js'
 import { an } from '../../shared/vendor/anproto/an.js'
 import { newClient, newPackage, deviceKeys } from './private-mls.js'
-import { devicesOf } from './private-events.js'
+import { applyEvent, devicesOf, privateDocument } from './private-events.js'
 import { threadClient } from './private-thread-client.js'
 
 function relay(t) {
@@ -262,4 +262,53 @@ test('a relay rejection after saving leaves one message for retry', async (t) =>
   a.drop = null
   assert.deepEqual(await texts(a, id), ['Keep my message'])
   assert.equal(state(a, id).out.length, 0)
+})
+
+test('private writers can revise messages without exposing them to the relay or new members', async t => {
+  const net = relay(t)
+  const owner = await net.device(), writer = await net.device(), observer = await net.device()
+  const { id } = await owner.api.create()
+  await add(owner, id, writer)
+  await settle(id, owner, writer)
+  await add(owner, id, observer)
+  await settle(id, owner, writer, observer)
+  let model = (await say(owner, id, 'Private document original')).model
+  const original = model.messages.at(-1)
+  await settle(id, owner, writer, observer)
+  const edit = { type: 'message-revision', target: original.id, editBase: original.id }
+  await assert.rejects(writer.api.send(id, { ...edit, text: 'Too early' }), /unavailable/)
+  model = (await owner.api.send(id, { ...edit, writers: [writer.author], text: original.text })).model
+  const grant = privateDocument(model, original).policy.id
+  await settle(id, owner, writer, observer)
+  const base = { ...edit, editBase: grant, writerGrant: grant }
+  await assert.rejects(observer.api.send(id, { ...base, text: 'Unauthorized' }), /unavailable/)
+
+  writer.offline = true
+  await writer.api.send(id, { ...base, text: 'Private competing writer revision' })
+  await owner.api.send(id, { ...base, text: 'Private owner revision' })
+  writer.offline = false
+  await settle(id, owner, writer, observer)
+  const docs = [owner, writer, observer].map(device => privateDocument(state(device, id).model, original))
+  for (const document of docs) {
+    assert.equal(document.current.id, docs[0].current.id)
+    assert.equal(document.conflicts.size, 1)
+    assert.equal(document.versions.length, 3)
+  }
+  const accepted = docs[0].current
+  await owner.api.send(id, { ...base, editBase: accepted.id, writers: [], text: accepted.parsed.body })
+  await settle(id, owner, writer, observer)
+  await assert.rejects(writer.api.send(id, { ...base, text: 'Revoked' }), /unavailable/)
+  const revisedModel = state(owner, id).model
+  assert.equal(revisedModel.messages[0].id, original.id)
+  const reordered = { ...structuredClone(revisedModel), messages: [], revisions: {} }
+  for (const row of [...revisedModel.revisions[original.id]].reverse()) {
+    applyEvent(reordered, { author: row.author }, { ...row, type: 'message-revision' }, row.id)
+  }
+  applyEvent(reordered, { author: owner.author }, { type: 'message', at: original.at, text: original.text }, original.id)
+  assert.equal(privateDocument(reordered, original).current.id, privateDocument(revisedModel, original).current.id)
+  const late = await net.device()
+  await add(owner, id, late)
+  await settle(id, owner, writer, observer, late)
+  assert.equal(state(late, id).model.messages.length, 0)
+  assert(!JSON.stringify(net.bodies).includes('Private competing writer revision'))
 })

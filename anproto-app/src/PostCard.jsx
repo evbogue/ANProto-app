@@ -2,7 +2,7 @@ import '../../shared/client/ui/git-feed.css'
 import { ActivityPanel } from './ActivityPanel'
 import { ReactionStrip } from './ReactionStrip'
 import { human } from '../../shared/client/ui/format.js'
-import { useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useId, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { gitHref } from './git-route.js'
 import { ArrowRight, ChevronDown, ChevronRight, ChevronUp, CodeXml, Copy, Ellipsis, GitBranch, GitCommitHorizontal, ShieldCheck } from 'lucide-react'
@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { authorHref, authorName, permalinkHref } from './messages'
+import { authorHref, authorName, permalinkHref, shortPublicKey } from './messages'
 import { useGitFeedSummary } from './git-feed-summary'
 import { gitRepositoryDisplayName, gitCardLinks, gitCardType, gitFeedRows } from './git-records'
 import { MessageAuthorHeader } from './MessageAuthorHeader'
@@ -24,7 +24,7 @@ import { SocialActions } from './SocialActions'
 const actionClass = 'max-sm:px-1.5 text-muted-foreground hover:bg-accent focus-visible:bg-accent dark:hover:bg-accent'
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, conflicts, canEdit, onWriters, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, openReaction, onReactionClosed, onChooseReaction, collapseBody = false, gitGroup }) {
+export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, conflicts, writers, canEdit, onWriters, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, openReaction, onReactionClosed, onChooseReaction, collapseBody = false, gitGroup }) {
   const [dialog, setDialog] = useState(null)
   const [gitExpanded, setGitExpanded] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -226,7 +226,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
                     historyTrigger.current = event.currentTarget
                     setDialog('history')
                   }}>
-                  edit <time dateTime={editedDate.toISOString()} title={dateFormat.format(editedDate)}>{human(latest.timestamp)}</time>
+                  {latest.author !== post.author ? 'Edited by ' + authorName(latest) : 'edit'} <time dateTime={editedDate.toISOString()} title={dateFormat.format(editedDate)}>{human(latest.timestamp)}</time>
                 </button>
               )}
             </>
@@ -236,6 +236,11 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
           <a className="min-w-0 truncate underline-offset-2 hover:underline focus-visible:underline"
             href={authorHref(recipientContext.id)}>To {recipientContext.name}</a>
         )}
+        {!concealed && writers?.length > 0 && <span className="break-words">
+          Writers · {writers.map((key, index) => <Fragment key={key}>{index > 0 && ', '}
+            <a className="underline-offset-2 hover:underline" href={permalinkHref(key)}>{profiles?.get(key)?.name?.value || shortPublicKey(key)}</a>
+          </Fragment>)}
+        </span>}
       </MessageAuthorHeader>
       <CardContent>
         {!concealed && replyContext && (

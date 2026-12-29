@@ -11,7 +11,7 @@ export function canEditDocument(post, policy, author) {
 
 const newestFirst = (a, b) => b.timestamp - a.timestamp || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
-export function documentRevisions(post, candidates = []) {
+export function documentRevisions(post, candidates = [], isRevisionId = isMessageHash) {
   const initialPolicy = validWriters(post.parsed.writers, post.author) ? post : undefined
   const records = new Map(candidates.filter(row => row.parsed.edit === post.id &&
     row.timestamp >= post.timestamp && typeof row.parsed.body === 'string' && row.parsed.body.trim())
@@ -25,8 +25,8 @@ export function documentRevisions(post, candidates = []) {
     const { editBase, writerGrant, writers } = row.parsed
     if (writers !== undefined && (row.author !== post.author || !validWriters(writers, post.author))) continue
     if (editBase === undefined && (writers !== undefined || writerGrant !== undefined)) continue
-    if (writerGrant !== undefined && !isMessageHash(writerGrant)) continue
-    if (editBase !== undefined && !isMessageHash(editBase)) continue
+    if (writerGrant !== undefined && !isRevisionId(writerGrant)) continue
+    if (editBase !== undefined && !isRevisionId(editBase)) continue
     const base = editBase ?? post.id
     if (!children.has(base)) children.set(base, [])
     children.get(base).push(row)

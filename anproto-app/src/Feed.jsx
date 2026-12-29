@@ -459,6 +459,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           collapseBody={routeKind !== 'message'}
           versions={messages.edits.get(post.id) || []}
           conflicts={messages.documents.get(post.id)?.conflicts}
+          writers={messages.documents.get(post.id)?.policy?.parsed.writers}
           canEdit={canEditDocument(post, messages.documents.get(post.id)?.policy, identity)}
           onWriters={() => openWriterPicker({ post })}
           replyCount={post.id === threadRoot?.id ? threadPostCount - 1
@@ -1133,7 +1134,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
       {writerPicker && writerPicker.identity === identity && (
         <ChoosePerson title={writerPicker.post ? 'Manage writers' : 'Add writers'}
           description="Writers can publish revisions to this public post."
-          profiles={profiles} latestActivity={latestActivity} identity={identity} publicSelection
+          profiles={profiles} latestActivity={latestActivity} identity={identity} writerSelection
           initialKeys={writerPicker.writers} selectionLimit={writerLimit}
           actions={[{ label: writerPicker.post ? 'Publish writer list' : 'Done', allowEmpty: true, run: saveWriters }]}
           onClose={() => setWriterPicker(null)} />

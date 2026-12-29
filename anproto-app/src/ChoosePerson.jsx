@@ -11,7 +11,7 @@ import { shortPublicKey } from './messages'
 const publicKey = /^[A-Za-z0-9+/]{43}=$/
 // Pick one person with `onChoose`, or several with `actions`: buttons that act on
 // everyone selected. `exclude` hides people who are already there.
-export function ChoosePerson({ title, description, profiles, latestActivity, identity, exclude = [], onChoose, onGroup, onEmpty, actions, onClose, initialKeys = [], publicSelection = false, selectionLimit = Infinity }) {
+export function ChoosePerson({ title, description, profiles, latestActivity, identity, exclude = [], onChoose, onGroup, onEmpty, actions, onClose, initialKeys = [], writerSelection = false, selectionLimit = Infinity, eligible, nameFor }) {
   const { follows } = useFollows(identity)
   const isActive = latestActivity && recentlyActive(latestActivity)
   const compare = latestActivity
@@ -28,18 +28,18 @@ export function ChoosePerson({ title, description, profiles, latestActivity, ide
   const person = (id) => {
     const profile = profiles?.get(id)
     const { inbox, accepts } = profile?.private?.value || {}
-    return { key: id, name: profile?.name?.value || shortPublicKey(id), image: profile?.image?.value, inbox, off: !publicSelection && accepts === 'none' }
+    return { key: id, name: profile?.name?.value || nameFor?.(id) || shortPublicKey(id), image: profile?.image?.value, inbox, off: !writerSelection && accepts === 'none' }
   }
   const [selected, setSelected] = useState(() => initialKeys.map(person))
   const people = []
-  for (const [id, profile] of profiles || []) {
-    const name = profile.name?.value
-    if (skip.has(id) || !name || (!publicSelection && isActive && !isActive(id))) continue
+  for (const id of eligible || profiles?.keys() || []) {
+    const name = profiles?.get(id)?.name?.value || (eligible && person(id).name)
+    if (skip.has(id) || !name || (!writerSelection && isActive && !isActive(id))) continue
     if (name.toLowerCase().includes(needle) || id.toLowerCase().includes(needle)) people.push(person(id))
   }
   people.sort((a, b) => a.off - b.off || compare(a, b))
   const pasted = query.trim()
-  if (publicKey.test(pasted) && !skip.has(pasted) && !people.some(({ key }) => key === pasted)) people.unshift(person(pasted))
+  if (publicKey.test(pasted) && (!eligible || eligible.includes(pasted)) && !skip.has(pasted) && !people.some(({ key }) => key === pasted)) people.unshift(person(pasted))
   const chosen = (key) => selected.some((item) => item.key === key)
   const toggle = (item) => {
     setSelected(chosen(item.key) ? selected.filter(({ key }) => key !== item.key) : [...selected, item])
@@ -78,11 +78,11 @@ export function ChoosePerson({ title, description, profiles, latestActivity, ide
         {opening && <p role="status" className="text-sm">Opening…</p>}
         {!people.length && <p role="status" className="text-sm">No matching people.</p>}
         {actions && <>
-          {publicSelection && selected.length > 0 && <ul aria-label="Selected writers" className="flex flex-wrap gap-1">
+          {writerSelection && selected.length > 0 && <ul aria-label="Selected writers" className="flex flex-wrap gap-1">
             {selected.map(item => <li key={item.key}><Button variant="outline" size="sm" disabled={opening}
               aria-label={'Remove ' + item.name} onClick={() => toggle(item)}>{item.name} ×</Button></li>)}
           </ul>}
-          {!publicSelection && selected.length > 0 && <p className="text-sm text-muted-foreground">Selected: {selected.map(({ name }) => name).join(', ')}</p>}
+          {!writerSelection && selected.length > 0 && <p className="text-sm text-muted-foreground">Selected: {selected.map(({ name }) => name).join(', ')}</p>}
           <div className="flex flex-wrap justify-end gap-2">
             {actions.map(({ label, variant, run, allowEmpty }) => <Button key={label} variant={variant} disabled={opening || (!allowEmpty && !selected.length)}
               onClick={() => open(() => run(selected))}>{label}</Button>)}
