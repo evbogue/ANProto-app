@@ -474,11 +474,13 @@ test('shared public posts render authorized versions and preserve conflicting sa
   })
   const late = await protocol.compose(writer, 'Save under the old writer list', { ...base, editBase: second.id })
   const initial = await protocol.compose(owner, 'Initially shared', { writers: [writer.slice(0, 44)] })
+  const untouched = await protocol.compose(owner, 'Granted, not edited', { writers: [writer.slice(0, 44)] })
+  const noop = await protocol.compose(writer, 'Granted, not edited', { edit: untouched.id, editBase: untouched.id, writerGrant: untouched.id })
   const initialEdit = await protocol.compose(writer, 'Revision to an initially shared post', {
     edit: initial.id, editBase: initial.id, writerGrant: initial.id,
   })
   clock.mock.restore()
-  const records = [late, forged, first, second, revoked, grant, earlier, post, initialEdit, initial]
+  const records = [late, forged, first, second, revoked, grant, earlier, post, initialEdit, initial, untouched, noop]
   const archive = await createApplicationBackend({ dataDir: join(dataDir, 'archive') })
   for (const record of records) {
     const response = await archive.handleRequest(new Request(origin + '/api/application', { method: 'POST', body: JSON.stringify(record) }))
@@ -489,6 +491,7 @@ test('shared public posts render authorized versions and preserve conflicting sa
   assert.equal(response.status, 200)
   const html = await response.text()
   assert.match(html, /og:description" content="Accepted writer body/)
+  assert(html.includes('<span class="collaborators"> with <a href="/' + webID(writer.slice(0, 44)) + '">'))
   assert.match(html, /Writer &lt;one&gt;/)
   assert.match(html, /Conflicting save/)
   assert.match(html, /Concurrent writer save/)
@@ -500,6 +503,8 @@ test('shared public posts render authorized versions and preserve conflicting sa
   assert.match(initialHTML, /Initially shared/)
   assert.match(initialHTML, /class="collaborators"> with /)
   assert.match(initialHTML, /class="edited">Edited/)
+  const untouchedHTML = await (await share(new Request(origin + '/' + webID(untouched.id)))).text()
+  assert.doesNotMatch(untouchedHTML, /class="collaborators"> with /)
 })
 
 test('a published draft has credits and a fresh permalink without private revision history', async t => {

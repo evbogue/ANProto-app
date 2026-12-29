@@ -1,3 +1,4 @@
+import { ComposerAction } from './ComposerAction'
 import { PrivatePublicationDialog } from './PrivatePublicationDialog'
 import { publicationReview } from './private-publication'
 import { HelpPopover } from './HelpPopover'
@@ -8,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
-import { Lock, Send, Users, X } from 'lucide-react'
+import { Lock, Send, UserPlus, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { AuthorAvatar } from './AuthorAvatar'
 import { recordEmoji } from './emoji-history'
@@ -476,7 +477,7 @@ function PrivateConversation({ id, author, profiles, choose }) {
                     const canEdit = canEditDocument(m, policy, author) && (isOwner || eligible.includes(author))
                     const canManage = isOwner && (eligible.length > 0 || Boolean(policy?.parsed.writers.length))
                     return [...noticesAt(index), <li key={m.id}>
-                      <PrivateMessage message={m} document={document} writers={writers} nameFor={publicName}
+                      <PrivateMessage message={m} document={document} nameFor={publicName}
                         waiting={unsent.has(m.id)} delivery={unsent.has(m.id) || unsent.has(base?.id) ? 'Waiting to send' : recoveredIds.has(m.id) ? 'Recovered unsent text' : undefined} name={publicName(m.author)} image={profileOf(m.author)?.image?.value}
                         profiles={profiles} identity={author} reactions={reactionsTo(m.id)} replyContext={replyContext(m.reply)}
                         disabled={thread.blockedEpoch || uninvited || sending} onReact={react}
@@ -528,11 +529,10 @@ function PrivateConversation({ id, author, profiles, choose }) {
                   <CardFooter className="justify-between gap-3 bg-transparent py-0">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="shrink-0 text-muted-foreground" title="Encrypted"><Lock aria-hidden="true" className="size-3.5" /><span className="sr-only">Encrypted</span></span>
-                      {draftEligible.length > 0 && <Button type="button" variant="ghost" size="sm" disabled={!canCompose || sending}
-                        aria-label={chosenWriters.length ? 'Manage writers' : 'Add writers'}
-                        className="min-w-0 justify-start" onClick={() => setWriterPicker({ eligible: draftEligible, initial: chosenWriters })}>
-                        <span className="truncate">{chosenWriters.length ? 'With ' + chosenWriters.map(publicName).join(', ') : 'Add writers'}</span>
-                      </Button>}
+                      {draftEligible.length > 0 && <ComposerAction icon={UserPlus}
+                        label={chosenWriters.length ? 'Manage writers' : 'Add writers'} disabled={!canCompose || sending}
+                        className={chosenWriters.length ? 'text-primary' : undefined}
+                        onClick={() => setWriterPicker({ eligible: draftEligible, initial: chosenWriters })} />}
                     </div>
                     <Button disabled={sending || !canCompose || !message.trim()} aria-label="Send message" onClick={submit}><Send aria-hidden="true" />Send</Button>
                   </CardFooter>

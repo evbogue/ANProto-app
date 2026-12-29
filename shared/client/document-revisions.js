@@ -65,5 +65,20 @@ export function documentRevisions(post, candidates = [], isRevisionId = isMessag
   }
   const conflicts = new Set(versions.filter(row => row.id !== current?.id && !superseded.has(row.id) &&
     (policy || row.parsed.editBase !== undefined)).map(row => row.id))
-  return { policy, current, textRevision, conflicts, versions: current ? [current, ...versions.filter(row => row !== current)] : [] }
+  // Writer grants express permission, not authorship. Follow the accepted
+  // revision's ancestry and credit only signed edits that changed its text.
+  // Retain contributors after revocation; don't credit no-ops or other branches.
+  function contributorsFor(version = current?.id || post.id) {
+    const contributors = new Set()
+    while (parents.has(version)) {
+      const row = records.get(version)
+      const parent = parents.get(version)
+      const base = parent === post.id ? post : records.get(parent)
+      if (row.author !== post.author && row.parsed.body !== base.parsed.body) contributors.add(row.author)
+      version = parent
+    }
+    return [...contributors].reverse()
+  }
+  return { policy, current, textRevision, conflicts, contributors: contributorsFor(), contributorsFor,
+    versions: current ? [current, ...versions.filter(row => row !== current)] : [] }
 }

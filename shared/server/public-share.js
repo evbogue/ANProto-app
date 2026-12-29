@@ -425,7 +425,7 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
         versions,
         originalBody: item.parsed.body,
         conflicts: documentOf(item).conflicts,
-        writers: documentOf(item).policy?.parsed.writers,
+        contributors: documentOf(item).contributors,
         activity: summarize(interactions.get(item.id)),
         directReplies: byParent.get(webID(item.id)) || [],
         activityBody: row => homepage && webID(row.author) !== homepageAuthor

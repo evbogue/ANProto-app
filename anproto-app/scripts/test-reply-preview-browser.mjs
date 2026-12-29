@@ -134,7 +134,10 @@ try {
     await ownerPage.getByRole('button', { name: 'New post', exact: true }).click()
     const composer = ownerPage.getByRole('dialog', { name: 'New post' })
     await composer.getByRole('textbox', { name: 'Message', exact: true }).fill('Shared from the start')
-    await composer.getByRole('button', { name: 'Add writers', exact: true }).click()
+    const writerAction = composer.getByRole('button', { name: 'Add writers', exact: true })
+    assert.equal(await writerAction.innerText(), '')
+    assert.equal(await writerAction.locator('svg').count(), 1)
+    await writerAction.click()
     const add = ownerPage.getByRole('dialog', { name: 'Add writers' })
     await selectWriter(add, 'Document writer')
     await add.getByRole('button', { name: 'Done', exact: true }).click()
@@ -150,6 +153,8 @@ try {
       for (const [post, policy] of [[shared, grant.id], [initial.id, initial.id]]) {
         await page.goto(origin + '/app#' + post)
         const card = page.getByRole('list', { name: 'Thread' }).locator('[data-slot="card"]')
+        await card.locator('[data-slot="card-title"]').first().waitFor()
+        assert.equal(await card.locator('[data-slot="card-title"]').getByText('Document writer', { exact: true }).count(), 0, 'permission alone does not credit the writer')
         await card.getByRole('button', { name: 'More message actions' }).click()
         assert.equal(await page.getByRole('menuitem', { name: 'Manage writers' }).count(), 0)
         await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
@@ -161,6 +166,7 @@ try {
         assert.equal(save.parsed.editBase, policy)
         assert.equal(save.parsed.edit, post)
         await card.getByText('Saved by the invited writer', { exact: true }).waitFor()
+        await card.locator('[data-slot="card-title"]').getByText('Document writer', { exact: true }).waitFor()
         assert.equal(new URL(page.url()).hash, '#' + post)
       }
     } finally {

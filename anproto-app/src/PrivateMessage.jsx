@@ -28,7 +28,7 @@ export function PrivateTime({ at }) {
 }
 
 // A public release is a separate post. The conversation keeps the draft and review.
-export function PrivateMessage({ message, document, writers = [], nameFor, name, image, profiles, identity, reactions = [], replyContext, disabled, waiting, delivery, onReply, onReact, onRemove, onEdit, onManageWriters, editForm, publication, reviewPending, onPublication }) {
+export function PrivateMessage({ message, document, nameFor, name, image, profiles, identity, reactions = [], replyContext, disabled, waiting, delivery, onReply, onReact, onRemove, onEdit, onManageWriters, editForm, publication, reviewPending, onPublication }) {
   const [details, setDetails] = useState(null)
   const [history, setHistory] = useState(false)
   const current = document?.current
@@ -39,7 +39,7 @@ export function PrivateMessage({ message, document, writers = [], nameFor, name,
     <article id={'private-' + message.id} tabIndex={-1} aria-label={'Private message from ' + name} className="scroll-mt-16 scroll-mb-40 rounded-xl focus-visible:outline-2">
       <Card size="sm" className={'min-w-0 gap-2' + (waiting ? ' opacity-75' : '')}>
         <MessageAuthorHeader name={name} image={image} href={permalinkHref(message.author)}
-          collaborators={writers.map(key => ({ key, name: nameFor(key) }))}
+          collaborators={document?.contributors?.map(key => ({ key, name: nameFor(key) }))}
           aside={replyContext ? <ReplyContext context={replyContext} className="reply-context-header" /> : undefined}>
           <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
             <PrivateTime at={message.at} />

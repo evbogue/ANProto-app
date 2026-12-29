@@ -20,7 +20,7 @@ export function MessageAuthorHeader({ name, image, href, className, aside, after
           {href ? <a className="hover:underline focus-visible:underline" href={href}>{name}</a> : name}
           {afterName}
           {collaborators?.length > 0 && <span className="break-words font-normal text-muted-foreground">
-            <span aria-hidden="true">{' with '}</span><span className="sr-only">{' Writers: '}</span>
+            <span aria-hidden="true">{' with '}</span><span className="sr-only">{' Contributors: '}</span>
             {collaborators.map(({ key, name, href }, index) => <Fragment key={key}>
               {index > 0 && ', '}
               {href ? <a className="underline-offset-2 hover:underline" href={href}>{name}</a> : name}

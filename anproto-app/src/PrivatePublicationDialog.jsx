@@ -21,7 +21,8 @@ export function PrivatePublicationDialog({ thread, message, document, author, na
   const [completed, setCompleted] = useState(null)
   const versions = [{ id: message.id, author: message.author, timestamp: message.at, parsed: { body: message.text } }, ...document.versions]
   const draft = versions.find(row => row.id === revision)
-  const names = review.writers.filter(key => credited.includes(key)).map(key => ({
+  const creditable = review.creditable(revision)
+  const names = creditable.filter(key => credited.includes(key)).map(key => ({
     author: key,
     name: nameFor(key).replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 80).trim() || key.slice(0, 12),
   }))
@@ -86,7 +87,7 @@ export function PrivatePublicationDialog({ thread, message, document, author, na
   const newPreview = preparing && !receipt && !published
   const displayed = receipt ? publicationReview(thread.model, message, document, receipt.proposal) : review
   const draftText = newPreview ? draft?.parsed.body : displayed.text
-  const credits = newPreview ? names : displayed.proposal?.credits
+  const credits = newPreview ? names : displayed.proposal?.credits.filter(credit => receipt || displayed.creditable(displayed.proposal.version).includes(credit.author))
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose() }}>
     <DialogContent className="max-h-[85svh] overflow-y-auto">
       <DialogHeader>
@@ -112,9 +113,9 @@ export function PrivatePublicationDialog({ thread, message, document, author, na
           <p className="text-sm font-medium">{nameFor(message.author)}{credits?.length ? ' with ' + credits.map(credit => credit.name).join(', ') : ''}</p>
           <PostBody body={draftText.trim()} quiet />
         </div>}
-        {newPreview && review.writers.length > 0 && <fieldset className="space-y-1 text-sm" disabled={busy}>
+        {newPreview && creditable.length > 0 && <fieldset className="space-y-1 text-sm" disabled={busy}>
           <legend className="font-medium">Public credits</legend>
-          {review.writers.map(key => <label className="flex items-center gap-2" key={key}>
+          {creditable.map(key => <label className="flex items-center gap-2" key={key}>
             <input type="checkbox" checked={credited.includes(key)} onChange={event =>
               setCredited(event.target.checked ? [...credited, key] : credited.filter(value => value !== key))} />
             {nameFor(key)}

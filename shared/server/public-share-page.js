@@ -285,7 +285,7 @@ function card(post, ctx, depth = null, gitGroup = null) {
   }
   return `<article class="card"><header class="card-header">
     <a class="avatar" href="/${webID(post.author)}" tabindex="-1" aria-hidden="true">${avatar}</a>
-    <div class="card-byline"><div class="${git?.byline ? 'git-push-byline' : ''}"><a class="author" href="/${webID(post.author)}">${escape(author)}</a>${git?.byline || ''}${post.writers?.length ? `<span class="collaborators"> with ${post.writers.map(key =>
+    <div class="card-byline"><div class="${git?.byline ? 'git-push-byline' : ''}"><a class="author" href="/${webID(post.author)}">${escape(author)}</a>${git?.byline || ''}${post.contributors?.length ? `<span class="collaborators"> with ${post.contributors.map(key =>
       `<a href="/${webID(key)}">${escape(authorProfiles[key]?.name || key.slice(0, 12))}</a>`).join(', ')}</span>` : ''}${credits.length ? `<span class="collaborators"> with ${credits.map(credit =>
       `<a href="/${webID(credit.author)}">${escape(credit.name)}</a>`).join(', ')}</span>` : ''}</div>
     <span class="card-meta"><a class="date" href="${escape(staticHref)}" aria-label="Posted ${escape(date.toUTCString())}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a>${post.edited ? ' · <span class="edited">Edited</span>' : ''}${post.recipient ? ` · <a class="recipient" href="/${webID(post.recipient.id)}">To ${escape(post.recipient.name)}</a>` : ''}</span></div>

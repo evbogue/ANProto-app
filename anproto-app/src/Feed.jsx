@@ -12,7 +12,7 @@ import { ChoosePerson } from './ChoosePerson'
 import { ChoosePeople, FollowButton } from './Following'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowLeft, KeyRound, MessagesSquare, Trash2, X } from 'lucide-react'
+import { ArrowLeft, KeyRound, MessagesSquare, Trash2, UserPlus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -20,7 +20,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Textarea } from '@/components/ui/textarea'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { ComposerAction } from './ComposerAction'
 import { usePostPages } from './hooks/use-post-pages'
 import { useThreadAnchor } from './hooks/use-thread-anchor'
 import { useOlderProfilePosts } from './hooks/use-older-profile-posts'
@@ -59,19 +59,6 @@ function isFeedConnectionError(error) {
 }
 const homeFeedDays = 30
 const homeFeedMaxAge = homeFeedDays * 24 * 60 * 60 * 1000
-
-function ComposerAction({ label, icon: Icon, ...props }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button type="button" variant="ghost" size="icon" aria-label={label} {...props}>
-          <Icon aria-hidden="true" />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  )
-}
 
 const recordSyncMode = document.querySelector('meta[name="anproto-record-sync"]')?.content
 const headsOnly = recordSyncMode === 'heads'
@@ -459,7 +446,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           collapseBody={routeKind !== 'message'}
           versions={messages.edits.get(post.id) || []}
           conflicts={messages.documents.get(post.id)?.conflicts}
-          writers={messages.documents.get(post.id)?.policy?.parsed.writers}
+          contributors={messages.documents.get(post.id)?.contributors}
           textRevision={messages.documents.get(post.id)?.textRevision}
           canEdit={canEditDocument(post, messages.documents.get(post.id)?.policy, identity)}
           onWriters={() => openWriterPicker({ post })}
@@ -865,7 +852,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
             </h2>
             <PopupBody {...(popup ? { className: "popup-composer-preview-body" } : {})}>
               <PostBody body={body.trim()} attachment={editing ? context.post.parsed : undefined} />
-              {!editing && writerNames && <p className="break-words text-sm">With {writerNames}</p>}
+              {!editing && writerNames && <p className="break-words text-sm">Writer access: {writerNames}</p>}
               {attachments.length > 0 && <DraftAttachmentsPreview attachments={attachments} />}
             </PopupBody>
             <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
@@ -903,11 +890,9 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           </PopupBody>
           <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
             {!editing && <MediaPicker input={mediaInput} disabled={attachmentsDisabled} />}
-            {!editing && identity && <Button type="button" variant="ghost" size="sm" disabled={attachmentsDisabled}
-              aria-label={writers.length ? 'Manage writers' : 'Add writers'} title={writerNames || undefined}
-              className="max-w-[50%] min-w-0 justify-start" onClick={() => openWriterPicker({ context })}>
-              <span className="truncate">{writerNames ? 'With ' + writerNames : 'Add writers'}</span>
-            </Button>}
+            {!editing && identity && <ComposerAction icon={UserPlus} label={writers.length ? 'Manage writers' : 'Add writers'}
+              disabled={attachmentsDisabled} className={writers.length ? 'text-primary' : undefined}
+              onClick={() => openWriterPicker({ context })} />}
             {!identity && onChooseKey
               ? <ComposerAction label="Choose a public key" icon={KeyRound} variant="default" onClick={() => {
                   if (popup) {

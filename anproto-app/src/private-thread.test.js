@@ -326,9 +326,13 @@ test('private publication sign-off binds every writer to one version and credit 
     type: 'message', text: 'Private start', writers: [first.author, second.author],
   })).model.messages.at(-1)
   await settle(id, owner, first, second)
+  assert.deepEqual(privateDocument(state(owner, id).model, draft).contributors, [])
   const revise = { type: 'message-revision', target: draft.id, editBase: draft.id, writerGrant: draft.id }
   let thread = await first.api.send(id, { ...revise, text: 'Private revised text' })
-  const current = privateDocument(thread.model, draft).current.id
+  const doc = privateDocument(thread.model, draft)
+  const current = doc.current.id
+  assert.deepEqual(doc.contributors, [first.author])
+  assert.deepEqual(doc.contributorsFor(draft.id), [])
   await settle(id, owner, first, second)
 
   const request = { type: 'publication-proposal', target: draft.id, head: current, version: current,
@@ -345,7 +349,9 @@ test('private publication sign-off binds every writer to one version and credit 
   await settle(id, owner, first, second)
   assert.equal(publicationReview(state(owner, id).model, draft).ready, true)
 
-  const changedCredits = { ...request, credits: [{ author: second.author, name: 'Second' }] }
+  await assert.rejects(owner.api.send(id, { ...request, credits: [{ author: second.author, name: 'Second' }] }), /unavailable/)
+  await assert.rejects(owner.api.send(id, { ...request, version: draft.id }), /unavailable/)
+  const changedCredits = { ...request, credits: [] }
   thread = await owner.api.send(id, changedCredits)
   const revisedProposal = publicationReview(thread.model, draft).proposal.id
   assert.notEqual(revisedProposal, proposal)

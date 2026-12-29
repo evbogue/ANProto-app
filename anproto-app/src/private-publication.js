@@ -15,7 +15,12 @@ export function publicationReview(thread, message, document = privateDocument(th
   const published = events.filter(row => row.type === 'publication-complete' && row.author === message.author &&
     byId.get(row.proposal)?.key === row.key).sort(newestFirst).at(-1)
   const proposal = proposalId === undefined ? proposals[0] : byId.get(proposalId)
-  const current = Boolean(proposal && proposal.head === (document.current?.id || message.id) &&
+  const creditable = version => {
+    const contributors = new Set(document.contributorsFor(version))
+    return writers.filter(key => contributors.has(key))
+  }
+  const validCredits = row => Array.isArray(row.credits) && row.credits.every(credit => creditable(row.version).includes(credit.author))
+  const current = Boolean(proposal && validCredits(proposal) && proposal.head === (document.current?.id || message.id) &&
     proposal.grant === document.policy?.id && equalWriters(proposal.writers, writers))
   const decisions = new Map()
   if (proposal) {
@@ -27,7 +32,7 @@ export function publicationReview(thread, message, document = privateDocument(th
   }
   const approved = new Set([...decisions].filter(([, row]) => row.approved).map(([author]) => author))
   return {
-    proposal, published, current, writers, approved, text: versions.get(proposal?.version),
+    proposal, published, current, writers, creditable, approved, text: versions.get(proposal?.version),
     ready: current && proposal.writers.every(writer => approved.has(writer)),
   }
 }
@@ -39,7 +44,8 @@ export function canSendPrivatePublication(thread, { author, key }, event) {
   const review = publicationReview(thread, message, document)
   if (event.type === 'publication-proposal') {
     return author === message.author && !review.published && Array.isArray(event.writers) &&
-      equalWriters(event.writers, review.writers) &&
+      equalWriters(event.writers, review.writers) && Array.isArray(event.credits) &&
+      event.credits.every(credit => review.creditable(event.version).includes(credit?.author)) &&
       event.grant === document.policy?.id && event.head === (document.current?.id || message.id) &&
       (event.version === message.id || document.versions.some(row => row.id === event.version))
   }

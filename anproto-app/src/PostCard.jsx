@@ -25,7 +25,7 @@ import { SocialActions } from './SocialActions'
 const actionClass = 'max-sm:px-1.5 text-muted-foreground hover:bg-accent focus-visible:bg-accent dark:hover:bg-accent'
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, conflicts, writers, textRevision, canEdit, onWriters, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, openReaction, onReactionClosed, onChooseReaction, collapseBody = false, gitGroup }) {
+export function PostCard({ replies = [], edits, profiles, activity, identity, quoted, onInteract, post, repoName, profile, replyContext, recipientContext, selected, versions, conflicts, contributors, textRevision, canEdit, onWriters, replyCount, branchExpanded, onToggleBranch, own, hidden, muted, blocked, onCompose, onModerate, composeDisabled, readOnly, openReaction, onReactionClosed, onChooseReaction, collapseBody = false, gitGroup }) {
   const [dialog, setDialog] = useState(null)
   const [gitExpanded, setGitExpanded] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -210,7 +210,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
       </div>}
       <MessageAuthorHeader afterName={push ? <><ArrowRight aria-label="pushed to" className="git-push-verb size-3.5 shrink-0" />{destination}</> : undefined} name={author} href={permalinkHref(post.author)}
         image={concealed ? undefined : profile?.image?.value ?? post.parsed.image}
-        collaborators={!concealed && writers?.map(key => ({ key, name: profiles?.get(key)?.name?.value || shortPublicKey(key), href: permalinkHref(key) }))}
+        collaborators={!concealed && contributors?.map(key => ({ key, name: profiles?.get(key)?.name?.value || shortPublicKey(key), href: permalinkHref(key) }))}
         credits={!concealed && publicationCredits(post).map(({ author, name }) => ({ key: author, name, href: permalinkHref(author) }))}
         aside={!concealed && replyContext
           ? <ReplyContext context={replyContext} className="reply-context-header" /> : undefined}>
