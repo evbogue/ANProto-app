@@ -6,14 +6,18 @@ import { tmpdir } from 'node:os'
 import { join, extname } from 'node:path'
 import { chromium } from './isolated-browser.mjs'
 import { an } from '../../shared/vendor/anproto/an.js'
+import { privateInbox } from '../../shared/server/private-inbox.js'
+import { seedBrowserIdentity } from '../../shared/tests/fixtures/browser-identity.cjs'
 import { privateOrder } from '../../shared/server/private-order.js'
 import { createNodeServer } from '../../shared/server/node-http.js'
 
 const dir = await mkdtemp(join(tmpdir(), 'private-workspace-ui-'))
 const order = privateOrder(dir)
+const inbox = privateInbox(dir)
 const posts = []
 const server = createNodeServer(async (req) => {
   const { pathname } = new URL(req.url)
+  if (pathname.startsWith('/api/private-inbox/')) return inbox(req)
   if (pathname.startsWith('/api/private-threads/')) return order(req)
   if (pathname === '/api/application' && req.method === 'POST') {
     const post = await req.json()
@@ -106,10 +110,7 @@ try {
       const request = await agent({ action: 'request' })
       assert.equal(await page.getByText('Request to rejoin', { exact: true }).count(), 0)
       await page.getByRole('button', { name: /^Members, / }).click()
-      const members = page.getByRole('dialog', { name: 'Members' })
-      await members.getByText('Request to rejoin', { exact: true }).click()
-      await members.getByRole('button', { name: 'Get rejoin code' }).waitFor()
-      await members.getByText('Request to rejoin', { exact: true }).click()
+      assert.equal(await page.getByRole('dialog', { name: 'Members' }).getByText('Request to rejoin', { exact: true }).count(), 0)
       await page.getByText('Invite with a code', { exact: true }).click()
       await page.getByLabel('Invitee ANProto public key').fill(request.author)
       await page.getByLabel('Invitee’s join request').fill(request.offer)
@@ -165,11 +166,56 @@ try {
       const readInitial = await agent({ action: 'read', thread: joined.thread })
       assert.deepEqual(readInitial.model.messages.at(-1).writers, [request.author])
 
+      if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
+      await page.getByRole('button', { name: 'New message', exact: true }).click()
+      await page.getByRole('button', { name: 'New group', exact: true }).click()
+      const newGroup = page.getByRole('dialog', { name: 'New group' })
+      await newGroup.getByRole('textbox', { name: 'Search people' }).fill(request.author)
+      await newGroup.getByRole('list', { name: 'People' }).getByRole('button').click()
+      await newGroup.getByRole('button', { name: 'Start group', exact: true }).click()
+      await newGroup.waitFor({ state: 'hidden' })
+      await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Before the QR request')
+      await page.getByRole('button', { name: 'Send message' }).click()
+      await page.getByText('Before the QR request', { exact: true }).waitFor()
+      const groupHash = new URL(page.url()).hash
+      await page.getByRole('button', { name: /^Members, / }).click()
+      const groupMembers = page.getByRole('dialog', { name: 'Members' })
+      await groupMembers.getByText('Join QR code', { exact: true }).click()
+      await groupMembers.getByRole('button', { name: 'Create join QR code' }).click()
+      await groupMembers.getByRole('img', { name: 'QR code for the share link' }).waitFor()
+      const link = await groupMembers.getByRole('textbox', { name: 'Join link' }).inputValue()
+      assert(!link.includes(groupHash.slice(9)), 'The QR does not expose the group ID')
+      const guest = await browser.newContext({ serviceWorkers: 'block' })
+      try {
+        await guest.route('**/*', r => (r.request().url().startsWith(origin) ? r.continue() : r.abort()))
+        await guest.routeWebSocket('**/*', r => r.close())
+        const guestIdentity = await an.gen()
+        await seedBrowserIdentity(guest, origin, guestIdentity)
+        const guestPage = await guest.newPage()
+        await guestPage.goto(link)
+        await guestPage.getByRole('button', { name: 'Request to join' }).click()
+        await guestPage.getByRole('status').filter({ hasText: 'Waiting for the owner to approve' }).waitFor()
+        assert.equal(await guestPage.getByText('Before the QR request', { exact: true }).count(), 0)
+        const pending = groupMembers.getByRole('list', { name: 'Join requests' })
+        await pending.getByText(guestIdentity.slice(0, 44), { exact: true }).waitFor()
+        await pending.getByRole('button', { name: 'Approve', exact: true }).click()
+        await guestPage.waitForURL(url => url.hash === groupHash)
+        await guestPage.getByRole('textbox', { name: 'Message', exact: true }).waitFor()
+        assert.equal(await guestPage.getByText('Before the QR request', { exact: true }).count(), 0)
+        await page.keyboard.press('Escape')
+        await page.getByRole('textbox', { name: 'Message', exact: true }).fill('After QR approval')
+        await page.getByRole('button', { name: 'Send message' }).click()
+        await guestPage.getByText('After QR approval', { exact: true }).waitFor()
+      } finally {
+        await guest.close()
+      }
+
+
     }
     assert.equal(posts.length, 0, 'nothing private is posted')
     await context.close()
   }
-  console.log('Desktop and mobile creation, private messages and code invitations passed.')
+  console.log('Desktop and mobile private messages, code invitations and QR approval passed.')
 } finally {
   await browser.close()
   await new Promise((resolve) => server.close(resolve))

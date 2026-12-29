@@ -9,6 +9,8 @@ import { inboxPayload } from '../client/private-inbox.js'
 // The relay sees deposits, timing and sizes. It never sees message content:
 // tickets are signed invitations whose payload is an MLS Welcome, and the
 // sender identity is signed inside the ticket, which this relay can read.
+// Group join links carry an opaque token. Pending requests contain identity and
+// device information but do not give the requester conversation keys.
 //
 // Packages belong to one device. A claim remembers which device's package was
 // handed out, so the matching deposit is shown only to the device that can open
@@ -20,6 +22,7 @@ const claimMargin = 2 * day // Leave a sender time to finish an interrupted star
 const legacyLifetime = 14 * day // Uploads without an expiry, from older clients.
 const maxLifetime = 100 * day
 const depositLifetime = 30 * day
+const groupLinkLifetime = 7 * day
 const deviceActive = 30 * day // Devices away longer are not offered to the others.
 const authorId = /^[A-Za-z0-9+/]{43}=$/
 const digest = (value) => createHash('sha256').update(value).digest('hex')
@@ -57,7 +60,9 @@ export function privateInbox(directory) {
       CREATE INDEX IF NOT EXISTS offer_text ON offers(author,offer);
       CREATE INDEX IF NOT EXISTS offer_deposit ON offers(deposit);
       CREATE TABLE IF NOT EXISTS devices(author TEXT, device TEXT, seen INTEGER, PRIMARY KEY(author,device));
-      CREATE TABLE IF NOT EXISTS closed(author TEXT PRIMARY KEY, since INTEGER);`)
+      CREATE TABLE IF NOT EXISTS closed(author TEXT PRIMARY KEY, since INTEGER);
+      CREATE TABLE IF NOT EXISTS group_links(token TEXT PRIMARY KEY, owner TEXT, expires INTEGER);
+      CREATE TABLE IF NOT EXISTS group_requests(token TEXT, author TEXT, offer TEXT, ticket TEXT, state TEXT, created INTEGER, PRIMARY KEY(token,author));`)
     return db
   }
   const isClosed = (sql, author) => Boolean(sql.prepare('SELECT 1 FROM closed WHERE author=?').get(author))
@@ -77,6 +82,71 @@ export function privateInbox(directory) {
       .run(author, author, now)
     // Outlive the package itself, so a late upload cannot revive a claimed one.
     sql.prepare('DELETE FROM offers WHERE author=? AND expires<?').run(author, now - maxLifetime)
+  }
+  function groupJoin(sql, author, { token, owner, verb, offer, requester, ticket }) {
+    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token) || typeof owner !== 'string' || !authorId.test(owner)) return reply({}, 400)
+    const link = digest(token)
+    const now = Date.now()
+    if (verb === 'create') {
+      if (author !== owner) return reply({}, 403)
+      sql.prepare('DELETE FROM group_requests WHERE token IN (SELECT token FROM group_links WHERE expires<=?)').run(now)
+      sql.prepare('DELETE FROM group_links WHERE expires<=?').run(now)
+      const count = sql.prepare('SELECT COUNT(*) n FROM group_links WHERE owner=?').get(owner).n
+      const previous = sql.prepare('SELECT * FROM group_links WHERE token=? AND owner=?').get(link, owner)
+      if (previous) return reply({ expires: previous.expires })
+      if (count >= 25) return reply({ error: 'Too many active join links' }, 429)
+      const expires = now + groupLinkLifetime
+      const created = sql.prepare('INSERT OR IGNORE INTO group_links VALUES(?,?,?)').run(link, owner, expires)
+      return created.changes ? reply({ expires }) : reply({}, 409)
+    }
+    if (verb === 'revoke') {
+      if (author !== owner) return reply({}, 403)
+      sql.exec('BEGIN IMMEDIATE')
+      try {
+        if (sql.prepare('DELETE FROM group_links WHERE token=? AND owner=?').run(link, owner).changes) {
+          sql.prepare('DELETE FROM group_requests WHERE token=?').run(link)
+        }
+        sql.exec('COMMIT')
+      } catch (error) {
+        sql.exec('ROLLBACK')
+        throw error
+      }
+      return reply({})
+    }
+    if (!sql.prepare('SELECT 1 FROM group_links WHERE token=? AND owner=? AND expires>?').get(link, owner, now)) {
+      return reply({ error: 'This join link has expired or been revoked.' }, 404)
+    }
+    if (verb === 'request' || verb === 'status') {
+      if (author === owner) return reply({ error: 'Open this conversation as its owner instead.' }, 400)
+      const existing = sql.prepare('SELECT state, ticket, offer FROM group_requests WHERE token=? AND author=?').get(link, author)
+      if (verb === 'status') {
+        if (!existing || existing.offer !== offer) return reply({ state: 'new' })
+        return reply({ state: existing.state, ticket: existing.ticket })
+      }
+      if (typeof offer !== 'string' || offer.length < 100 || offer.length > 16384) return reply({}, 400)
+      if (existing) return existing.offer === offer ? reply({ state: existing.state }) : reply({ error: 'Use the device that started this request.' }, 409)
+      if (sql.prepare('SELECT COUNT(*) n FROM group_requests WHERE token=?').get(link).n >= 50) return reply({ error: 'This join link has reached its request limit.' }, 429)
+      sql.prepare("INSERT INTO group_requests VALUES(?,?,?,NULL,'pending',?)").run(link, author, offer, now)
+      return reply({ state: 'pending' })
+    }
+    if (author !== owner) return reply({}, 403)
+    if (verb === 'review') {
+      return reply({ requests: sql.prepare("SELECT author, offer FROM group_requests WHERE token=? AND state='pending' ORDER BY created").all(link) })
+    }
+    if (!['approve', 'decline'].includes(verb) || typeof requester !== 'string' || !authorId.test(requester)) return reply({}, 400)
+    const existing = sql.prepare('SELECT state, ticket, offer FROM group_requests WHERE token=? AND author=?').get(link, requester)
+    if (!existing || existing.offer !== offer) return reply({}, 404)
+    const state = verb === 'approve' ? 'approved' : 'declined'
+    if (existing.state !== 'pending') return existing.state === state && existing.ticket === (ticket ?? null) ? reply({ state }) : reply({}, 409)
+    if (state === 'approved') {
+      if (typeof ticket !== 'string' || ticket.length > 65536) return reply({}, 400)
+      try {
+        const { data } = JSON.parse(ticket)
+        if (data.owner !== owner || data.recipient !== requester || data.offerHash !== digest(offer)) return reply({}, 400)
+      } catch { return reply({}, 400) }
+    } else ticket = null
+    sql.prepare('UPDATE group_requests SET state=?, ticket=? WHERE token=? AND author=?').run(state, ticket, link, requester)
+    return reply({ state })
   }
   return async (request) => {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers })
@@ -170,10 +240,11 @@ export function privateInbox(directory) {
       }
       return reply({ id })
     }
-    if (!['packages', 'poll', 'ack', 'accepting', 'claim-own'].includes(action)) return reply({}, 404)
+    if (!['packages', 'poll', 'ack', 'accepting', 'claim-own', 'group-join'].includes(action)) return reply({}, 404)
     // The proof signs the body without the proof itself.
     const { proof, timestamp, ...unsigned } = data
     if (!(await authorized(action, author, JSON.stringify(unsigned), proof, timestamp))) return reply({}, 403)
+    if (action === 'group-join') return groupJoin(sql, author, unsigned)
     const device = data.device ?? null
     if (device !== null && !/^[a-f0-9]{64}$/.test(device)) return reply({}, 400)
     if (action !== 'ack') {

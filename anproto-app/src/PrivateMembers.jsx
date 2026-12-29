@@ -9,6 +9,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { AuthorAvatar } from './AuthorAvatar'
 import { ChoosePerson } from './ChoosePerson'
 import { permalinkHref, shortPublicKey } from './messages'
+import { GroupJoinCode } from './PrivateJoinCode'
 import { PrivateTime } from './PrivateMessage'
 import { startOf } from './private-browser'
 import { deviceLabel, deviceNameLimit, deviceRemovalTitle, enrolled } from './private-events'
@@ -152,6 +153,7 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
         : group && <p className="px-4 py-2 text-xs text-muted-foreground">Owners can’t leave. Archive the group to hide it.</p>)}
       {!manage && !direct && !thread.blockedEpoch && <p className="px-4 py-2 text-xs text-muted-foreground">Only {nameOf(model.owner)} can add or remove people.</p>}
       {(manage || rejoin) && <div className="mt-auto">
+        {group && manage && <GroupJoinCode author={author} id={thread.id} profiles={profiles} />}
         {manage && <details className="border-t p-4 text-sm">
           <summary className="cursor-pointer text-muted-foreground">Invite with a code</summary>
           {children}

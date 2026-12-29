@@ -462,8 +462,8 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     if (ownerRejoin) t.rejoinPending = true
     if (former) {
       // What this device already received stays. The time away leaves a gap.
-      const { messages, reactions, unreacted, notices, count } = former.model
-      Object.assign(t.model, { messages, reactions, unreacted, notices, count })
+      const { messages, revisions, reactions, unreacted, notices, count } = former.model
+      Object.assign(t.model, { messages, revisions, reactions, unreacted, notices, count })
       t.clock = former.clock
       t.seen = former.seen
       t.archived = former.archived

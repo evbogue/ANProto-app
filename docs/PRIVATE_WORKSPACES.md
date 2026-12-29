@@ -84,9 +84,13 @@ To try it by hand, build the app and run `node anproto-app/scripts/private-sandb
 Run `npm --prefix anproto-app test` for disposable-identity checks covering membership changes, interrupted writes and simultaneous messages. Build with `npm --prefix anproto-app run build`, then run `node anproto-app/scripts/test-private-workspaces-browser.mjs` from the checkout. Run `node anproto-app/scripts/test-private-delivery-browser.mjs` as well: it covers two sites, two devices for one identity, and an interrupted delivery against disposable servers. The browser fixture uses a local ordering service. It exercises the navbar panel at desktop and mobile widths, and a separate agent process.
 
 
+## Join by QR code
+
+The group owner can open **Members → Join QR code** and share the code or link. Scanning opens a request page. The owner approves or declines in the same Members panel on the device that created the link. A person who joins can read messages sent after approval. The link expires after seven days and the owner can revoke it at any time.
+
 ## Rejoin from a saved conversation
 
-If an enrolled device can’t help you reconnect, open **Request to rejoin** in the saved conversation. Generate a code and send it privately to the conversation owner. The owner opens **Members → Invite with a code**, pastes the request, and chooses **Review rejoin request**. ANProto shows the saved device name and short device identifier. Confirm who sent it, then choose **Approve rejoin request**. Paste the approval back into the same conversation on the device that generated the request.
+If an enrolled device can’t help you reconnect, open **Members → Request to rejoin** in the saved conversation when the device loses access. Generate a code and send it privately to the conversation owner. The owner opens **Members → Invite with a code**, pastes the request, and chooses **Review rejoin request**. ANProto shows the saved device name and short device identifier. Confirm who sent it, then choose **Approve rejoin request**. Paste the approval back into the same conversation on the device that generated the request.
 
 Rejoining keeps the messages already saved on the device. The fresh invitation grants access from rejoining onward. Any unsent text from the prior session stays available under **Recover unsent messages** so you can choose what to resend. The code exchange requires a conversation owner with access to the conversation.
 

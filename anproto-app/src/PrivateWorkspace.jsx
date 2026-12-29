@@ -1,3 +1,4 @@
+import { GroupJoinRequest } from './PrivateJoinCode'
 import { canEditDocument, writerLimit } from '../../shared/client/document-revisions.js'
 import { ChoosePerson } from './ChoosePerson'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -13,12 +14,17 @@ import { permalinkHref, shortPublicKey } from './messages'
 import { peopleNames } from './private-names'
 import { PrivateMembers, PrivateNotice } from './PrivateMembers'
 import { PrivateBadge, PrivateMessage } from './PrivateMessage'
-import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, joinWithTicket, leaveThread, inviteByCode, requestRejoin, renamePrivateDevice, reviewRejoin, approveRejoin, rejoinWithTicket, isGroup, othersIn, startOf } from './private-browser'
+import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, joinWithTicket, leaveThread, inviteByCode, parseGroupJoin, requestRejoin, renamePrivateDevice, reviewRejoin, approveRejoin, rejoinWithTicket, isGroup, othersIn, startOf } from './private-browser'
 import { devicesOf, enrolled, privateMessageLimit, queuedIn, privateDocument, privateWriters } from './private-events'
 
 const field = 'w-full rounded-md border bg-background p-2'
 const section = 'space-y-3 rounded-lg border p-4'
-export default function PrivateWorkspace({ id, author, profiles, choose }) {
+export default function PrivateWorkspace(props) {
+  const route = parseGroupJoin(props.id)
+  return route ? <GroupJoinRequest {...props} route={route} /> : <PrivateConversation {...props} />
+}
+
+function PrivateConversation({ id, author, profiles, choose }) {
   const [thread, setThread] = useState(null)
   const members = thread ? devicesOf(thread.model) : []
   const unsent = new Set((thread?.out || []).map((row) => row.shows || row.id))
@@ -270,7 +276,7 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
   const recoveryNeeded = Boolean(recoverable.length && (thread?.recovered?.length || syncIssue?.missing || syncIssue?.rejected ||
     thread?.deliveryError === 'rejected' || thread?.blockedEpoch || start?.failed))
 
-  const rejoin = (thread?.ready || thread?.rejoinPending) && !syncIssue?.missing && (
+  const rejoin = (thread?.blockedEpoch || thread?.rejoinPending) && !syncIssue?.missing && (
     <details className="border-t p-4 text-sm" open={thread.blockedEpoch || thread.rejoinPending || undefined}>
       <summary className="cursor-pointer text-muted-foreground">Request to rejoin</summary>
       <div className="space-y-3 pt-3">

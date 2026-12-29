@@ -1,7 +1,7 @@
 import { openDB } from 'idb'
 import { openIdentity, hostedPreview, publishPost, queuePrivateAdvertisement } from './social'
 import { newClient, newPackage, packageExpires, checkOffer, clientKey, readOffer } from './private-mls'
-import { enrolled, refused, queuedIn, deviceLabel, validDeviceName } from './private-events'
+import { enrolled, refused, queuedIn, publicKey, deviceLabel, validDeviceName } from './private-events'
 import { threadClient, verifyTicket, hash as sha256, lost } from './private-thread-client'
 import { privateInboxClient, claimPackage, depositTicket } from '../../shared/client/private-inbox.js'
 
@@ -512,6 +512,85 @@ export async function rejoinWithTicket(author, id, ticket) {
     await db.delete('local', 'rejoin:' + id)
     await announce(api, id)
     return thread
+  })
+}
+
+export function parseGroupJoin(id) {
+  const match = /^join\/([a-f0-9]{64})\/([^/]+)$/.exec(id)
+  if (!match) return null
+  try {
+    const owner = decodeURIComponent(match[2])
+    return publicKey.test(owner) ? { token: match[1], owner } : null
+  } catch {
+    return null
+  }
+}
+
+export async function groupJoinLink(author, id, create = false) {
+  return withThread(author, async (api, db, _keys, { inbox }) => {
+    const thread = await db.get('threads', id)
+    if (!thread?.manager || thread.blockedEpoch || !isGroup(thread, author)) throw Error('Only the group owner can share a join code.')
+    const slot = 'group-join:' + id
+    let link = await db.get('local', slot)
+    if ((!link?.expires || link.expires <= Date.now()) && create) {
+      if (!link || link.expires) {
+        link = { token: queueKey() }
+        await db.put('local', link, slot)
+      }
+      const { expires } = await inbox.groupJoin({ verb: 'create', token: link.token, owner: author })
+      link = { ...link, expires }
+      await db.put('local', link, slot)
+    }
+    if (!link?.expires || link.expires <= Date.now()) return null
+    const { requests } = await inbox.groupJoin({ verb: 'review', token: link.token, owner: author })
+    return { ...link, requests }
+  })
+}
+
+export async function revokeGroupJoinLink(author, id, token) {
+  return withThread(author, async (_api, db, _keys, { inbox }) => {
+    await inbox.groupJoin({ verb: 'revoke', token, owner: author })
+    await db.delete('local', 'group-join:' + id)
+  })
+}
+
+export async function reviewGroupJoin(author, id, token, request, approve) {
+  return withThread(author, async (api, db, _keys, { inbox }) => {
+    const thread = await api.sync(id)
+    const link = await db.get('local', 'group-join:' + id)
+    if (!thread.manager || thread.blockedEpoch || !isGroup(thread, author) || link?.token !== token) {
+      throw Error('This join link is unavailable.')
+    }
+    const { author: requester, offer } = request
+    let ticket
+    if (approve) {
+      if (!await checkOffer(offer, requester)) throw Error('Their join request expired.')
+      const offerHash = await sha256(offer)
+      const invited = Object.values(thread.invites || {}).find(invite => invite.recipient === requester && invite.offerHash === offerHash)
+      if (!invited && thread.model.people[requester]?.on) throw Error('This person is already a member.')
+      ticket = invited ? await api.invitation(thread, invited.key) : await api.invite(id, offer, requester)
+    }
+    return inbox.groupJoin({ verb: approve ? 'approve' : 'decline', token, owner: author, requester, offer, ...(ticket && { ticket }) })
+  })
+}
+
+export async function requestGroupJoin(author, owner, token, submit = false) {
+  return withThread(author, async (api, db, _keys, { client, inbox }) => {
+    const slot = 'group-request:' + token
+    let keys = await db.get('local', slot)
+    if (!keys && !submit) return { state: 'new' }
+    if (!keys) {
+      keys = await newPackage(client)
+      await db.put('local', keys, slot)
+    }
+    const response = await inbox.groupJoin({ verb: submit ? 'request' : 'status', token, owner, offer: keys.offer })
+    if (response.state !== 'approved' || !response.ticket) return response
+    const data = await verifyTicket(response.ticket, author)
+    if (data.sender !== owner || data.owner !== owner || data.ownerRejoin) throw Error('Invalid approval from the group owner.')
+    const thread = await api.join(response.ticket, keys, owner)
+    await announce(api, thread.id)
+    await db.delete('local', slot)
+    return { state: 'joined', id: thread.id }
   })
 }
 

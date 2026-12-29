@@ -48,6 +48,7 @@ export function privateInboxClient({ inbox, author, keypair, request = fetch }) 
     // A package of one other device of this same identity, to share a conversation with it.
     claimOwn: (device, target) => call('claim-own', { device, target }, true),
     deposit: (ticket) => call('deposit', { ticket }),
+    groupJoin: (data) => call('group-join', data, true),
   }
 }
 

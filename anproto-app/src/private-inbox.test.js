@@ -94,3 +94,34 @@ test('profile Message flow: pool, claim, deposit, request, accept, message', asy
   const stranger = await participant()
   await assert.rejects(claimPackage('http://localhost', stranger.author, request), /not-enabled/)
 })
+
+test('QR join requests are visible only to the owner and their resolution only to the requester', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'an-group-join-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const inbox = privateInbox(directory)
+  const participant = async () => {
+    const keypair = await an.gen()
+    const author = keypair.slice(0, 44)
+    const api = privateInboxClient({ inbox: 'http://localhost', author, keypair, request: (url, options) => inbox(new Request(url, options)) })
+    return { author, run: api.groupJoin }
+  }
+  const owner = await participant(), guest = await participant(), stranger = await participant()
+  const link = { token: '1'.repeat(64), owner: owner.author }
+  const offer = 'test-offer:'.padEnd(120, 'x')
+  await assert.rejects(stranger.run({ ...link, verb: 'create' }), { status: 403 })
+  const created = await owner.run({ ...link, verb: 'create' })
+  assert.deepEqual(await owner.run({ ...link, verb: 'create' }), created)
+  assert.deepEqual(await guest.run({ ...link, verb: 'request', offer }), { state: 'pending' })
+  await assert.rejects(stranger.run({ ...link, verb: 'review' }), { status: 403 })
+  await assert.rejects(stranger.run({ ...link, verb: 'revoke' }), { status: 403 })
+  assert.deepEqual(await owner.run({ ...link, verb: 'review' }), { requests: [{ author: guest.author, offer }] })
+  await assert.rejects(owner.run({ ...link, verb: 'decline', requester: guest.author, offer: 'different offer' }), { status: 404 })
+  const decline = { ...link, verb: 'decline', requester: guest.author, offer }
+  assert.deepEqual(await owner.run(decline), { state: 'declined' })
+  assert.deepEqual(await owner.run(decline), { state: 'declined' })
+  assert.deepEqual(await stranger.run({ ...link, verb: 'status', offer }), { state: 'new' })
+  assert.deepEqual(await guest.run({ ...link, verb: 'status', offer }), { state: 'declined', ticket: null })
+  await owner.run({ ...link, verb: 'revoke' })
+  await owner.run({ ...link, verb: 'revoke' })
+  await assert.rejects(guest.run({ ...link, verb: 'request', offer }), { status: 404 })
+})
