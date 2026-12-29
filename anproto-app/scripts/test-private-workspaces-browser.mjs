@@ -104,7 +104,12 @@ try {
     await page.getByText('local private reply', { exact: true }).waitFor()
     if (width === 1200) {
       const request = await agent({ action: 'request' })
+      assert.equal(await page.getByText('Request to rejoin', { exact: true }).count(), 0)
       await page.getByRole('button', { name: /^Members, / }).click()
+      const members = page.getByRole('dialog', { name: 'Members' })
+      await members.getByText('Request to rejoin', { exact: true }).click()
+      await members.getByRole('button', { name: 'Get rejoin code' }).waitFor()
+      await members.getByText('Request to rejoin', { exact: true }).click()
       await page.getByText('Invite with a code', { exact: true }).click()
       await page.getByLabel('Invitee ANProto public key').fill(request.author)
       await page.getByLabel('Invitee’s join request').fill(request.offer)

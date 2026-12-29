@@ -34,7 +34,7 @@ export function PrivateNotice({ entry, nameOf, owner, isGroup }) {
   </p>
 }
 
-export function PrivateMembers({ thread, author, profiles, devices, nameOf, group, busy, onAdd, onStartGroup, onRemove, onRemoveDevice, onRenameDevice, onRename, onLeave, children }) {
+export function PrivateMembers({ thread, author, profiles, devices, nameOf, group, busy, onAdd, onStartGroup, onRemove, onRemoveDevice, onRenameDevice, onRename, onLeave, rejoin, children }) {
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState(null)
   const [name, setName] = useState(null)
@@ -74,11 +74,14 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
         <SheetTitle>Members</SheetTitle>
         <SheetDescription>Only these people can read this conversation.</SheetDescription>
       </SheetHeader>
-      {group && manage && <form className="flex gap-2 px-4 pb-3" onSubmit={async (event) => {
+      {group && manage && <form className="flex items-end gap-2 px-4 pb-3" onSubmit={async (event) => {
         event.preventDefault()
         if (await onRename(name.trim())) setName(null)
       }}>
-        <Input aria-label="Group name" placeholder="Name this group" maxLength={80} value={name ?? (model.title || '')} onChange={(event) => setName(event.target.value)} />
+        <label className="min-w-0 flex-1 space-y-1 text-sm">
+          <span>Group name</span>
+          <Input maxLength={80} value={name ?? (model.title || '')} onChange={(event) => setName(event.target.value)} />
+        </label>
         {name !== null && name.trim() !== (model.title || '') && <Button type="submit" disabled={busy}>Save</Button>}
       </form>}
       {canAdd && <div className="px-4 pb-2">
@@ -148,10 +151,13 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
           </Button></div>
         : group && <p className="px-4 py-2 text-xs text-muted-foreground">Owners can’t leave. Archive the group to hide it.</p>)}
       {!manage && !direct && !thread.blockedEpoch && <p className="px-4 py-2 text-xs text-muted-foreground">Only {nameOf(model.owner)} can add or remove people.</p>}
-      {manage && <details className="mt-auto border-t p-4 text-sm">
-        <summary className="cursor-pointer text-muted-foreground">Invite with a code</summary>
-        {children}
-      </details>}
+      {(manage || rejoin) && <div className="mt-auto">
+        {manage && <details className="border-t p-4 text-sm">
+          <summary className="cursor-pointer text-muted-foreground">Invite with a code</summary>
+          {children}
+        </details>}
+        {rejoin}
+      </div>}
       {adding && <ChoosePerson title={direct ? 'New group' : 'Add people'} profiles={profiles} identity={author} exclude={keys} actions={actions} onClose={close}
         description={direct
           ? `Starts a new group with ${nameOf(peer)} and the people you choose. Nothing from this conversation is shared.`

@@ -270,6 +270,27 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
   const recoveryNeeded = Boolean(recoverable.length && (thread?.recovered?.length || syncIssue?.missing || syncIssue?.rejected ||
     thread?.deliveryError === 'rejected' || thread?.blockedEpoch || start?.failed))
 
+  const rejoin = (thread?.ready || thread?.rejoinPending) && !syncIssue?.missing && (
+    <details className="border-t p-4 text-sm" open={thread.blockedEpoch || thread.rejoinPending || undefined}>
+      <summary className="cursor-pointer text-muted-foreground">Request to rejoin</summary>
+      <div className="space-y-3 pt-3">
+        <p className="text-muted-foreground">Send your rejoin code to the conversation owner.</p>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => run(async () => {
+          setRejoinCode(await requestRejoin(author, id))
+        }, false)}>Get rejoin code</Button>
+        {rejoinCode && <Textarea readOnly value={rejoinCode} aria-label="Rejoin code" />}
+        {area('Approval from the conversation owner', rejoinApproval, setRejoinApproval)}
+        <Button disabled={busy || !rejoinApproval.trim()} onClick={async () => {
+          if (await run(() => rejoinWithTicket(author, id, rejoinApproval.trim()), false)) {
+            setRejoinCode('')
+            setRejoinApproval('')
+          }
+        }}>Rejoin conversation</Button>
+        {error && <p role="alert">{error}</p>}
+      </div>
+    </details>
+  )
+
   return (
     <section className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 pt-4 sm:px-6 sm:pt-6">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -288,7 +309,8 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
         onRemoveDevice={(key, device) => run((api) => api.remove(id, key, device))}
         onLeave={() => run(() => leaveThread(author, id), false)}
         onRenameDevice={(name) => run(() => renamePrivateDevice(author, name), false)}
-        onRename={(text) => send({ type: 'title', text })}>
+        onRename={(text) => send({ type: 'title', text })}
+        rejoin={rejoin}>
         <div className="space-y-3 pt-3">
           <p className="text-muted-foreground">For agents, or anyone whose app cannot be reached. Ask for their join request, then send back the invitation privately.</p>
                   <Input
@@ -373,21 +395,6 @@ export default function PrivateWorkspace({ id, author, profiles, choose }) {
       {thread?.blockedEpoch && <p role="status">{thread.left ? 'You left.' : thread.model.devices[thread.clientKey]?.retired
         ? 'This device was inactive and needs to reconnect. Open ANProto on another of your devices in this conversation to rejoin automatically.'
         : 'This device is no longer in the conversation. Ask for a new invitation to rejoin.'} Your saved messages are still here.</p>}
-      {(thread?.ready || thread?.rejoinPending) && !syncIssue?.missing && <details className={section} open={thread.blockedEpoch || thread.rejoinPending || undefined}>
-        <summary className="cursor-pointer font-medium">Request to rejoin</summary>
-        <p className="text-sm text-muted-foreground">If you can’t recover from another of your devices, send a rejoin code to the conversation owner. Your saved history stays here.</p>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => run(async () => {
-          setRejoinCode(await requestRejoin(author, id))
-        }, false)}>Get rejoin code</Button>
-        {rejoinCode && <Textarea readOnly value={rejoinCode} aria-label="Rejoin code" />}
-        {area('Approval from the conversation owner', rejoinApproval, setRejoinApproval)}
-        <Button disabled={busy || !rejoinApproval.trim()} onClick={async () => {
-          if (await run(() => rejoinWithTicket(author, id, rejoinApproval.trim()), false)) {
-            setRejoinCode('')
-            setRejoinApproval('')
-          }
-        }}>Rejoin conversation</Button>
-      </details>}
       {start && (
         <div role="status" className={section}>
           <p>
