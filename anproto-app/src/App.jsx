@@ -99,11 +99,19 @@ function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, 
 function WorkspaceToggle({ waiting = 0 }) {
   const { isMobile, open, openMobile, toggleSidebar } = useSidebar()
   const expanded = isMobile ? openMobile : open
+  // Touch taps focus the button (and opening the drawer focuses its toggle),
+  // which would leave the tooltip stuck open on mobile. Keep it hover/keyboard only.
+  const [tooltipOpen, setTooltipOpen] = useState(false)
+  const touch = useRef(false)
   return (
-    <Tooltip>
+    <Tooltip open={!isMobile && tooltipOpen}
+      onOpenChange={next => { if (!next || !touch.current) setTooltipOpen(next) }}>
       <TooltipTrigger asChild>
         <Button variant={expanded ? 'secondary' : 'ghost'} size="icon" className="relative size-8 shrink-0 sm:size-10"
-          aria-label="Messages" aria-description={waiting ? waiting + ' new' : undefined} aria-expanded={expanded} onClick={toggleSidebar}>
+          aria-label="Messages" aria-description={waiting ? waiting + ' new' : undefined} aria-expanded={expanded}
+          onPointerDown={event => { if (event.pointerType === 'touch') { touch.current = true; setTooltipOpen(false) } }}
+          onPointerLeave={() => { touch.current = false }}
+          onClick={() => { setTooltipOpen(false); toggleSidebar() }}>
           <MessagesSquare aria-hidden="true" />
           {waiting > 0 && !expanded && <span aria-hidden="true" className="absolute right-1 top-1 size-2 rounded-full bg-primary" />}
         </Button>
