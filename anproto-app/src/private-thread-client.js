@@ -1,6 +1,7 @@
+import { canSendPrivatePublication } from './private-publication.js'
 import { an } from '../../shared/vendor/anproto/an.js'
 import * as mls from './private-mls.js'
-import { newThread, applyEvent, enrolled, devicesOf, notice, snapshot, queuedIn, canSendPrivateRevision } from './private-events.js'
+import { newThread, applyEvent, enrolled, devicesOf, notice, snapshot, queuedIn, canSendPrivateRevision, privatePublicationTypes } from './private-events.js'
 
 const day = 86400000
 const renewAfter = day // A sender renews its keys before writing if they are older than this,
@@ -365,7 +366,8 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       const at = tick(t)
       content = { type: 'state', people: { [author]: { on: false, left: true, at, off: at } } }
     } else if (content.type === 'reaction' && !t.model.messages.some((message) => message.id === content.target)) throw denied()
-    else if (!['message', 'message-revision', 'reaction', 'joined', 'queue', 'unqueue', 'device-name'].includes(content.type) ||
+    else if (!['message', 'message-revision', 'reaction', 'joined', 'queue', 'unqueue', 'device-name', ...privatePublicationTypes].includes(content.type) ||
+        (privatePublicationTypes.includes(content.type) && !canSendPrivatePublication(t.model, { author, key: clientKey }, content)) ||
         !canSendPrivateRevision(t.model, author, content) ||
         !applyEvent(structuredClone(t.model), { author, key: clientKey, trusted: true }, { at: Date.now(), ...content }, 'preview')) throw denied()
     // Someone else is here now, so nothing may wait where they could read it.
@@ -462,8 +464,8 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     if (ownerRejoin) t.rejoinPending = true
     if (former) {
       // What this device already received stays. The time away leaves a gap.
-      const { messages, revisions, reactions, unreacted, notices, count } = former.model
-      Object.assign(t.model, { messages, revisions, reactions, unreacted, notices, count })
+      const { messages, revisions, publications, reactions, unreacted, notices, count } = former.model
+      Object.assign(t.model, { messages, revisions, publications, reactions, unreacted, notices, count })
       t.clock = former.clock
       t.seen = former.seen
       t.archived = former.archived

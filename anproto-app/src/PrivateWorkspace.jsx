@@ -1,3 +1,5 @@
+import { PrivatePublicationDialog } from './PrivatePublicationDialog'
+import { publicationReview } from './private-publication'
 import { HelpPopover } from './HelpPopover'
 import { GroupJoinRequest } from './PrivateJoinCode'
 import { canEditDocument, writerLimit } from '../../shared/client/document-revisions.js'
@@ -46,6 +48,7 @@ function PrivateConversation({ id, author, profiles, choose }) {
   const [draftWriters, setDraftWriters] = useState(saved.writers || [])
   const [writerPicker, setWriterPicker] = useState(null)
   const [editing, setEditing] = useState(null)
+  const [publicationTarget, setPublicationTarget] = useState(null)
   const [reply, setReply] = useState(saved.reply || null)
   useEffect(() => {
     if (author) sessionStorage.setItem(inputKey, JSON.stringify({ message, reply, writers: draftWriters }))
@@ -81,6 +84,7 @@ function PrivateConversation({ id, author, profiles, choose }) {
     if (!shown.current || nearEnd || mine) window.scrollTo({ top: page.scrollHeight, behavior: 'instant' })
     shown.current = messageCount
   }, [messageCount, thread, author])
+  const publicationMessage = thread?.model.messages.find(row => row.id === publicationTarget)
   const profileOf = (key) => profiles?.get(key)
   const publicName = (key) => profileOf(key)?.name?.value || (key === thread?.peer && thread.peerName) || shortPublicKey(key)
   const reactionsTo = (target) => {
@@ -465,7 +469,10 @@ function PrivateConversation({ id, author, profiles, choose }) {
                     const { current: base, policy } = document
                     const eligible = privateWriters(thread.model, m)
                     const writers = (policy?.parsed.writers || []).filter(key => eligible.includes(key))
+                    const publication = publicationReview(thread.model, m, document)
                     const isOwner = m.author === author
+                    const reviewing = publication.proposal?.writers.includes(author) || (isOwner && publication.proposal)
+                    const canReview = !publication.published && (isOwner || reviewing)
                     const canEdit = canEditDocument(m, policy, author) && (isOwner || eligible.includes(author))
                     const canManage = isOwner && (eligible.length > 0 || Boolean(policy?.parsed.writers.length))
                     return [...noticesAt(index), <li key={m.id}>
@@ -481,6 +488,9 @@ function PrivateConversation({ id, author, profiles, choose }) {
                             <Button type="submit" size="sm" disabled={sending || !editing.text.trim()}>Save</Button>
                           </div>
                         </form>}
+                        publication={publication.published?.post}
+                        reviewPending={Boolean(reviewing && publication.current && !publication.published)}
+                        onPublication={canReview ? () => setPublicationTarget(m.id) : undefined}
                         onManageWriters={canManage ? () => setWriterPicker({ target: m, base, policy, eligible, initial: writers }) : undefined}
                         onEdit={canEdit ? () => setEditing({ target: m, base, policy, text: base?.parsed.body || m.text }) : undefined}
                         onReply={(target) => { setReply({ ...target, text: base?.parsed.body || target.text }); composer.current?.focus() }} />
@@ -538,6 +548,10 @@ function PrivateConversation({ id, author, profiles, choose }) {
         initialKeys={writerPicker.initial} selectionLimit={writerLimit}
         actions={[{ label: writerPicker.target ? 'Save' : 'Done', allowEmpty: true, run: saveWriters }]}
         onClose={() => setWriterPicker(null)} />}
+      {publicationMessage && <PrivatePublicationDialog key={publicationMessage.id}
+        thread={thread} message={publicationMessage} document={privateDocument(thread.model, publicationMessage)}
+        author={author} nameFor={publicName} fallbackProfile={{ name: profileOf(author)?.name?.value, image: profileOf(author)?.image?.value }}
+        onThread={setThread} onClose={() => setPublicationTarget(null)} />}
     </section>
   )
 }

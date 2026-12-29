@@ -10,6 +10,7 @@ import { an } from '../../shared/vendor/anproto/an.js'
 import { newClient, newPackage, deviceKeys } from './private-mls.js'
 import { applyEvent, devicesOf, privateDocument } from './private-events.js'
 import { threadClient } from './private-thread-client.js'
+import { publicationReview } from './private-publication.js'
 
 function relay(t) {
   const directory = mkdtempSync(join(tmpdir(), 'an-dmls-'))
@@ -311,4 +312,55 @@ test('private writers can revise messages without exposing them to the relay or 
   await settle(id, owner, writer, observer, late)
   assert.equal(state(late, id).model.messages.length, 0)
   assert(!JSON.stringify(net.bodies).includes('Private competing writer revision'))
+})
+
+test('private publication sign-off binds every writer to one version and credit list', async t => {
+  const net = relay(t)
+  const owner = await net.device(), first = await net.device(), second = await net.device()
+  const { id } = await owner.api.create()
+  await add(owner, id, first)
+  await settle(id, owner, first)
+  await add(owner, id, second)
+  await settle(id, owner, first, second)
+  const draft = (await owner.api.send(id, {
+    type: 'message', text: 'Private start', writers: [first.author, second.author],
+  })).model.messages.at(-1)
+  await settle(id, owner, first, second)
+  const revise = { type: 'message-revision', target: draft.id, editBase: draft.id, writerGrant: draft.id }
+  let thread = await first.api.send(id, { ...revise, text: 'Private revised text' })
+  const current = privateDocument(thread.model, draft).current.id
+  await settle(id, owner, first, second)
+
+  const request = { type: 'publication-proposal', target: draft.id, head: current, version: current,
+    grant: draft.id, writers: [first.author, second.author], credits: [{ author: first.author, name: 'First' }] }
+  await assert.rejects(first.api.send(id, request), /unavailable/)
+  thread = await owner.api.send(id, request)
+  const proposal = publicationReview(thread.model, draft).proposal.id
+  await settle(id, owner, first, second)
+  const signoff = { type: 'publication-signoff', target: draft.id, proposal, approved: true }
+  await first.api.send(id, signoff)
+  await settle(id, owner, first, second)
+  assert.equal(publicationReview(state(owner, id).model, draft).ready, false)
+  await second.api.send(id, signoff)
+  await settle(id, owner, first, second)
+  assert.equal(publicationReview(state(owner, id).model, draft).ready, true)
+
+  const changedCredits = { ...request, credits: [{ author: second.author, name: 'Second' }] }
+  thread = await owner.api.send(id, changedCredits)
+  const revisedProposal = publicationReview(thread.model, draft).proposal.id
+  assert.notEqual(revisedProposal, proposal)
+  assert.equal(publicationReview(thread.model, draft).ready, false)
+  await settle(id, owner, first, second)
+  await assert.rejects(second.api.send(id, signoff), /unavailable/)
+  await first.api.send(id, { ...signoff, proposal: revisedProposal })
+  await second.api.send(id, { ...signoff, proposal: revisedProposal })
+  await owner.api.send(id, { ...revise, editBase: current, text: 'Changed after approval' })
+  await settle(id, owner, first, second)
+  assert.equal(publicationReview(state(owner, id).model, draft).ready, false)
+
+  const solo = (await say(owner, id, 'Solo draft')).model.messages.at(-1)
+  const soloReview = await owner.api.send(id, {
+    type: 'publication-proposal', target: solo.id, head: solo.id, version: solo.id, writers: [], credits: [],
+  })
+  assert.equal(publicationReview(soloReview.model, solo).ready, true)
 })

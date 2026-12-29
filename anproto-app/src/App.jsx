@@ -35,7 +35,7 @@ const Peers = lazy(() => import('./Peers'))
 const Repository = lazy(() => import('./Workspace').then(module => ({ default: module.Repository })))
 
 const PrivateWorkspace = lazy(() => import('./PrivateWorkspace'))
-function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, showMessageQr, archiveThread, current }) {
+function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, startDraft, showMessageQr, archiveThread, current }) {
   const { setOpenMobile } = useSidebar()
   const closeDrawer = () => setOpenMobile(false)
   const [showArchived, setShowArchived] = useState(false)
@@ -75,6 +75,9 @@ function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, 
             <SidebarMenuItem><SidebarMenuButton onClick={() => { closeDrawer(); startPrivate() }}>
               <SquarePen /> New message
             </SidebarMenuButton></SidebarMenuItem>
+            {startDraft && <SidebarMenuItem><SidebarMenuButton onClick={() => { closeDrawer(); startDraft() }}>
+              <SquarePen /> New draft
+            </SidebarMenuButton></SidebarMenuItem>}
             {showMessageQr && <SidebarMenuItem><SidebarMenuButton onClick={() => { closeDrawer(); showMessageQr() }}>
               <QrCode aria-hidden="true" /> Message me
             </SidebarMenuButton></SidebarMenuItem>}
@@ -211,6 +214,17 @@ export default function App() {
   function choosePerson() {
     if (!identity) setChoosingKey(true)
     else setChoosingPerson('person')
+  }
+  async function startDraft() {
+    if (!identity) return setChoosingKey(true)
+    try {
+      const { openPrivateDrafts } = await import('./private-browser')
+      const thread = await openPrivateDrafts(identity)
+      window.dispatchEvent(new Event('private-threads-changed'))
+      location.hash = 'private/' + thread.id
+    } catch (error) {
+      toast.error(error.message)
+    }
   }
   async function archiveThread({ id, archived }) {
     try {
@@ -494,7 +508,7 @@ export default function App() {
               <ShareQr link={new URL((siteApp ? '/app' : '/') + '?interact=message' + authorHref(identity), location.origin).href} />
             </DialogContent>}
           </Dialog>
-          <WorkspaceSidebar showMessageQr={identity ? () => setMessageQrOpen(true) : undefined} profile={profile} profiles={profiles} startPrivate={choosePerson} archiveThread={archiveThread} current={privateView ? hash.slice(8) : ''} threads={namedThreads}
+          <WorkspaceSidebar showMessageQr={identity ? () => setMessageQrOpen(true) : undefined} profile={profile} profiles={profiles} startPrivate={choosePerson} startDraft={startDraft} archiveThread={archiveThread} current={privateView ? hash.slice(8) : ''} threads={namedThreads}
             requests={threadList?.identity === identity ? threadList?.requests || 0 : 0} />
           <SidebarInset className="min-w-0">
             {!privateView && !readOnly && <DeleteRequest />}

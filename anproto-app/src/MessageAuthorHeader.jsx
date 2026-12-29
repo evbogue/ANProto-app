@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { AuthorAvatar } from './AuthorAvatar'
 
-export function MessageAuthorHeader({ name, image, href, className, aside, afterName, collaborators, children }) {
+export function MessageAuthorHeader({ name, image, href, className, aside, afterName, collaborators, credits, children }) {
   const avatar = <AuthorAvatar name={name} image={image} />
   return (
     <CardHeader className={cn('flex items-start gap-3', className)}>
@@ -24,6 +24,12 @@ export function MessageAuthorHeader({ name, image, href, className, aside, after
             {collaborators.map(({ key, name, href }, index) => <Fragment key={key}>
               {index > 0 && ', '}
               {href ? <a className="underline-offset-2 hover:underline" href={href}>{name}</a> : name}
+            </Fragment>)}
+          </span>}
+          {credits?.length > 0 && <span className="break-words font-normal text-muted-foreground">
+            <span aria-hidden="true">{' with '}</span><span className="sr-only">{' Contributors: '}</span>
+            {credits.map(({ key, name, href }, index) => <Fragment key={key}>
+              {index > 0 && ', '}<a className="underline-offset-2 hover:underline" href={href}>{name}</a>
             </Fragment>)}
           </span>}
         </CardTitle>

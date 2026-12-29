@@ -1,3 +1,4 @@
+import { publicationCredits } from '../../shared/client/publication-credits.js'
 import '../../shared/client/ui/git-feed.css'
 import { ActivityPanel } from './ActivityPanel'
 import { ReactionStrip } from './ReactionStrip'
@@ -210,6 +211,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
       <MessageAuthorHeader afterName={push ? <><ArrowRight aria-label="pushed to" className="git-push-verb size-3.5 shrink-0" />{destination}</> : undefined} name={author} href={permalinkHref(post.author)}
         image={concealed ? undefined : profile?.image?.value ?? post.parsed.image}
         collaborators={!concealed && writers?.map(key => ({ key, name: profiles?.get(key)?.name?.value || shortPublicKey(key), href: permalinkHref(key) }))}
+        credits={!concealed && publicationCredits(post).map(({ author, name }) => ({ key: author, name, href: permalinkHref(author) }))}
         aside={!concealed && replyContext
           ? <ReplyContext context={replyContext} className="reply-context-header" /> : undefined}>
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">

@@ -1,3 +1,4 @@
+import { validPublicationCredits } from '../../shared/client/publication-credits.js'
 import { canEditDocument, validWriters } from '../../shared/client/document-revisions.js'
 import { validInteraction, isOperation } from '../../shared/client/interactions.js'
 import { sendAcceptance } from './merge-acceptance.js'
@@ -323,6 +324,10 @@ async function openWriter(hosted) {
   return writer
 }
 
+export function readLocalPublicationReceipt(hosted, localReceiptKey) {
+  return identityStore(hosted).get(localReceiptKey)
+}
+
 export async function pendingPost(hosted) {
   const [record] = await identityStore(hosted).get('outbox') || []
   if (!record) return false
@@ -540,7 +545,7 @@ async function saveAttachments(attachments, store, author) {
   return { images: images.join('\n'), playable }
 }
 
-export async function publishPost(hosted, expectedKey, body, metadata, { editPost, editPolicy, attachments = [], onStaged, profile, fallbackProfile } = {}) {
+export async function publishPost(hosted, expectedKey, body, metadata, { editPost, editPolicy, attachments = [], onStaged, profile, fallbackProfile, localReceiptKey } = {}) {
   return navigator.locks.request(databaseName(hosted), async () => {
     const { apds, session, store } = await openWriter(hosted)
     const author = await apds.pubkey()
@@ -549,6 +554,7 @@ export async function publishPost(hosted, expectedKey, body, metadata, { editPos
     if (metadata.writers !== undefined && ((metadata.edit && editPost?.author !== author) || !validWriters(metadata.writers, author))) {
       throw Error('Only the original author can change the writer list.')
     }
+    if (metadata.credits !== undefined && !validPublicationCredits(metadata.credits, author)) throw Error('Invalid publication credits.')
     if (!author) throw new Error('Choose a public key before publishing.')
     if (author !== expectedKey) throw new Error('The identity changed. Reload before publishing.')
     await restorePublishingHead(hosted, author, { apds, session, store })
@@ -561,6 +567,7 @@ export async function publishPost(hosted, expectedKey, body, metadata, { editPos
       body = [body, images, playable?.media_url].filter(Boolean).join('\n\n')
       if (playable) metadata = { ...metadata, ...playable }
     }
+    if (localReceiptKey) return session.publish(body, metadata, onStaged, fallbackProfile, localReceiptKey)
     return publishSocial(session, store, author, body, metadata, onStaged, fallbackProfile)
   })
 }

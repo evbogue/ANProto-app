@@ -1,5 +1,6 @@
+import { publicationReview } from './private-publication.js'
 import { openDB } from 'idb'
-import { openIdentity, hostedPreview, publishPost, queuePrivateAdvertisement } from './social'
+import { openIdentity, hostedPreview, publishPost, queuePrivateAdvertisement, readLocalPublicationReceipt } from './social'
 import { newClient, newPackage, packageExpires, checkOffer, clientKey, readOffer } from './private-mls'
 import { enrolled, refused, queuedIn, publicKey, deviceLabel, validDeviceName } from './private-events'
 import { threadClient, verifyTicket, hash as sha256, lost } from './private-thread-client'
@@ -375,6 +376,54 @@ const waiting = (t) => Boolean(startOf(t)) && !t.start.ticket
 const queueKey = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('')
 // Before the recipient is in the group they could not decrypt a message, so it
 // waits, on all our own devices, and follows the invitation.
+const publicReceiptKey = (author, thread, target) => 'private-release:' + author + ':' + thread + ':' + target
+
+export async function privateReleaseReceipt(author, id, target) {
+  return withThread(author, async (_api, db) => {
+    const proposal = await db.get('local', 'release-proposal:' + id + ':' + target)
+    const post = proposal && await readLocalPublicationReceipt(hostedPreview, publicReceiptKey(author, id, target))
+    return post ? { proposal, post } : null
+  })
+}
+
+export async function publishPrivateMessage(author, id, target, proposalId, fallbackProfile) {
+  return withThread(author, async (api, db) => {
+    const receiptKey = publicReceiptKey(author, id, target)
+    const slot = 'release-proposal:' + id + ':' + target
+    const staged = await readLocalPublicationReceipt(hostedPreview, receiptKey)
+    let thread = await db.get('threads', id)
+    if (!staged) thread = await api.sync(id)
+    const message = thread?.model.messages.find(row => row.id === target)
+    if (message?.author !== author) throw Error('Only the original author can publish this message.')
+    const resolvedId = staged ? await db.get('local', slot) : proposalId
+    const review = publicationReview(thread.model, message, undefined, resolvedId)
+    if (review.published) return { id: review.published.post, relayed: true, thread }
+    if (!review.proposal || review.proposal.key !== thread.clientKey) {
+      throw Error('Publish from the device that requested sign-off.')
+    }
+    if (!staged) {
+      const latest = publicationReview(thread.model, message)
+      if (latest.proposal?.id !== proposalId || !review.ready || !thread.ready || thread.blockedEpoch) {
+        throw Error('Get sign-off from every writer on the current draft before publishing.')
+      }
+      await db.put('local', proposalId, slot)
+    }
+    const result = await publishPost(hostedPreview, author, review.text.trim(),
+      review.proposal.credits.length ? { credits: review.proposal.credits } : {},
+      { fallbackProfile, localReceiptKey: receiptKey })
+    if (result.relayed) {
+      try {
+        thread = await api.send(id, { type: 'publication-complete', target, proposal: resolvedId, post: result.id })
+      } catch {
+        // The public outbox receipt stays durable. Reopening the review can record
+        // the link privately once the conversation is available again.
+        return { ...result, thread, receiptPending: true }
+      }
+    }
+    return { ...result, thread }
+  })
+}
+
 export async function sendMessage(author, id, event) {
   return withThread(author, async (api, db) => {
     const t = await db.get('threads', id)
@@ -431,6 +480,24 @@ export async function startPrivateWith(author, { peer, peerName, ownerName, adve
 
 const invitees = (people) => Object.fromEntries(
   people.map(({ key, name, inbox }) => [key, { name, inbox: inbox || location.origin }]))
+
+export async function openPrivateDrafts(author) {
+  return withThread(author, async (api, db) => {
+    const existing = await db.get('local', 'private-drafts')
+    const saved = existing && await db.get('threads', existing)
+    if (saved && !saved.blockedEpoch) {
+      if (saved.archived) {
+        delete saved.archived
+        await db.put('threads', saved, existing)
+      }
+      return saved
+    }
+    const { id } = await api.create({ seen: 0, active: Date.now() })
+    const draft = await api.send(id, { type: 'title', text: 'Drafts' })
+    await db.put('local', id, 'private-drafts')
+    return draft
+  })
+}
 
 // A group is always a new thread, so nothing said one-to-one can reach it.
 export async function startGroupWith(author, { people, ownerName, title = '' }) {

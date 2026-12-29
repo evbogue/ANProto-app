@@ -5,6 +5,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, extname } from 'node:path'
 import { chromium } from './isolated-browser.mjs'
+import { createProtocol } from '../../shared/client/protocol.js'
+import { yaml } from '../../shared/vendor/apds/yaml.js'
 import { an } from '../../shared/vendor/anproto/an.js'
 import { privateInbox } from '../../shared/server/private-inbox.js'
 import { seedBrowserIdentity } from '../../shared/tests/fixtures/browser-identity.cjs'
@@ -15,6 +17,8 @@ const dir = await mkdtemp(join(tmpdir(), 'private-workspace-ui-'))
 const order = privateOrder(dir)
 const inbox = privateInbox(dir)
 const posts = []
+const protocol = createProtocol({ an, yaml })
+let delayNextPublication = false
 const server = createNodeServer(async (req) => {
   const { pathname } = new URL(req.url)
   if (pathname.startsWith('/api/private-inbox/')) return inbox(req)
@@ -22,6 +26,10 @@ const server = createNodeServer(async (req) => {
   if (pathname === '/api/application' && req.method === 'POST') {
     const post = await req.json()
     posts.push(post)
+    if (delayNextPublication) {
+      delayNextPublication = false
+      return Response.json({ saved: true, relayed: false, id: post.id })
+    }
     return Response.json({ saved: true, relayed: true, id: post.id })
   }
   if (pathname === '/api/application') return Response.json({ records: [] })
@@ -63,6 +71,7 @@ const browser = await chromium.launch({
 })
 try {
   for (const width of [1200, 390]) {
+    const initialPostCount = posts.length
     const context = await browser.newContext({ viewport: { width, height: 880 }, serviceWorkers: 'block' })
     await context.route('**/*', (r) => (r.request().url().startsWith(origin) ? r.continue() : r.abort()))
     await context.routeWebSocket('**/*', (r) => r.close())
@@ -182,11 +191,79 @@ try {
         const newCard = guestPage.getByRole('article').filter({ hasText: 'Shared private message at creation' })
         await newCard.getByRole('button', { name: 'More private message actions' }).click()
         await guestPage.getByRole('menuitem', { name: 'Edit', exact: true }).waitFor()
+        await guestPage.keyboard.press('Escape')
+
+        await revised.getByRole('button', { name: 'More private message actions' }).click()
+        await page.getByRole('menuitem', { name: 'Prepare to publish' }).click()
+        await page.getByRole('button', { name: 'Request sign-off', exact: true }).click()
+        const ownerReview = page.getByRole('dialog', { name: 'Publication review' })
+        await ownerReview.getByText(/Awaiting sign-off/).waitFor()
+        assert.equal(await ownerReview.getByRole('button', { name: 'Publish to feed' }).count(), 0)
+        assert.equal(posts.length, initialPostCount)
+        await guestPage.getByRole('button', { name: 'Publication review', exact: true }).click()
+        const guestReview = guestPage.getByRole('dialog', { name: 'Publication review' })
+        await guestReview.getByText('Revised by the invited writer', { exact: true }).waitFor()
+        await guestReview.getByRole('button', { name: 'Approve for publication' }).click()
+        await ownerReview.getByRole('button', { name: 'Publish to feed' }).click()
+        await page.getByRole('dialog', { name: 'Published' }).getByRole('link', { name: 'View public post' }).waitFor()
+        assert.equal(posts.length, initialPostCount + 1)
+        const publicRecord = posts.at(-1)
+        const publicPost = await protocol.verify(publicRecord.signature, publicRecord.content)
+        assert.equal(publicPost.author, ownerIdentity.slice(0, 44))
+        assert.equal(publicPost.parsed.body.trim(), 'Revised by the invited writer')
+        assert.deepEqual(publicPost.parsed.credits.map(credit => credit.author), [writer])
+        for (const field of ['edit', 'editBase', 'writerGrant', 'writers', 'reply', 'target', 'approvals', 'proposal']) {
+          assert.equal(publicPost.parsed[field], undefined, field)
+        }
+        assert(!publicRecord.content.includes(groupHash.slice(9)))
+        assert(!publicRecord.content.includes('After QR approval'))
+        await page.keyboard.press('Escape')
+        await revised.getByRole('link', { name: 'Published post' }).waitFor()
+        await guestPage.getByRole('dialog', { name: 'Published' }).getByRole('link', { name: 'View public post' }).waitFor()
+
       }
     } finally {
       await guest.close()
     }
-    assert.equal(posts.length, 0, 'nothing private is posted')
+    if (width === 390) {
+      if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
+      await page.getByRole('button', { name: 'New draft', exact: true }).click()
+      await page.getByRole('heading', { name: 'Drafts', exact: true }).waitFor()
+      await send(page, 'Solo draft first version')
+      const edit = async (from, to) => {
+        const card = page.getByRole('article').filter({ hasText: from })
+        await card.getByRole('button', { name: 'More private message actions' }).click()
+        await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+        await page.getByRole('textbox', { name: 'Edit private message' }).fill(to)
+        await page.getByRole('button', { name: 'Save', exact: true }).click()
+        await page.getByText(to, { exact: true }).waitFor()
+      }
+      await edit('Solo draft first version', 'Solo draft second version')
+      await edit('Solo draft second version', 'Solo draft final copy')
+      assert.equal(posts.length, initialPostCount)
+      const card = page.getByRole('article').filter({ hasText: 'Solo draft final copy' })
+      await card.getByRole('button', { name: 'More private message actions' }).click()
+      await page.getByRole('menuitem', { name: 'Prepare to publish' }).click()
+      const soloReview = page.getByRole('dialog', { name: 'Prepare to publish' })
+      assert.equal(await soloReview.getByRole('button', { name: 'Request sign-off' }).count(), 0)
+      delayNextPublication = true
+      await soloReview.getByRole('button', { name: 'Publish to feed' }).click()
+      await page.getByRole('button', { name: 'Retry publication' }).waitFor()
+      await page.keyboard.press('Escape')
+      await page.reload()
+      const reopened = page.getByRole('article').filter({ hasText: 'Solo draft final copy' })
+      await reopened.getByRole('button', { name: 'More private message actions' }).click()
+      await page.getByRole('menuitem', { name: /Publication review|Prepare to publish/i }).click()
+      await page.getByRole('button', { name: 'Retry publication' }).click()
+      await page.getByRole('dialog', { name: 'Published' }).getByRole('link', { name: 'View public post' }).waitFor()
+      assert.equal(posts.length, initialPostCount + 2)
+      const [queued, retried] = posts.slice(initialPostCount)
+      assert.deepEqual(queued, retried)
+      const publicPost = await protocol.verify(retried.signature, retried.content)
+      assert.equal(publicPost.parsed.body.trim(), 'Solo draft final copy')
+      assert.equal(publicPost.parsed.credits, undefined)
+      assert.equal(publicPost.parsed.edit, undefined)
+    }
     await context.close()
   }
   console.log('Desktop and mobile QR invitations, owner approval and private shared messages passed.')

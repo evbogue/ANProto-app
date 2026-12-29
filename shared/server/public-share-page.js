@@ -1,3 +1,4 @@
+import { publicationCredits } from '../client/publication-credits.js'
 import { gitCardLinks, gitCardType, gitPushGroups, gitRepositoryDisplayName, gitFeedRows } from '../client/git-feed.js'
 import { activityPanel, activityLabels } from '../client/ui/activity-panel.js'
 import { attachmentDisplayBody, isAndFSPlayableMedia } from '../client/andfs.js'
@@ -178,6 +179,7 @@ function gitCard(post, ctx) {
 function card(post, ctx, depth = null, gitGroup = null) {
   const { webID, imagePaths, appHref, appRoot, canonicalOrigin, playbackPaths, posterPaths, avatarPaths, authorProfiles, sitePage, shareLinks } = ctx
   const author = nameOf(post, authorProfiles)
+  const credits = publicationCredits(post)
   const git = gitCard(post, ctx)
   const initials = Array.from(author).slice(0, 2).join('').toUpperCase()
   const date = new Date(post.timestamp)
@@ -284,7 +286,8 @@ function card(post, ctx, depth = null, gitGroup = null) {
   return `<article class="card"><header class="card-header">
     <a class="avatar" href="/${webID(post.author)}" tabindex="-1" aria-hidden="true">${avatar}</a>
     <div class="card-byline"><div class="${git?.byline ? 'git-push-byline' : ''}"><a class="author" href="/${webID(post.author)}">${escape(author)}</a>${git?.byline || ''}${post.writers?.length ? `<span class="collaborators"> with ${post.writers.map(key =>
-      `<a href="/${webID(key)}">${escape(authorProfiles[key]?.name || key.slice(0, 12))}</a>`).join(', ')}</span>` : ''}</div>
+      `<a href="/${webID(key)}">${escape(authorProfiles[key]?.name || key.slice(0, 12))}</a>`).join(', ')}</span>` : ''}${credits.length ? `<span class="collaborators"> with ${credits.map(credit =>
+      `<a href="/${webID(credit.author)}">${escape(credit.name)}</a>`).join(', ')}</span>` : ''}</div>
     <span class="card-meta"><a class="date" href="${escape(staticHref)}" aria-label="Posted ${escape(date.toUTCString())}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a>${post.edited ? ' · <span class="edited">Edited</span>' : ''}${post.recipient ? ` · <a class="recipient" href="/${webID(post.recipient.id)}">To ${escape(post.recipient.name)}</a>` : ''}</span></div>
     ${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-header') : ''}
   </header>${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-below') : ''}<div class="body">${git ? git.body : markdownHTML(parseMessageBody(body), ctx)}${player}${quote}</div>

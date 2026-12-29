@@ -501,3 +501,26 @@ test('shared public posts render authorized versions and preserve conflicting sa
   assert.match(initialHTML, /class="collaborators"> with /)
   assert.match(initialHTML, /class="edited">Edited/)
 })
+
+test('a published draft has credits and a fresh permalink without private revision history', async t => {
+  const dataDir = await fs.mkdtemp(join(tmpdir(), 'published-draft-'))
+  t.after(() => fs.rm(dataDir, { recursive: true, force: true }))
+  const archive = await createApplicationBackend({ dataDir: join(dataDir, 'archive') })
+  const owner = await an.gen()
+  const writer = await an.gen()
+  const published = await protocol.compose(owner, 'The approved final article', {
+    name: 'Publishing author', credits: [{ author: writer.slice(0, 44), name: 'Writer <one>' }],
+  })
+  const result = await archive.handleRequest(new Request(origin + '/api/application', {
+    method: 'POST', body: JSON.stringify(published),
+  }))
+  assert.equal(result.status, 200)
+  const share = await createPublicShare({ origin, dataDir, readRecords: archive.readRecords })
+  const response = await share(new Request(origin + '/' + webID(published.id)))
+  assert.equal(response.status, 200)
+  const html = await response.text()
+  assert.match(html, /Publishing author/)
+  assert.match(html, /with <a[^>]+>Writer &lt;one&gt;/)
+  assert.match(html, /The approved final article/)
+  assert.doesNotMatch(html, /Edit history/)
+})

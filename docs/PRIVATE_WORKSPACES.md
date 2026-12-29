@@ -95,3 +95,11 @@ Rejoining keeps the messages already saved on the device. The fresh invitation g
 
 
 Name your current device under **Members → Name this device**. Set the name once for the current device. It follows the device into existing and new private conversations as they sync, where it is visible to members. You can rename the device or clear its name. Rejoin reviews and removal confirmations show a short device identifier alongside the name so you can distinguish devices with similar names.
+
+## Draft and publish to the public feed
+
+Choose **New draft** from Messages to open your own private Drafts conversation. Write and edit through the normal message composer. **Prepare to publish** is available in the menu of your unpublished private messages, in Drafts or in a conversation.
+
+Pick the version to publish in the preview. A message with no writers can be published from that preview. With writers, choose the public credits and request sign-off. Each current writer must approve the same review. Changes to the draft, the writer list, or the credits require a new review. Publish from the device that requested sign-off.
+
+Publishing creates a separate public post signed by the original author. Only the chosen text and credits go out with the public post. The conversation, private revisions and approvals stay in the conversation. Later private edits leave the public copy as it was.

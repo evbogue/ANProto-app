@@ -27,9 +27,8 @@ export function PrivateTime({ at }) {
   return <time dateTime={time.toISOString()} title={dateFormat.format(time)}>{human(time.getTime())}</time>
 }
 
-// The same card, header, body and controls as a public post. Repost, quote and
-// share are left out: a private message has nowhere public to go.
-export function PrivateMessage({ message, document, writers = [], nameFor, name, image, profiles, identity, reactions = [], replyContext, disabled, waiting, delivery, onReply, onReact, onRemove, onEdit, onManageWriters, editForm }) {
+// A public release is a separate post. The conversation keeps the draft and review.
+export function PrivateMessage({ message, document, writers = [], nameFor, name, image, profiles, identity, reactions = [], replyContext, disabled, waiting, delivery, onReply, onReact, onRemove, onEdit, onManageWriters, editForm, publication, reviewPending, onPublication }) {
   const [details, setDetails] = useState(null)
   const [history, setHistory] = useState(false)
   const current = document?.current
@@ -47,6 +46,8 @@ export function PrivateMessage({ message, document, writers = [], nameFor, name,
             {textRevision && <button type="button" aria-label="Edit history"
               title={textRevision.author === message.author ? 'Edit history' : 'Edited by ' + nameFor(textRevision.author)}
               className="underline decoration-dotted underline-offset-2" onClick={() => setHistory(true)}>Edited</button>}
+            {publication && <a className="underline underline-offset-2" href={permalinkHref(publication)}>Published post</a>}
+            {reviewPending && <button type="button" className="underline underline-offset-2" onClick={onPublication}>Publication review</button>}
             {delivery && <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">{waiting && <Clock aria-hidden="true" className="size-3.5" />}{delivery}</span>}
           </span>
         </MessageAuthorHeader>
@@ -63,12 +64,13 @@ export function PrivateMessage({ message, document, writers = [], nameFor, name,
               <Button variant="ghost" size="icon" aria-label="Reply" title="Reply" disabled={disabled} onClick={() => onReply(message)}><MessageSquare /></Button>
               <ReactButton post={post} reactions={reactions} identity={identity} disabled={disabled} note="Only people in this conversation can see reactions."
                 onInteract={(_post, operation) => onReact(message, operation)} />
-              {(onEdit || onManageWriters || (current && !textRevision)) && <DropdownMenu>
+              {(onEdit || onManageWriters || onPublication || (current && !textRevision)) && <DropdownMenu>
                 <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="ml-auto"
                   aria-label="More private message actions" disabled={disabled}><Ellipsis /></Button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   {onEdit && <DropdownMenuItem onSelect={onEdit}>Edit</DropdownMenuItem>}
                   {onManageWriters && <DropdownMenuItem onSelect={onManageWriters}>Manage writers</DropdownMenuItem>}
+                  {onPublication && <DropdownMenuItem onSelect={onPublication}>{reviewPending ? 'Publication review' : 'Prepare to publish'}</DropdownMenuItem>}
                   {current && !textRevision && <DropdownMenuItem onSelect={() => setHistory(true)}>Edit history</DropdownMenuItem>}
                 </DropdownMenuContent>
               </DropdownMenu>}

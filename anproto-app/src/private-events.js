@@ -1,3 +1,5 @@
+import { isMessageHash } from '../../shared/client/protocol.js'
+import { validPublicationCredits } from '../../shared/client/publication-credits.js'
 import { canEditDocument, documentRevisions, validWriters } from '../../shared/client/document-revisions.js'
 import { validEmoji } from '../../shared/client/interactions.js'
 
@@ -111,6 +113,29 @@ export const privateMessageLimit = 16000
 const validMessage = (text) => typeof text === 'string' && text.length <= privateMessageLimit && Boolean(text.trim())
 const queueKey = /^[a-f0-9]{64}$/
 const isPrivateRevisionId = id => typeof id === 'string' && queueKey.test(id)
+export const privatePublicationTypes = ['publication-proposal', 'publication-signoff', 'publication-complete']
+
+function rememberPublicationEvent(thread, { author, key }, event, id) {
+  const { type, target, version, head, grant, writers, credits, proposal, approved, post, at } = event
+  if (!isPrivateRevisionId(target)) return false
+  let fields
+  if (type === 'publication-proposal') {
+    if (!isPrivateRevisionId(version) || !isPrivateRevisionId(head) || (grant !== undefined && !isPrivateRevisionId(grant)) ||
+        !validWriters(writers, author) ||
+        !validPublicationCredits(credits, author) || credits.some(credit => !writers.includes(credit.author))) return false
+    fields = { version, head, grant, writers, credits }
+  } else {
+    if (!isPrivateRevisionId(proposal)) return false
+    if (type === 'publication-signoff' && typeof approved === 'boolean') fields = { proposal, approved }
+    else if (type === 'publication-complete' && isMessageHash(post)) fields = { proposal, post }
+    else return false
+  }
+  const events = ((thread.publications ||= {})[target] ||= [])
+  if (events.some(row => row.id === id)) return false
+  events.push({ id, type, author, key, at, ...fields })
+  return true
+}
+
 const asRevision = ({ id, author, at, text, target, editBase, writerGrant, writers }) => ({
   id, author, timestamp: at ?? 0,
   parsed: { body: text, edit: target, editBase, writerGrant, writers },
@@ -161,6 +186,7 @@ export function applyEvent(thread, from, event, id) {
   if (!event || typeof event !== 'object' || !validTime(event.at)) return false
   if (!thread.people[author]?.on && !from.first) return false
   const { at } = event
+  if (privatePublicationTypes.includes(event.type)) return rememberPublicationEvent(thread, from, event, id)
   if (event.type === 'device-name') {
     const device = thread.devices[from.key]
     if (device?.author !== author || !enrolled(thread, from.key) || !validDeviceName(event.name)) return false
