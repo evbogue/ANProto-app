@@ -205,7 +205,8 @@ function card(post, ctx, depth = null, gitGroup = null) {
     : appHref(target).replace('#', (appHref(target).includes('?') ? '&' : '?') + 'interact=' + action + '#')
   const replyHref = interactHref('reply')
   const replyCount = post.replyCount || 0
-  const { reactions = [] } = post.activity || {}
+  const { reactions = [], reposts = [] } = post.activity || {}
+  const reposter = reposts[0]
   const chips = reactions.slice(0, 3).map(([emoji, rows]) => {
     const people = rows.slice(0, 3)
     const preview = escape(reactionPreview(people.map(row => nameOf(row, authorProfiles)), rows.length))
@@ -250,7 +251,7 @@ function card(post, ctx, depth = null, gitGroup = null) {
   // Profile/feed lists show pushes as two-line rows (app parity); the
   // permalink thread keeps the full card. A no-JS details expander
   // reveals commits, reactions, and the social footer in place.
-  if (git && depth === null) {
+  if (git && depth === null && !reposter) {
     const head = git.commits[0]
     const commitHref = head && escape(ctx.appHref('git/' + git.links.repo + '/commit?rev=' + head.hash))
     const groupClass = gitGroup
@@ -283,7 +284,10 @@ function card(post, ctx, depth = null, gitGroup = null) {
     </details>
   </article>`
   }
-  return `<article class="card"><header class="card-header">
+  return `<article class="card">${reposter ? `<div class="repost-attribution">
+    <span class="repost-attribution-icon">${repeatIcon}</span>
+    <span><a href="/${webID(reposter.author)}">${escape(nameOf(reposter, authorProfiles))}</a>${reposts.length > 1 ? ' and ' + (reposts.length - 1) + ' more' : ''} reposted</span>
+  </div>` : ''}<header class="card-header">
     <a class="avatar" href="/${webID(post.author)}" tabindex="-1" aria-hidden="true">${avatar}</a>
     <div class="card-byline"><div class="${git?.byline ? 'git-push-byline' : ''}"><a class="author" href="/${webID(post.author)}">${escape(author)}</a>${git?.byline || ''}${post.contributors?.length ? `<span class="collaborators"> with ${post.contributors.map(key =>
       `<a href="/${webID(key)}">${escape(authorProfiles[key]?.name || key.slice(0, 12))}</a>`).join(', ')}</span>` : ''}${credits.length ? `<span class="collaborators"> with ${credits.map(credit =>

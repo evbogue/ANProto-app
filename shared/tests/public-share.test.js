@@ -41,10 +41,11 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   const barePhoto = await protocol.compose(key, 'Bare hash photo post', { name: 'Author <name>', image: 'D'.repeat(43) + '=' })
   const noPhoto = await protocol.compose(key, 'No photo post', { name: 'Author <name>', image: '/#' + 'C'.repeat(43) })
   const reaction = await protocol.compose(key, '', { type: 'reaction', target: parent.id, emoji: '👍', active: true })
+  const repost = await protocol.compose(await an.gen(), '', { type: 'repost', target: parent.id, active: true, name: 'Ev <reader>' })
   const replyReactions = await Promise.all([key, await an.gen()].map(actor => protocol.compose(actor, '', { type: 'reaction', target: reply.id, emoji: '❤️', active: true })))
   clock.mock.restore()
   assert(withPhoto.timestamp < barePhoto.timestamp && barePhoto.timestamp < noPhoto.timestamp)
-  for (const record of [reaction, parent, reply, ...replyReactions, audio, video, withPhoto, barePhoto, noPhoto]) {
+  for (const record of [reaction, repost, parent, reply, ...replyReactions, audio, video, withPhoto, barePhoto, noPhoto]) {
     const response = await archive.handleRequest(new Request(origin + '/api/application', { method: 'POST', body: JSON.stringify(record) }))
     assert.equal(response.status, 200)
   }
@@ -69,6 +70,8 @@ test('public shares resolve signed content, reserve collision-safe aliases, and 
   const request = (path, method) => share(new Request(origin + path, { method }))
   assert.equal(await request('/'), null)
   const parentHTML = await (await request('/' + webID(parent.id))).text()
+  assert(parentHTML.includes('<span class="repost-attribution-icon"><svg'))
+  assert(parentHTML.includes('<a href="/' + webID(repost.author) + '">Ev &lt;reader&gt;</a> reposted'))
   assert(parentHTML.includes('aria-label="Repost or quote"'))
   assert(parentHTML.includes('class="card-menu more-menu"'))
   assert(parentHTML.includes('React — create a keypair'))

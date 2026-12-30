@@ -1,12 +1,13 @@
 import { publicationCredits } from '../../shared/client/publication-credits.js'
 import '../../shared/client/ui/git-feed.css'
+import '../../shared/client/ui/repost-attribution.css'
 import { ActivityPanel } from './ActivityPanel'
 import { ReactionStrip } from './ReactionStrip'
 import { human } from '../../shared/client/ui/format.js'
 import { useId, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { gitHref } from './git-route.js'
-import { ArrowRight, ChevronDown, ChevronRight, ChevronUp, CodeXml, Copy, Ellipsis, GitBranch, GitCommitHorizontal, ShieldCheck } from 'lucide-react'
+import { ArrowRight, ChevronDown, ChevronRight, ChevronUp, CodeXml, Copy, Ellipsis, GitBranch, GitCommitHorizontal, Repeat2, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -66,6 +67,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
   const git = gitCardType(post.parsed)
   const gitLinks = gitCardLinks(git ? post : latest)
   const concealed = blocked || muted || hidden
+  const reposter = !concealed && reposts[0]
   const visibleGit = !concealed && gitLinks
   const videoHref = !concealed && directVideoHref(post.parsed)
   const displayGitPost = useGitFeedSummary(post, Boolean(visibleGit))
@@ -205,8 +207,10 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
   }
   return (
     <Card size="sm" className={selected ? "min-w-0 gap-2 ring-muted-foreground/40" : "min-w-0 gap-2"}>
-      {!concealed && activity?.reposts?.length > 0 && <div className="px-3 text-xs text-muted-foreground">
-        {authorName(activity.reposts[0])}{activity.reposts.length > 1 && ' and ' + (activity.reposts.length - 1) + ' more'} reposted
+      {reposter && <div className="repost-attribution px-(--card-spacing)">
+        <span className="repost-attribution-icon"><Repeat2 aria-hidden="true" /></span>
+        <span><a href={authorHref(reposter.author)}>{profiles?.get(reposter.author)?.name?.value || authorName(reposter)}</a>
+          {reposts.length > 1 && ' and ' + (reposts.length - 1) + ' more'} reposted</span>
       </div>}
       <MessageAuthorHeader afterName={push ? <><ArrowRight aria-label="pushed to" className="git-push-verb size-3.5 shrink-0" />{destination}</> : undefined} name={author} href={permalinkHref(post.author)}
         image={concealed ? undefined : profile?.image?.value ?? post.parsed.image}

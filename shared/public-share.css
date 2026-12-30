@@ -2,6 +2,7 @@
 @import url("/client/ui/share-palette.css");
 @import url("/client/ui/profile-layout.css");
 @import url("/client/ui/git-feed.css");
+@import url("/client/ui/repost-attribution.css");
 
 @font-face {
   font-family: "Source Sans 3";

@@ -1,0 +1,37 @@
+.repost-attribution {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.25rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  overflow-wrap: anywhere;
+}
+
+[data-slot="card"] > .repost-attribution {
+  margin-bottom: -0.25rem;
+}
+
+.repost-attribution-icon {
+  display: grid;
+  flex: 0 0 2rem;
+  place-items: center;
+}
+
+.repost-attribution-icon svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.repost-attribution a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  text-underline-offset: 2px;
+}
+
+.repost-attribution a:hover,
+.repost-attribution a:focus-visible {
+  text-decoration: underline;
+}
