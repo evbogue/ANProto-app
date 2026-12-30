@@ -5,8 +5,10 @@ import * as fs from 'node:fs/promises'
 import { env } from 'node:process'
 import { serverProtocol as apds } from './server/protocol.js'
 import { andfsImageMetadata } from './client/andfs.js'
+import { gitCardType } from './client/git-feed.js'
 import { mergeAuthorProfile } from './client/author-profiles.js'
 
+const notificationCategories = ['posts', 'replies', 'git']
 const notificationLifetimeMs = 300000
 const maxAvatarBytes = 2 * 1024 * 1024
 const senderLookupTimeoutMs = 2500
@@ -264,7 +266,7 @@ export async function createNotificationsService({ webpush = defaultWebpush, ...
     await writeJsonFile(settings.stateFile, state)
   }
 
-  async function sendPayloadToSubscriptions(payload, preview = false, expiresAt = null) {
+  async function sendPayloadToSubscriptions(payload, preview = false, expiresAt = null, category) {
     const subs = await loadSubscriptions()
     if (subs.length === 0) {
       return { sent: false, reason: 'no subscriptions' }
@@ -274,7 +276,8 @@ export async function createNotificationsService({ webpush = defaultWebpush, ...
     const nextSubs = []
 
     for (const sub of subs) {
-      if (Boolean(sub.preview) !== preview || (expiresAt && expiresAt <= Date.now())) {
+      if (Boolean(sub.preview) !== preview || (expiresAt && expiresAt <= Date.now()) ||
+          (category && !(sub.categories ?? notificationCategories).includes(category))) {
         nextSubs.push(sub)
         continue
       }
@@ -320,30 +323,35 @@ export async function createNotificationsService({ webpush = defaultWebpush, ...
         return Response.json({ error: 'invalid subscription' }, { status: 400 })
       }
 
-      const sub = body
-      if (!sub.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) {
+      const { endpoint, keys, categories, previousEndpoint } = body
+      if (typeof endpoint !== 'string' || !endpoint || !keys?.p256dh || !keys?.auth) {
         return Response.json({ error: 'missing fields' }, { status: 400 })
       }
 
+      const preview = url.pathname.startsWith('/api/')
+      if (preview && categories !== undefined && (!Array.isArray(categories) ||
+          categories.length > notificationCategories.length ||
+          !categories.every(category => notificationCategories.includes(category)))) {
+        return Response.json({ error: 'invalid categories' }, { status: 400 })
+      }
       const subs = await loadSubscriptions()
-      const id = subscriptionId(sub.endpoint)
-      const existing = subs.find((item) => item.id === id)
-      if (!existing) {
-        subs.push({
-          id,
-          ...(url.pathname.startsWith('/api/') ? { preview: true } : {}),
-          endpoint: sub.endpoint,
-          keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth },
-          createdAt: new Date().toISOString(),
-        })
-        await saveSubscriptions(subs)
-      } else {
-        existing.keys = { p256dh: sub.keys.p256dh, auth: sub.keys.auth }
-        existing.preview = url.pathname.startsWith('/api/')
-        await saveSubscriptions(subs)
+      const id = subscriptionId(endpoint)
+      const existing = subs.find(item => item.id === id)
+      const previous = preview && previousEndpoint !== endpoint && subs.find(item =>
+        item.preview && item.endpoint === previousEndpoint && item.keys.auth === body.previousAuth)
+      if (preview && previousEndpoint !== undefined && !previous && !existing) {
+        return Response.json({ error: 'previous subscription not found' }, { status: 404 })
       }
 
-      return new Response('ok', { status: 200 })
+      const subscription = {
+        ...(previous || existing || { createdAt: new Date().toISOString() }),
+        id, endpoint, preview,
+        keys: { p256dh: keys.p256dh, auth: keys.auth },
+      }
+      if (existing?.categories) subscription.categories = existing.categories
+      if (preview && categories !== undefined) subscription.categories = [...new Set(categories)]
+      await saveSubscriptions([...subs.filter(item => item !== existing && item !== previous), subscription])
+      return preview ? Response.json({ categories: subscription.categories ?? notificationCategories }) : new Response('ok')
     }
 
     if (req.method === 'POST' && ['/unsubscribe', '/api/notifications/unsubscribe'].includes(url.pathname)) {
@@ -478,7 +486,12 @@ export async function createNotificationsService({ webpush = defaultWebpush, ...
     const post = await apds.parseYaml(content)
     const body = typeof post?.body === 'string' && post.body.trim() ? post.body
       : typeof post?.text === 'string' && post.text.trim() ? post.text : ''
-    if (!post || post.edit || (!body && !post.media_url)) return
+    if (!post || post.edit) return
+    const structuredPush = gitCardType(post) === 'Git push'
+    const repoToken = /^Pushed \[`?[0-9a-f]{7,40}`?\]\(#workspace\/git\/([A-Za-z0-9_-]{43})\/commit\?rev=[0-9a-f]{40}\)/.exec(body)?.[1]
+    if (!body && !post.media_url && !structuredPush) return
+    const category = structuredPush || repoToken ? 'git'
+      : post.reply || post.replyHash || post.replyto || post.replyTo ? 'replies' : 'posts'
     return serialize(async () => {
       const now = Date.now()
       if (timestamp > now || expiresAt <= now) return
@@ -490,13 +503,13 @@ export async function createNotificationsService({ webpush = defaultWebpush, ...
       entries = Object.fromEntries(Object.entries(entries).filter(([, expiry]) => expiry > now))
       entries[id] = expiresAt
       await writeJsonFile(file, entries)
-      if (!(await loadSubscriptions()).some(sub => sub.preview)) return
+      if (!(await loadSubscriptions()).some(sub => sub.preview && (sub.categories ?? notificationCategories).includes(category))) return
       const author = signature.slice(0, 44)
       const signedName = summarizeText(post.name, 60)
       // A verified repository label can describe a Git notification, but it
       // isn't the signer's display name. Never use another author's profile.
-      const repoToken = /^Pushed \[`?[0-9a-f]{7,40}`?\]\(#workspace\/git\/([A-Za-z0-9_-]{43})\/commit\?rev=[0-9a-f]{40}\)/.exec(body)?.[1]
-      const repoId = repoToken && repoToken.replaceAll('-', '+').replaceAll('_', '/') + '='
+      const repoId = structuredPush ? post.repoId
+        : repoToken && repoToken.replaceAll('-', '+').replaceAll('_', '/') + '='
       const { profile, repoName } = !signedName || typeof post.image !== 'string'
         ? await recentAuthorProfile(author, timestamp, repoId) : {}
       const authorName = signedName || summarizeText(profile?.name?.value, 60)
@@ -505,10 +518,12 @@ export async function createNotificationsService({ webpush = defaultWebpush, ...
         hash: id, author, timestamp, expiresAt,
         ...(authorName ? { authorName } : {}),
         title: authorName || (repoName ? repoName + ' Git push' : author.slice(0, 10)),
-        body: summarizeText(body, 120) || 'Shared media',
+        body: summarizeText(body, 120) || (structuredPush
+          ? `Pushed ${post.commit.slice(0, 7)} to ${summarizeText(post.ref.slice('refs/heads/'.length), 80)}`
+          : 'Shared media'),
         avatarPaths,
       })
-      await sendPayloadToSubscriptions(payload, true, expiresAt)
+      await sendPayloadToSubscriptions(payload, true, expiresAt, category)
     })
   }
   async function relayRequest(path, init = {}) {

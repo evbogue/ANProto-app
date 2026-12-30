@@ -5,12 +5,24 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Switch } from '@/components/ui/switch'
 
-async function registerSubscription(subscription, enabled) {
+const categories = [
+  ['posts', 'New posts'],
+  ['replies', 'Replies'],
+  ['git', 'Git push announcements'],
+]
+const allCategories = categories.map(([id]) => id)
+
+async function registerSubscription(subscription, enabled, selected) {
   const response = await fetch('/api/notifications/' + (enabled ? 'subscribe' : 'unsubscribe'), {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(enabled ? subscription : { endpoint: subscription.endpoint }),
+    body: JSON.stringify(enabled ? { ...subscription.toJSON(), categories: selected } : { endpoint: subscription.endpoint }),
   })
-  if (response.ok) return
+  if (response.ok) {
+    if (!enabled) return
+    const result = await response.json().catch(() => null)
+    if (!result && selected !== undefined) throw Error('This server does not support notification preferences yet.')
+    return result?.categories ?? allCategories
+  }
   if (response.status === 404 || response.status === 405) {
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
     throw Error(local
@@ -30,7 +42,20 @@ async function updatePeriodicSync(registration, enabled) {
       await registration.periodicSync.unregister('anproto-posts')
       return
     }
-    const status = await navigator.permissions.query({ name: 'periodic-background-sync' })
+    async function toggleCategory(id, checked) {
+    setBusy(true)
+    setMessage('')
+    try {
+      const registration = await navigator.serviceWorker.getRegistration(worker.href)
+      const subscription = await registration?.pushManager.getSubscription()
+      if (!subscription) throw Error('The browser subscription expired. Turn notifications off and back on.')
+      const next = checked ? [...selected, id] : selected.filter(category => category !== id)
+      setSelected(await registerSubscription(subscription, true, next))
+    } catch (error) { setMessage(error.message) }
+    finally { setBusy(false) }
+  }
+
+  const status = await navigator.permissions.query({ name: 'periodic-background-sync' })
     if (status.state === 'granted') {
       await registration.periodicSync.register('anproto-posts', { minInterval: 12 * 60 * 60 * 1000 })
     }
@@ -43,7 +68,7 @@ const workerUrl = () => new URL(import.meta.env.BASE_URL + 'post-notifications.j
 const supportsPostNotifications = () => window.isSecureContext && 'Notification' in window
   && 'serviceWorker' in navigator && 'PushManager' in window
 
-async function setPostNotifications(next) {
+async function setPostNotifications(next, selected) {
   if (next && Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted') {
     throw Error('Permission was not granted.')
   }
@@ -58,9 +83,10 @@ async function setPostNotifications(next) {
     sub = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes })
   }
   if (sub) {
-    await registerSubscription(sub, next)
+    const saved = await registerSubscription(sub, next, selected)
     await updatePeriodicSync(registration, next)
     if (!next) await sub.unsubscribe()
+    return saved
   }
 }
 
@@ -89,6 +115,7 @@ export function PostNotifications() {
   const supported = supportsPostNotifications()
   const blocked = supported && Notification.permission === 'denied'
   const [enabled, setEnabled] = useState(false)
+  const [selected, setSelected] = useState(allCategories)
   const [busy, setBusy] = useState(true)
   const [message, setMessage] = useState('')
   const worker = workerUrl()
@@ -100,9 +127,12 @@ export function PostNotifications() {
       if (registration?.active?.scriptURL !== worker.href) return
       const sub = await registration.pushManager.getSubscription()
       if (sub) {
-        await registerSubscription(sub, true)
+        const saved = await registerSubscription(sub, true)
         await updatePeriodicSync(registration, true)
-        if (active) setEnabled(true)
+        if (active) {
+          setSelected(saved)
+          setEnabled(true)
+        }
       }
     }
     refresh().catch(error => { if (active) setMessage(error.message) })
@@ -114,8 +144,22 @@ export function PostNotifications() {
     setBusy(true)
     setMessage('')
     try {
-      await setPostNotifications(next)
+      const saved = await setPostNotifications(next)
+      if (saved) setSelected(saved)
       setEnabled(next)
+    } catch (error) { setMessage(error.message) }
+    finally { setBusy(false) }
+  }
+
+  async function toggleCategory(id, checked) {
+    setBusy(true)
+    setMessage('')
+    try {
+      const registration = await navigator.serviceWorker.getRegistration(worker.href)
+      const subscription = await registration?.pushManager.getSubscription()
+      if (!subscription) throw Error('The browser subscription expired. Turn notifications off and back on.')
+      const next = checked ? [...selected, id] : selected.filter(category => category !== id)
+      setSelected(await registerSubscription(subscription, true, next))
     } catch (error) { setMessage(error.message) }
     finally { setBusy(false) }
   }
@@ -125,8 +169,16 @@ export function PostNotifications() {
   return <>
     <Field orientation="horizontal">
       <Switch id="post-notifications" checked={enabled} onCheckedChange={toggle} disabled={busy || !supported || blocked} />
-      <FieldLabel htmlFor="post-notifications">Notify me about every new post on this device</FieldLabel>
+      <FieldLabel htmlFor="post-notifications">Browser notifications on this device</FieldLabel>
     </Field>
+    {enabled && <fieldset className="space-y-2 border-l pl-3" disabled={busy || blocked}>
+      <legend className="mb-2 text-sm text-muted-foreground">Notify me about</legend>
+      {categories.map(([id, label]) => <Field key={id} orientation="horizontal">
+        <Switch id={`notify-${id}`} checked={selected.includes(id)}
+          onCheckedChange={checked => toggleCategory(id, checked)} disabled={busy || blocked} />
+        <FieldLabel htmlFor={`notify-${id}`}>{label}</FieldLabel>
+      </Field>)}
+    </fieldset>}
     {status && <Alert role="status"><AlertDescription>{status}</AlertDescription></Alert>}
   </>
 }

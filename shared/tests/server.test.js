@@ -275,11 +275,22 @@ test('preview alerts include fresh replies and media, suppress old posts and rep
   }
   try {
     const service = await createNotificationsService(options)
-    const register = path => service.handleRequest(new Request('https://local' + path, {
-      method: 'POST', body: JSON.stringify({ endpoint: 'https://example.invalid' + path, keys: { auth: 'fixture', p256dh: 'fixture' } }),
+    const register = (path, extra) => service.handleRequest(new Request('https://local' + path, {
+      method: 'POST', body: JSON.stringify({
+        endpoint: 'https://example.invalid' + path, keys: { auth: 'fixture', p256dh: 'fixture' }, ...extra,
+      }),
     }))
     await register('/subscribe')
     await register('/api/notifications/subscribe')
+    const api = '/api/notifications/subscribe'
+    const filtered = 'https://example.invalid/filtered'
+    const rotated = 'https://example.invalid/rotated'
+    assert.equal((await register(api, { endpoint: filtered, categories: ['invalid'] })).status, 400)
+    await register(api, { endpoint: filtered, categories: ['git'] })
+    assert.deepEqual(await (await register(api, { endpoint: filtered })).json(), { categories: ['git'] })
+    assert.deepEqual(await (await register(api, {
+      endpoint: rotated, previousEndpoint: filtered, previousAuth: 'fixture',
+    })).json(), { categories: ['git'] })
     const key = await an.gen()
     async function sign(metadata, body, age) {
       const content = await yaml.create(metadata, body)
@@ -302,6 +313,12 @@ test('preview alerts include fresh replies and media, suppress old posts and rep
     assert.equal(sent.find(item => item.post.hash === media.id).post.title, key.slice(0, 10))
     assert.deepEqual(sent.find(item => item.post.hash === media.id).post.avatarPaths, [])
     assert.ok(sent.every(item => item.ttl <= 300 && item.ttl > 0 && item.endpoint.endsWith('/api/notifications/subscribe')))
+    const git = await sign({
+      anbot: 1, type: 'git-push', repoId: media.id, ref: 'refs/heads/main', commit: 'a'.repeat(40),
+    }, '', 1000)
+    await service.confirmPost(git)
+    assert.deepEqual(sent.filter(item => item.post.hash === git.id).map(item => item.endpoint).sort(),
+      ['https://example.invalid' + api, rotated].sort())
   } finally { await f.close() }
 })
 

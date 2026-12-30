@@ -11,8 +11,12 @@ The server handles these routes in `shared/notifications_server.js`.
 
 The service worker shows notifications for valid, unexpired push payloads and
 starts a background sync. When a push subscription changes, it registers the new
-subscription with the server. Subscriptions belong to individual browsers and
-can expire. The server removes endpoints that return HTTP 404 or 410.
+subscription with the server. Settings lets each browser choose notifications for new posts, replies, and
+Git push announcements. Existing subscriptions receive all three by default.
+The server filters verified posts before sending push notifications. Choices
+follow subscription renewal when the browser supplies the old subscription.
+Turning off browser notifications removes the subscription and its preferences.
+Subscriptions can expire. The server removes endpoints that return HTTP 404 or 410.
 
 The monitor below reads a public ntfy topic. The current app does not post to
 that topic. The topic is public and untrusted.

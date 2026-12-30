@@ -312,7 +312,11 @@ self.addEventListener('pushsubscriptionchange', event => {
     })
     await fetch('/api/notifications/subscribe', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(subscription),
+      body: JSON.stringify({
+        ...subscription.toJSON(),
+        previousEndpoint: event.oldSubscription?.endpoint,
+        previousAuth: event.oldSubscription?.toJSON().keys?.auth,
+      }),
     })
   })().catch(() => {}))
 })
