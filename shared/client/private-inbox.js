@@ -49,6 +49,7 @@ export function privateInboxClient({ inbox, author, keypair, request = fetch }) 
     claimOwn: (device, target) => call('claim-own', { device, target }, true),
     deposit: (ticket) => call('deposit', { ticket }),
     groupJoin: (data) => call('group-join', data, true),
+    activityRoom: (device, room) => call('activity-room', { device, room }, true),
   }
 }
 

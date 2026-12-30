@@ -61,6 +61,8 @@ export function privateInbox(directory) {
       CREATE INDEX IF NOT EXISTS offer_deposit ON offers(deposit);
       CREATE TABLE IF NOT EXISTS devices(author TEXT, device TEXT, seen INTEGER, PRIMARY KEY(author,device));
       CREATE TABLE IF NOT EXISTS closed(author TEXT PRIMARY KEY, since INTEGER);
+      CREATE TABLE IF NOT EXISTS activity_rooms(author TEXT PRIMARY KEY, room TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS activity_devices(author TEXT, device TEXT, seen INTEGER, PRIMARY KEY(author,device));
       CREATE TABLE IF NOT EXISTS group_links(token TEXT PRIMARY KEY, owner TEXT, expires INTEGER);
       CREATE TABLE IF NOT EXISTS group_requests(token TEXT, author TEXT, offer TEXT, ticket TEXT, state TEXT, created INTEGER, PRIMARY KEY(token,author));`)
     return db
@@ -240,13 +242,26 @@ export function privateInbox(directory) {
       }
       return reply({ id })
     }
-    if (!['packages', 'poll', 'ack', 'accepting', 'claim-own', 'group-join'].includes(action)) return reply({}, 404)
+    if (!['packages', 'poll', 'ack', 'accepting', 'claim-own', 'group-join', 'activity-room'].includes(action)) return reply({}, 404)
     // The proof signs the body without the proof itself.
     const { proof, timestamp, ...unsigned } = data
     if (!(await authorized(action, author, JSON.stringify(unsigned), proof, timestamp))) return reply({}, 403)
     if (action === 'group-join') return groupJoin(sql, author, unsigned)
     const device = data.device ?? null
     if (device !== null && !/^[a-f0-9]{64}$/.test(device)) return reply({}, 400)
+    if (action === 'activity-room') {
+      const { room } = unsigned
+      if (!device || (room !== undefined && (typeof room !== 'string' || !/^[a-f0-9]{64}$/.test(room)))) return reply({}, 400)
+      const now = Date.now()
+      sql.prepare('INSERT INTO activity_devices VALUES(?,?,?) ON CONFLICT(author,device) DO UPDATE SET seen=excluded.seen')
+        .run(author, device, now)
+      if (room) sql.prepare('INSERT OR IGNORE INTO activity_rooms VALUES(?,?)').run(author, room)
+      return reply({
+        room: sql.prepare('SELECT room FROM activity_rooms WHERE author=?').get(author)?.room ?? null,
+        devices: sql.prepare('SELECT device FROM activity_devices WHERE author=? AND device<>? AND seen>?')
+          .all(author, device, now - deviceActive).map(row => row.device),
+      })
+    }
     if (action !== 'ack') {
       prune(sql, author)
       if (device)

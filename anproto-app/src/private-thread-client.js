@@ -1,3 +1,4 @@
+import { activityBatches, activityRoomKind } from './activity-sync-state.js'
 import { canSendPrivatePublication } from './private-publication.js'
 import { an } from '../../shared/vendor/anproto/an.js'
 import * as mls from './private-mls.js'
@@ -32,6 +33,8 @@ export async function verifyTicket(ticket, recipient) {
     data.sender !== proof.slice(0, 44) ||
     data.recipient !== recipient ||
     (data.sender !== data.owner && data.sender !== recipient) ||
+    (data.kind !== undefined && (data.kind !== activityRoomKind || data.owner !== recipient ||
+      data.sender !== recipient || !Array.isArray(data.members) || data.members.length)) ||
     !Number.isSafeInteger(data.after) || data.after < 0 ||
     (await an.open(proof)).slice(13) !== (await an.hash(welcomePayload(data))) ||
     (await hash(data.token)) !== data.id
@@ -149,7 +152,14 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       t.send.leaves[key] = { since: devices[key].at, fresh: devices[key].fresh }
     }
     await put(t, await mls.commit(structuredClone(t.send.group), { remove, offers, psks }))
-    if (newcomers) await say(t, snapshot(t.model))
+    if (newcomers) {
+      await say(t, snapshot(t.model))
+      if (t.kind === activityRoomKind) {
+        for (const entries of activityBatches(Object.values(t.model.activity))) {
+          await say(t, { type: 'activity', entries })
+        }
+      }
+    }
   }
   // A DMLS Update: new keys for this device, and a new KeyPackage so that others
   // can replace its leaf in their Send Groups.
@@ -341,9 +351,9 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     await save(id, t)
     return t
   }
-  const blank = ({ owner, ...rest }) => ({
+  const blank = ({ owner, kind = 'conversation', ...rest }) => ({
     logs: {}, heads: {}, held: [], out: [], packages: [], invites: {}, send: null, ready: false,
-    kind: 'conversation', manager: owner === author, clientKey, model: newThread(owner), ...rest,
+    kind, manager: owner === author, clientKey, model: newThread(owner, kind), ...rest,
   })
 
   async function prepareSend(t) {
@@ -366,7 +376,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       const at = tick(t)
       content = { type: 'state', people: { [author]: { on: false, left: true, at, off: at } } }
     } else if (content.type === 'reaction' && !t.model.messages.some((message) => message.id === content.target)) throw denied()
-    else if (!['message', 'message-revision', 'reaction', 'joined', 'queue', 'unqueue', 'device-name', ...privatePublicationTypes].includes(content.type) ||
+    else if (!['message', 'message-revision', 'reaction', 'joined', 'queue', 'unqueue', 'device-name', 'activity', ...privatePublicationTypes].includes(content.type) ||
         (privatePublicationTypes.includes(content.type) && !canSendPrivatePublication(t.model, { author, key: clientKey }, content)) ||
         !canSendPrivateRevision(t.model, author, content) ||
         !applyEvent(structuredClone(t.model), { author, key: clientKey, trusted: true }, { at: Date.now(), ...content }, 'preview')) throw denied()
@@ -402,6 +412,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     if (ownerRejoin && !(await open(id)).manager) throw Error('Only the owner can approve rejoining.')
     const t = await sync(id)
     if (!t.ready || t.blockedEpoch || (!t.manager && recipient !== author)) throw Error('Only the owner can invite clients')
+    if (t.kind === activityRoomKind && recipient !== author) throw Error('Activity uses this identity’s devices only')
     const { author: whose, key, usable } = await mls.readOffer(offer)
     if (whose !== recipient) throw Error('Key package belongs to a different identity')
     if (!usable) throw Error('This key package has expired')
@@ -435,7 +446,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     if (!invited || !enrolled(t.model, key)) throw Error('Invitation unavailable')
     const data = {
       v: 2, id: t.id, token: t.token, origin: t.origin || origin, owner: t.model.owner, sender: author, ownerName: t.ownerName,
-      members: Object.keys(t.model.roles), ...invited,
+      members: Object.keys(t.model.roles), ...(t.kind === activityRoomKind && { kind: t.kind }), ...invited,
     }
     return JSON.stringify({ data, proof: await an.sign(await an.hash(welcomePayload(data)), keypair) })
   }
@@ -447,7 +458,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     const ownerRejoin = data.ownerRejoin === true && data.sender === expectedOwner
     const recovery = former?.ready && (ownerRejoin || data.sender === author) && data.key === clientKey &&
       Number.isSafeInteger(data.recovery) && data.recovery > (former.model.devices[clientKey]?.at || 0)
-    if (former && former.model.owner !== expectedOwner) throw Error('Already joined on this device')
+    if (former && (former.model.owner !== expectedOwner || former.kind !== (data.kind || 'conversation'))) throw Error('Already joined on this device')
     if (former?.blockedEpoch && data.recovery && !recovery) throw Error('This recovery invitation is out of date.')
     if (former && !ownerRejoin && (recovery || former.blockedEpoch) && former.out.length) await flush(former)
     if (former && !former.blockedEpoch && !recovery) {
@@ -458,7 +469,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       if (!t.ready) throw Object.assign(Error('This conversation has not arrived yet. Try again in a moment.'), { status: 503 })
       return t
     }
-    const t = blank({ id: data.id, token: data.token, origin: data.origin, owner: data.owner, seq: data.after, peer: data.owner, inviter: data.sender })
+    const t = blank({ id: data.id, token: data.token, origin: data.origin, owner: data.owner, kind: data.kind, seq: data.after, peer: data.owner, inviter: data.sender })
     t.packages = [keys]
     t.joining = former ? 'returned' : data.sender === author ? 'device' : 'here'
     if (ownerRejoin) t.rejoinPending = true
@@ -466,6 +477,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       // What this device already received stays. The time away leaves a gap.
       const { messages, revisions, publications, reactions, unreacted, notices, count } = former.model
       Object.assign(t.model, { messages, revisions, publications, reactions, unreacted, notices, count })
+      if (former.model.activity) t.model.activity = former.model.activity
       t.clock = former.clock
       t.seen = former.seen
       t.archived = former.archived

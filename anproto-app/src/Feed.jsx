@@ -290,7 +290,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
 
   const latestReply = sentReplies.at(-1)
   const showingActivity = route?.kind === 'activity'
-  const inbox = useActivity(messages, identity, moderation, showingActivity)
+  const inbox = useActivity(messages, identity, moderation, showingActivity, !readOnly)
   const searching = route?.kind === 'search'
   const needle = searching ? route.query.toUpperCase() : ''
   const pagedView = searching ? hash : !route ? (bootstrapping ? 'bootstrap' : following ? 'following:' + identity : 'feed') : route.kind === 'author' ? 'author:' + route.id : null

@@ -34,6 +34,20 @@ Devices signed in with the same ANProto identity on the same site share conversa
 - Devices using different sites do not find each other yet. Each checks only the inbox of the site it is on.
 - Anyone holding the identity key can add a device this way. **Members** shows the number of devices for each person.
 
+### Activity across your devices
+
+Signed-in devices on the same site automatically share read and archive
+status for public Activity. Activity uses its own DMLS room, whose membership
+is limited to devices of the same identity. The relay stores the room ID and
+device IDs for enrollment and encrypted operations for delivery. It does not
+receive the notification IDs or read and archive values in plaintext.
+
+Changes made offline apply immediately and sync after reconnecting. Read and
+archive are independent per notification. Undo sends a restore operation. A new
+device gets current status when an enrolled device checks in and adds it.
+Existing local read and archive flags seed the room without overriding actions
+already made in it. Devices using different sites have separate Activity state.
+
 ### Messages
 
 - Private messages use the public post card, marked **Private**, with reply and react controls. Repost, quote and share are left out.

@@ -1,3 +1,4 @@
+import { activityRoomKind, mergeActivityEntries, validActivityEntries } from './activity-sync-state.js'
 import { isMessageHash } from '../../shared/client/protocol.js'
 import { validPublicationCredits } from '../../shared/client/publication-credits.js'
 import { canEditDocument, documentRevisions, validWriters } from '../../shared/client/document-revisions.js'
@@ -33,9 +34,9 @@ function updateDeviceName(device, name, at) {
   }
 }
 
-export function newThread(owner) {
+export function newThread(owner, kind) {
   return {
-    owner, people: { [owner]: { on: true, at: 0, off: 0 } }, devices: {}, roles: {},
+    owner, ...(kind === activityRoomKind && { activity: {} }), people: { [owner]: { on: true, at: 0, off: 0 } }, devices: {}, roles: {},
     messages: [], revisions: {}, reactions: [], unreacted: {}, notices: [], joined: {}, count: 0, queued: {}, unqueued: {},
   }
 }
@@ -186,6 +187,19 @@ export function applyEvent(thread, from, event, id) {
   if (!event || typeof event !== 'object' || !validTime(event.at)) return false
   if (!thread.people[author]?.on && !from.first) return false
   const { at } = event
+  if (thread.activity) {
+    if (!from.trusted || author !== thread.owner) return false
+    if (event.type === 'activity') {
+      if (!enrolled(thread, from.key) || !validActivityEntries(event.entries)) return false
+      mergeActivityEntries(thread.activity, event.entries)
+      return true
+    }
+    if (!['state', 'update', 'device-name', 'joined'].includes(event.type)) return false
+    if (event.type === 'state' && (
+      Object.keys(event.people || {}).some(key => key !== author) ||
+      Object.values(event.devices || {}).some(device => device?.author !== author)
+    )) return false
+  }
   if (privatePublicationTypes.includes(event.type)) return rememberPublicationEvent(thread, from, event, id)
   if (event.type === 'device-name') {
     const device = thread.devices[from.key]

@@ -75,6 +75,39 @@ test('every device writes in its own Send Group and reads all the others', async
   assert.ok(![...b.records.values()].some((row) => inspect(row, { depth: null, maxStringLength: null }).includes('before anyone')))
 })
 
+test('Activity rooms send current state to late same-identity devices only', async (t) => {
+  const net = relay(t)
+  const laptop = await net.device()
+  const phone = await net.device(laptop.keypair)
+  const stranger = await net.device()
+  const { id } = await laptop.api.create({ kind: 'activity' })
+  const notification = 'A'.repeat(43) + '='
+  const change = (device, field, value, at, stamp) => device.api.send(id, {
+    type: 'activity', entries: [{ id: notification, field, value, at, stamp }],
+  })
+  const now = Date.now()
+  await change(laptop, 'read', true, now, 'first')
+  await change(laptop, 'read', false, now + 1, 'undo')
+  await assert.rejects(add(laptop, id, stranger), /identity’s devices only/)
+  await assert.rejects(say(laptop, id, 'ordinary conversation'), /unavailable/)
+  await add(laptop, id, phone)
+  await settle(id, laptop, phone)
+  const readSlot = 'read:' + notification
+  const archiveSlot = 'archive:' + notification
+  assert.equal(state(phone, id).kind, 'activity')
+  assert.equal(state(phone, id).model.activity[readSlot].value, false)
+  assert.deepEqual(state(phone, id).model.messages, [])
+  phone.offline = true
+  await change(phone, 'archive', true, now + 2, 'archive')
+  await change(laptop, 'read', true, now + 3, 'read-again')
+  phone.offline = false
+  await settle(id, laptop, phone)
+  assert.deepEqual(state(phone, id).model.activity, state(laptop, id).model.activity)
+  assert.equal(state(laptop, id).model.activity[archiveSlot].value, true)
+  assert.equal(state(laptop, id).model.activity[readSlot].value, true)
+  assert.doesNotMatch(net.bodies.join(), /read-again|AAAAAA=/)
+})
+
 test('writing offline keeps the message and everyone ends up with the same conversation', async (t) => {
   const net = relay(t), a = await net.device(), b = await net.device(), c = await net.device()
   const { id } = await a.api.create()

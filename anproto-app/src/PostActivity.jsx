@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Archive, ArchiveRestore, ArrowLeft, ArrowUpRight, CheckCheck, FolderArchive, Mail, MailOpen, MessageSquare, Quote, Repeat2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -155,11 +155,12 @@ export function PostActivity({ edits, profiles, identity, activity, loading, swi
   const [limit, setLimit] = useState(20)
   const [showArchived, setShowArchived] = useState(false)
   const heading = useRef(null)
+  const headingId = useId()
   const { read, items, unread, mark, markUnread, markAll, archivedItems, canArchive, archive, archiveRead, restore, restoreAll } = activity
   const visible = showArchived ? archivedItems : items
   if (!identity) return <p>Choose a profile to see activity on your posts.</p>
-  return <section aria-labelledby="activity-heading" className="space-y-3">
-    <h2 id="activity-heading" ref={heading} tabIndex={-1} className="sr-only">
+  return <section aria-labelledby={headingId} className="space-y-3">
+    <h2 id={headingId} ref={heading} tabIndex={-1} className="sr-only">
       {showArchived ? 'Archived activity' : 'Activity'}
     </h2>
     {!showArchived && <span className="sr-only" role="status">{unread} unread</span>}

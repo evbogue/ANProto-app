@@ -1,3 +1,4 @@
+import { activityBatches, activityRoomKind, activitySlot, newerActivityEntry } from './activity-sync-state.js'
 import { publicationReview } from './private-publication.js'
 import { openDB } from 'idb'
 import { openIdentity, hostedPreview, publishPost, queuePrivateAdvertisement, readLocalPublicationReceipt } from './social'
@@ -79,7 +80,7 @@ export async function syncPrivateThreads(author) {
     // One lock per thread, so sending is never held up behind a long sweep.
     await withThread(author, async (api, db, _keys, host) => {
       const before = await db.get('threads', id)
-      if (!before || (before.blockedEpoch && !before.out.length)) return
+      if (!before || before.kind === activityRoomKind || (before.blockedEpoch && !before.out.length)) return
       const t = await api.sync(id)
       if (t.archived && unreadIn(t, author)) {
         delete t.archived
@@ -97,7 +98,7 @@ export async function privateThreads(author) {
     const summaries = []
     for (const id of await db.keys()) {
       const t = await db.get('threads', id)
-      if (!t) continue
+      if (!t || t.kind === activityRoomKind) continue
       const others = othersIn(t, author)
       summaries.push({
         id, title: titleOf(t), unnamed: !t.peerName, name: t.model.title || '',
@@ -318,10 +319,10 @@ async function deliver(api, db, id, peer, inboxOf) {
 }
 // Bring this person's other devices into a conversation. Any device already in it
 // can do this. Each step is saved, so an interruption does not spend another package.
-async function shareWithDevices(api, db, id, author, { client, inbox }) {
+async function shareWithDevices(api, db, id, author, { client, inbox }, targets) {
   let t = await db.get('threads', id)
   if (!t?.ready || t.blockedEpoch) return
-  const siblings = (await db.get('local', 'siblings')) || []
+  const siblings = targets ?? (await db.get('local', 'siblings')) ?? []
   const slots = { ...t.siblings }
   const save = async (target, slot) => {
     t = await db.get('threads', id)
@@ -701,6 +702,7 @@ export const leaveThread = (author, id) => withThread(author, (api) => api.send(
 const announce = (api, id) => api.send(id, { type: 'joined' }).catch(() => {})
 export async function joinWithTicket(author, ticket, owner) {
   return withThread(author, async (api, db, keys) => {
+    if ((await verifyTicket(ticket, author)).kind === activityRoomKind) throw Error('This invitation is for Activity sync.')
     const { id } = await api.join(ticket, await keys(), owner)
     await db.delete('local', 'joining')
     await announce(api, id)
@@ -727,6 +729,7 @@ export async function pollPrivateInbox(author, inboxOf, own) {
         acked.push(deposit.id) // Forged or damaged. No device can use it.
         continue
       }
+      if (data.kind === activityRoomKind) continue
       // Another of our devices may hold the key. Leave it on the relay for that one.
       const keys = await heldPackage(db, data.offerHash)
       if (!keys) continue
@@ -777,6 +780,57 @@ async function joinAsDevice(api, db, author, ticket, data, keys) {
   await db.put('threads', t, data.id)
   await dropPackage(db, keys.offer)
 }
+// This signed lookup contains the room ID and eligible device IDs. The room
+// capability is delivered only with a same-identity DMLS Welcome.
+export async function syncActivityRoom(author, pending) {
+  return withThread(author, async (api, db, _keys, host) => {
+    const { client, inbox } = host
+    const device = await deviceId(client)
+    const cached = await db.get('local', 'activity-registration')
+    let id = cached?.room
+    let thread = id && await db.get('threads', id)
+    if (!thread?.ready || thread.blockedEpoch || Date.now() - cached.checked >= 15000) {
+      let registration = await inbox.activityRoom(device)
+      let candidate = await db.get('local', 'activity-candidate')
+      if (!registration.room) {
+        if (!candidate) {
+          candidate = (await api.create({ kind: activityRoomKind })).id
+          await db.put('local', candidate, 'activity-candidate')
+        }
+        registration = await inbox.activityRoom(device, candidate)
+      }
+      id = registration.room
+      if (candidate && candidate !== id) await db.delete('threads', candidate)
+      if (candidate) await db.delete('local', 'activity-candidate')
+
+      thread = await db.get('threads', id)
+      const { deposits, available } = await inbox.poll(device)
+      for (const deposit of deposits) {
+        const data = await verifyTicket(deposit.ticket, author).catch(() => null)
+        if (data?.kind !== activityRoomKind || data.id !== id || data.origin !== location.origin) continue
+        const keys = await heldPackage(db, data.offerHash)
+        if (!keys) continue
+        thread = await api.join(deposit.ticket, keys, author)
+        await inbox.ack([deposit.id])
+        await dropPackage(db, keys.offer)
+      }
+      if (available < poolTarget) await replenish(db, author, client, inbox, available)
+      if (thread?.kind !== activityRoomKind || !thread.ready || thread.blockedEpoch) return null
+      await shareWithDevices(api, db, id, author, host, registration.devices)
+      await db.put('local', { room: id, checked: Date.now() }, 'activity-registration')
+    }
+
+    thread = await api.sync(id)
+    const unsent = pending.filter(entry => newerActivityEntry(entry, thread.model.activity[activitySlot(entry)]))
+    for (const entries of activityBatches(unsent)) {
+      thread = await api.send(id, { type: 'activity', entries })
+    }
+    // send() saves the ciphertext before reporting success. A failed delivery
+    // stays in the DMLS outbox, even after the UI hands off its local queue.
+    return thread.model.activity
+  })
+}
+
 async function listRequests(db, author) {
   const requests = []
   for (const key of await db.localKeys()) {
