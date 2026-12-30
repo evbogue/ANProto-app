@@ -9,8 +9,9 @@ import { ChoosePerson } from './ChoosePerson'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Textarea } from '@/components/ui/textarea'
-import { Lock, Send, UserPlus, Users, X } from 'lucide-react'
+import { Ellipsis, Lock, Send, UserPlus, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { AuthorAvatar } from './AuthorAvatar'
 import { recordEmoji } from './emoji-history'
@@ -154,9 +155,12 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   }, false)
   // Notices that fall just before the message at this position.
   const noticesAt = (position) => thread.model.notices.filter((entry) =>
+    (!thread.model.draftWorkspace || entry.type !== 'title') &&
     entry.at > (thread.model.messages[position - 1]?.at ?? -Infinity) && entry.at <= (thread.model.messages[position]?.at ?? Infinity))
     .map((entry) => <li key={'notice:' + entry.id + entry.type}><PrivateNotice entry={entry} nameOf={memberName} owner={thread.model.owner} isGroup={group} /></li>)
   const memberName = (key) => key === author ? 'You' : publicName(key)
+  const sharedDraft = Boolean(thread?.model.draftWorkspace)
+  const canManageDraft = sharedDraft && !thread.model.draftClosed && thread.model.owner === author
   const sharedRoot = thread?.model.draftWorkspace && thread.model.messages.find(message => message.author === thread.model.owner)
   const sharedTitle = sharedRoot && (privateDocument(thread.model, sharedRoot).current?.parsed.body || sharedRoot.text).trim().split('\n')[0]
   const heading = !thread ? 'Private conversation'
@@ -343,27 +347,35 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
 
   return (
     <section className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 pt-4 sm:px-6 sm:pt-6">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      {group && <span className="flex size-8 items-center justify-center rounded-full bg-muted"><Users aria-hidden="true" className="size-4" /></span>}
-      {!group && thread?.peer && <a href={permalinkHref(thread.peer)} aria-label={'Profile for ' + publicName(thread.peer)}>
-        <AuthorAvatar name={publicName(thread.peer)} image={profileOf(thread.peer)?.image?.value} />
-      </a>}
-      <h1 className="text-xl font-semibold">
-        {requesting ? 'Message requests' : heading || 'Private conversation'}
-      </h1>
-      {thread?.model.draftWorkspace && <span className="text-sm text-muted-foreground">Shared draft</span>}
-      {thread?.model.draftWorkspace && !thread.model.draftClosed && thread.model.owner === author &&
-        <>
-          <Button variant="outline" size="sm" onClick={() => setAddingWriters(true)}><UserPlus />Add writers</Button>
-          <Button variant="outline" size="sm" onClick={() => send({ type: 'draft-close' })}>Close draft for everyone</Button>
-        </>}
-      {personal ? <span className="text-sm text-muted-foreground"><Lock className="mr-1 inline size-3" />Only you</span> : <PrivateBadge />}
-      {requesting ? <HelpPopover label="About message requests">
-        Accepting opens the conversation on this device. Declining sends no reply.
-      </HelpPopover> : <HelpPopover label="About private messages">
-        <p>Private messages are end-to-end encrypted. Members receive messages sent while they have access. Earlier messages stay on the devices that received them.</p>
-        <p>Message authors can give other members permission to edit. The original author stays on the message, and edits appear in its history.</p>
-      </HelpPopover>}
+      <header className={sharedDraft ? 'flex min-w-0 items-center gap-2 sm:gap-3' : 'flex flex-wrap items-center gap-x-3 gap-y-1'}>
+      {sharedDraft ? <>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-xl font-semibold" title={heading}>{heading}</h1>
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Lock aria-hidden="true" className="size-3 shrink-0" />
+            {thread.model.draftClosed ? 'Closed private draft' : 'Private shared draft'}
+          </p>
+        </div>
+        {canManageDraft && <Button variant="outline" size="sm" className="shrink-0"
+          aria-label="Add writers" title="Add writers" onClick={() => setAddingWriters(true)}>
+          <UserPlus aria-hidden="true" /><span className="hidden sm:inline">Add writers</span>
+        </Button>}
+      </> : <>
+        {group && <span className="flex size-8 items-center justify-center rounded-full bg-muted"><Users aria-hidden="true" className="size-4" /></span>}
+        {!group && thread?.peer && <a href={permalinkHref(thread.peer)} aria-label={'Profile for ' + publicName(thread.peer)}>
+          <AuthorAvatar name={publicName(thread.peer)} image={profileOf(thread.peer)?.image?.value} />
+        </a>}
+        <h1 className="text-xl font-semibold">
+          {requesting ? 'Message requests' : heading || 'Private conversation'}
+        </h1>
+        {personal ? <span className="text-sm text-muted-foreground"><Lock className="mr-1 inline size-3" />Only you</span> : <PrivateBadge />}
+        {requesting ? <HelpPopover label="About message requests">
+          Accepting opens the conversation on this device. Declining sends no reply.
+        </HelpPopover> : <HelpPopover label="About private messages">
+          <p>Private messages are end-to-end encrypted. Members receive messages sent while they have access. Earlier messages stay on the devices that received them.</p>
+          <p>Message authors can give other members permission to edit. The original author stays on the message, and edits appear in its history.</p>
+        </HelpPopover>}
+      </>}
       {thread && <PrivateMembers thread={thread} author={author} profiles={profiles} devices={members} nameOf={memberName} group={group} busy={busy}
         onStartGroup={startGroup}
         onAdd={(people) => run(() => addPeople(author, id, people), false)}
@@ -398,6 +410,18 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
           {error && <p role="alert">{error}</p>}
         </div>
       </PrivateMembers>}
+      {canManageDraft && <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label="Draft actions" title="Draft actions">
+            <Ellipsis aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem disabled={busy} onSelect={() => send({ type: 'draft-close' })}>
+            Close draft for everyone
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>}
       </header>
       {error && <p role="alert">{error}</p>}
       {(syncIssue || thread?.deliveryError) && <div className="space-y-2">

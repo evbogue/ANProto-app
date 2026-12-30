@@ -354,7 +354,8 @@ try {
         } finally {
           await late.close()
         }
-        await page.getByRole('button', { name: 'Close draft for everyone' }).click()
+        await page.getByRole('button', { name: 'Draft actions' }).click()
+        await page.getByRole('menuitem', { name: 'Close draft for everyone' }).click()
         await guestPage.getByRole('textbox', { name: 'Message', exact: true }).and(guestPage.locator(':disabled')).waitFor({ timeout: 25000 })
       }
     } finally {
