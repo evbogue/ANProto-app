@@ -984,7 +984,8 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
             </PopupBody>}
           </PopupBody>
           <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
-            <FocusedWriting {...textProps} field={field} disabled={attachmentsDisabled} preview={focusedPreview}
+            <FocusedWriting key={context?.key || 'draft'} {...textProps} field={field} disabled={attachmentsDisabled} preview={focusedPreview}
+              media={editing ? undefined : { attachments, onChange: setAttachments, disabled: attachmentsDisabled || focusedProfile }}
               committing={sending} onExitPreview={() => setReview(current => current?.focused ? null : current)}
               action={{ label: sending ? 'Publishing…' : 'Publish', icon: Send,
                 disabled: publicationDisabled || focusedProfile, run: publishFocused }} />

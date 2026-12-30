@@ -5,10 +5,12 @@ import { Eye, Maximize2, Minimize2, Pencil } from 'lucide-react'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { ComposerAction } from './ComposerAction'
+import { MediaAttachments, MediaPicker } from './MediaAttachments'
 
-export function FocusedWriting({ field, disabled, preview, action, committing, onExitPreview, ...textProps }) {
+export function FocusedWriting({ field, disabled, preview, action, committing, media, onExitPreview, ...textProps }) {
   const [open, setOpen] = useState(false)
   const [previewing, setPreviewing] = useState(false)
+  const mediaInput = useRef(null)
   const editor = useRef(null)
   const selection = useRef(null)
 
@@ -47,6 +49,7 @@ export function FocusedWriting({ field, disabled, preview, action, committing, o
         }}>
         <header className="mx-auto flex w-full max-w-3xl justify-end gap-2">
           <DialogTitle className="sr-only">Distraction-free writing</DialogTitle>
+          {media && <MediaPicker input={mediaInput} disabled={media.disabled} />}
           <ComposerAction label={previewing ? 'Back to editing' : 'Preview'} icon={previewing ? Pencil : Eye}
             disabled={committing} onClick={() => {
               if (previewing) {
@@ -68,14 +71,19 @@ export function FocusedWriting({ field, disabled, preview, action, committing, o
             <ComposerAction label="Return to composer" icon={Minimize2} disabled={committing} />
           </DialogClose>
         </header>
-        {previewing && <section aria-label="Draft preview" tabIndex={0}
-          className="mx-auto min-h-0 w-full max-w-3xl space-y-3 overflow-y-auto py-2 text-base leading-relaxed md:text-lg">
-          {preview || (textProps.value?.trim()
-            ? <PostBody body={textProps.value.trim()} quiet />
-            : <p className="text-muted-foreground">Nothing to preview yet.</p>)}
-        </section>}
-        <Textarea {...textProps} ref={editor} hidden={previewing}
-          className="mx-auto h-full min-h-0 w-full max-w-3xl resize-none rounded-none border-0 bg-transparent px-0 py-2 text-base leading-relaxed shadow-none focus-visible:ring-0 dark:bg-transparent md:text-lg [&[hidden]]:hidden" />
+        <div className="flex min-h-0 flex-col">
+          {previewing && <section aria-label="Draft preview" tabIndex={0}
+            className="mx-auto min-h-0 w-full max-w-3xl flex-1 space-y-3 overflow-y-auto py-2 text-base leading-relaxed md:text-lg">
+            {preview || (textProps.value?.trim()
+              ? <PostBody body={textProps.value.trim()} quiet />
+              : <p className="text-muted-foreground">Nothing to preview yet.</p>)}
+          </section>}
+          <Textarea {...textProps} ref={editor} hidden={previewing}
+            className="mx-auto min-h-0 w-full max-w-3xl flex-1 resize-none rounded-none border-0 bg-transparent px-0 py-2 text-base leading-relaxed shadow-none focus-visible:ring-0 dark:bg-transparent md:text-lg [&[hidden]]:hidden" />
+          {media && <div className="mx-auto max-h-[35%] w-full max-w-3xl shrink-0 overflow-y-auto has-[ul,p]:border-t has-[ul,p]:pt-2">
+            <MediaAttachments {...media} input={mediaInput} showList={!previewing} />
+          </div>}
+        </div>
       </DialogContent>
     </Dialog>
   )

@@ -69,7 +69,7 @@ export function MediaPicker({ input, disabled }) {
   )
 }
 
-export function MediaAttachments({ attachments, onChange, input, disabled }) {
+export function MediaAttachments({ attachments, onChange, input, disabled, showList = true }) {
   const photos = attachments.filter(({ file }) => isPhoto(file))
   const [error, setError] = useState('')
   return (
@@ -96,7 +96,7 @@ export function MediaAttachments({ attachments, onChange, input, disabled }) {
           setError(problems.join(' '))
         }} />
       {error && <p role="alert" className="break-words text-sm text-destructive">{error}</p>}
-      {attachments.length > 0 && (
+      {showList && attachments.length > 0 && (
         <ul className="space-y-2">
           {attachments.map(attachment => {
             const Icon = formatIcon[attachment.file.type.split('/')[0]]

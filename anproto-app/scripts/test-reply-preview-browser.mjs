@@ -632,8 +632,31 @@ try {
       }
       await checkComposer(390, 410, true)
       await checkComposer(320, 285, true)
-      await modal.locator('input[type=file]').setInputFiles({name: 'test.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXGQAAAAASUVORK5CYII=', 'base64')})
-      await modal.getByRole('textbox', { name: 'Alt text for photo 1' }).fill('Fixture photo')
+      await modal.getByRole('button', { name: 'Open distraction-free writing' }).click()
+      const mediaWriting = page.getByRole('dialog', { name: 'Distraction-free writing' })
+      const attach = mediaWriting.getByRole('button', { name: 'Attach media' })
+      const chooseFiles = async files => {
+        const chooser = page.waitForEvent('filechooser')
+        await attach.click()
+        await (await chooser).setFiles(files)
+      }
+      await chooseFiles({ name: 'broken.avi', mimeType: 'video/x-msvideo', buffer: Buffer.from('avi') })
+      await mediaWriting.getByRole('alert').getByText(/broken.avi is not a supported/).waitFor()
+      const photo = {
+        name: 'test.png', mimeType: 'image/png',
+        buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXGQAAAAASUVORK5CYII=', 'base64'),
+      }
+      await chooseFiles(photo)
+      await mediaWriting.getByRole('textbox', { name: 'Alt text for photo 1' }).fill('Fixture photo')
+      await mediaWriting.getByRole('button', { name: 'Preview', exact: true }).click()
+      const mediaReview = mediaWriting.getByRole('region', { name: 'Draft preview' })
+      await mediaReview.getByRole('img', { name: 'Fixture photo' }).waitFor()
+      await chooseFiles({ ...photo, name: 'second.png' })
+      await mediaWriting.getByRole('button', { name: 'Back to editing' }).click()
+      await mediaWriting.getByRole('button', { name: 'Remove second.png' }).click()
+      await mediaWriting.getByRole('button', { name: 'Return to composer' }).click()
+      assert.equal(await modal.getByRole('textbox', { name: 'Alt text for photo 1' }).inputValue(), 'Fixture photo')
+      assert.equal(await modal.getByRole('button', { name: 'Remove second.png' }).count(), 0)
       await checkComposer(390, 410, true)
       await modal.getByRole('button', { name: 'Remove test.png' }).click()
       await editor.fill('A longer draft. '.repeat(300))
