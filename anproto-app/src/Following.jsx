@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { Users } from 'lucide-react'
+import { UserPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { AuthorAvatar } from './AuthorAvatar'
 import { peopleByActivity, recentlyActive } from './people-ranking'
@@ -12,7 +13,7 @@ export function FollowButton({ selected, onClick, name }) {
     aria-label={'Follow ' + name} onClick={onClick}>{selected ? 'Following' : 'Follow'}</Button>
 }
 
-export function ChoosePeople({ authors, profiles, messages, latestActivity, identity, moderation, follows, choose, onOpen }) {
+export function ChoosePeople({ authors, profiles, messages, latestActivity, identity, moderation, follows, choose, empty = false }) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const needle = query.trim().toLowerCase()
@@ -39,16 +40,22 @@ export function ChoosePeople({ authors, profiles, messages, latestActivity, iden
       <FollowButton name={name} selected={follows.has(id)} onClick={() => choose(id, !follows.has(id))} />
     </li>
   ))
+  const trigger = <SheetTrigger asChild>
+    <Button size="sm" variant={empty ? 'default' : 'ghost'} className="min-h-11">
+      <UserPlus aria-hidden="true" /> Choose people
+    </Button>
+  </SheetTrigger>
   return <Sheet open={open} onOpenChange={value => {
     setOpen(value)
     setQuery('')
-    if (value) onOpen()
   }}>
-    <SheetTrigger asChild>
-      <Button size="icon-sm" variant="outline" aria-label="Choose people" title="Choose people">
-        <Users aria-hidden="true" />
-      </Button>
-    </SheetTrigger>
+    {empty ? <Empty className="border">
+      <EmptyHeader>
+        <EmptyTitle>You aren’t following anyone yet</EmptyTitle>
+        <EmptyDescription>Follow people to see their posts here.</EmptyDescription>
+      </EmptyHeader>
+      {trigger}
+    </Empty> : <div className="flex justify-end text-muted-foreground">{trigger}</div>}
     <SheetContent className="flex min-h-0 flex-col">
       <SheetHeader><SheetTitle>Choose people</SheetTitle>
         <SheetDescription>{identity ? 'Follows are saved for this identity in this browser.' : 'Follows are saved in this browser.'}</SheetDescription></SheetHeader>

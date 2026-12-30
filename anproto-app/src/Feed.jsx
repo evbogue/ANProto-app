@@ -938,7 +938,11 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
 
   const loading = bootstrapping ? bootstrap.more && !pageablePosts.length && !bootstrap.failure
     : headsOnly ? !loaded : (!loaded && !recentReady) || (!route && !recentReady)
+  const showingFollowing = !route && following
+  const emptyFollowing = showingFollowing && !follows.size
   const content = <>
+      {showingFollowing && <ChoosePeople {...{ authors, profiles, messages, latestActivity, identity, moderation, follows, choose }}
+        empty={emptyFollowing} />}
       {!route && pendingCount > 0 && (
         <div className="sticky top-12 z-10 flex justify-center py-2">
           <Button size="sm" onClick={showNewPosts}>
@@ -1085,11 +1089,11 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           {!online && <Button variant="link" asChild><a href="#peers">Open Peers</a></Button>}
         </Empty>
       )}
-      {!showingActivity && !missingId && !loading && !showFeedError && !(bootstrapping && bootstrap.more) && (searching ? !pageablePosts.length : route ? (route.kind === 'message' ? !target : !blocked(route.id) && !authorPosts.length) : !pageablePosts.length) && (
+      {!showingActivity && !emptyFollowing && !missingId && !loading && !showFeedError && !(bootstrapping && bootstrap.more) && (searching ? !pageablePosts.length : route ? (route.kind === 'message' ? !target : !blocked(route.id) && !authorPosts.length) : !pageablePosts.length) && (
         <Empty className="border">
           <EmptyHeader>
             <EmptyMedia variant="icon"><MessagesSquare /></EmptyMedia>
-            <EmptyTitle>{searching ? 'No matching posts' : route?.kind === 'author' ? 'No posts by this author yet' : route ? 'Nothing found' : following ? (follows.size ? 'No recent posts from people you follow' : 'Choose people to follow') : 'No recent posts'}</EmptyTitle>
+            <EmptyTitle>{searching ? 'No matching posts' : route?.kind === 'author' ? 'No posts by this author yet' : route ? 'Nothing found' : following ? 'No recent posts from people you follow' : 'No recent posts'}</EmptyTitle>
             {!route && !bootstrapping && <EmptyDescription>The home feed shows posts from the last {homeFeedDays} days.</EmptyDescription>}
             {route && !searching && route.kind !== 'author' && <EmptyDescription>This ID was not found in the current feed source.</EmptyDescription>}
           </EmptyHeader>
@@ -1114,9 +1118,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
         setView(label)
         if (showingActivity) location.hash = ''
       }
-    }}
-    actions={!showingActivity && <ChoosePeople {...{ authors, profiles, messages, latestActivity, identity, moderation, follows, choose }}
-      onOpen={() => setView('Following')} />}>
+    }}>
     {content}
   </FeedTabs>
 }
