@@ -35,3 +35,13 @@ and verify the public Git ref separately. Check peer health before recovering a
 missing announcement with its original signed bytes.
 Both public sites serve the canonical repository from their APDS replicas. See [local Git publishing](docs/RUNTIME_OPERATIONS.md#local-anproto-git-publishing)
 and [production deployment](docs/RUNTIME_OPERATIONS.md#anproto-app-production-deployment).
+
+**Production release retention:** after each successful, verified rollout, retain
+only the active ANProto App release and its immediately previous verified
+rollback. Check disk headroom before staging. Hold the deployment lock during
+cleanup and verify that no running process, effective service configuration or
+mount references a candidate. Frontend-only rollouts may leave a Node service
+running from an older compatible release; keep that directory until the service
+has safely moved to a retained release. Never prune live state, media, relay
+data, keys or backups. See the
+[release retention procedure](docs/RUNTIME_OPERATIONS.md#release-retention).

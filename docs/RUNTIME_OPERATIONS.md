@@ -243,10 +243,45 @@ The first rollout restarts all services. Later releases with the same
 `.runtime-id` can switch HTML and frontend assets without restarting Node.
 That ID covers the platform and the Git tree except `anproto-app/`, `docs/`
 and `scripts/`. Changes under `shared/` always count as runtime changes.
-Keep the release selected by the pointer **and** every release referenced
-by a running service's `/proc/<pid>/cwd` when cleaning up. A service can
-run from an earlier compatible release across several frontend switches.
 Restart affected units separately after systemd configuration changes.
+
+#### Release retention
+
+The production server is small. Keep **the active release plus one verified
+rollback** rather than accumulating a release directory for every commit.
+Release retention is part of completing each successful deployment:
+
+1. Before staging, check free blocks and inodes on the release filesystem;
+   leave enough space for the build, its dependency cache and rollback.
+2. After the rollout has verified every site, resolve
+   `/opt/anproto-app-current` and read the previous-release pointer from the
+   backup directory printed by this rollout. On a repeat deployment of the
+   same commit, retain the most recent distinct verified rollback instead.
+   Verify both directories contain
+   the expected Git commit, built assets and runtime dependencies. On a
+   failed rollout, retain the restore target and do not prune.
+3. Under the same exclusive `/run/lock/anproto-app-release.lock` used by the
+   deployment script, recheck the current/rollback paths. Inspect running
+   processes' working directories, executable/mapped files and open file
+   descriptors, effective systemd paths and mount points. A frontend-only
+   deployment may leave Node running from an earlier compatible release.
+   Never remove that directory while it is in use. If it is older than
+   the retained rollback, safely restart the affected service from the
+   active release and verify it before pruning; defer cleanup if that
+   cannot be done safely.
+4. Remove only confirmed obsolete, commit-named release directories under
+   `/opt/anproto-app-releases` with matching Git HEAD, no unique source or
+   runtime data, and no live references. Do not follow symlinks or remove
+   mounted directories. Leave application state, uploads, APDS/SSB data,
+   keys, release metadata backups and dependency caches untouched.
+5. Confirm the active and rollback directories remain intact, check free
+   space, and recheck all three app services and public sites and both
+   APDS relay endpoints. Record the number of releases removed and space
+   recovered. Report any additional release that must remain because it
+   is referenced, rather than silently deleting it.
+
+The deployment script currently switches and verifies the release; the
+operator or deploying agent must perform this retention check and cleanup.
 
 The proxy redirects shadcn.anproto.com to anproto.com, retaining path and query.
 ANProto App uses its existing VAPID configuration and media storage.
