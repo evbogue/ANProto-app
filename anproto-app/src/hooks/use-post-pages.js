@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 
 const pageSize = 20
 const initialLimit = () => pageSize
@@ -13,7 +13,9 @@ const isAtTop = () => window.scrollY <= 10
 export function usePostPages(posts, { view, active, localIds }) {
   const [limits, setLimits] = useState(() => new Map())
   const [acceptedThrough, setAcceptedThrough] = useState(null)
-  const sentinel = useRef(null)
+  // Tab panels can mount after this hook renders, or replace the observed node.
+  // Track the actual DOM node so the observer reconnects on every remount.
+  const [sentinel, setSentinel] = useState(null)
   const limit = limits.get(view) ?? initialLimit(view)
   const newest = useMemo(() => posts.reduce((time, post) => Math.max(time, post.timestamp), 0), [posts])
   const atTop = useSyncExternalStore(subscribeScroll, isAtTop)
@@ -44,14 +46,14 @@ export function usePostPages(posts, { view, active, localIds }) {
   }, [limit, view])
 
   useEffect(() => {
-    if (!active || !hasMore || !sentinel.current || typeof IntersectionObserver === 'undefined') return
+    if (!active || !hasMore || !sentinel || typeof IntersectionObserver === 'undefined') return
     const observer = new IntersectionObserver(entries => {
       if (!entries.some(entry => entry.isIntersecting)) return
       observer.disconnect()
       loadMore()
     }, { rootMargin: '0px 0px 1200px' })
     const observe = () => {
-      if (sentinel.current) observer.observe(sentinel.current)
+      observer.observe(sentinel)
     }
     if (view?.startsWith('author:') || window.scrollY > 10) observe()
     else window.addEventListener('scroll', observe, { passive: true, once: true })
@@ -59,7 +61,7 @@ export function usePostPages(posts, { view, active, localIds }) {
       window.removeEventListener('scroll', observe)
       observer.disconnect()
     }
-  }, [active, hasMore, loadMore, view])
+  }, [active, hasMore, loadMore, view, sentinel])
 
   function showNewPosts() {
     setLimits(previous => new Map(previous).set(view, (previous.get(view) ?? initialLimit(view)) + pendingCount))
@@ -67,5 +69,5 @@ export function usePostPages(posts, { view, active, localIds }) {
     window.scrollTo({ top: 0 })
   }
 
-  return { posts: page, pendingCount, hasMore, sentinel, loadMore, showNewPosts }
+  return { posts: page, pendingCount, hasMore, sentinel: setSentinel, loadMore, showNewPosts }
 }
