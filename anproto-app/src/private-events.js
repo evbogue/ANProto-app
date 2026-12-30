@@ -145,11 +145,30 @@ const asRevision = ({ id, author, at, text, target, editBase, writerGrant, write
 
 export function privateWriters(thread, message) {
   return [...new Set(devicesOf(thread).map(device => device.author))].filter(author =>
-    author !== message.author && thread.people[author].at <= (message.at ?? Infinity))
+    author !== message.author && (thread.draftWorkspace && message.author === thread.owner || thread.people[author].at <= (message.at ?? Infinity)))
 }
 
 export function privateDocument(thread, message) {
-  return documentRevisions(asRevision(message), (thread.revisions?.[message.id] || []).map(asRevision), isPrivateRevisionId)
+  const revisions = (thread.revisions?.[message.id] || []).map(asRevision)
+  // A late invite starts at the owner's grant. Other devices retain the full
+  // ancestry and evaluate the same grant against the actual prior revision.
+  const baseline = revisions.find(row => row.id === message.draftBaseline)
+  if (baseline) {
+    baseline.parsed.editBase = message.id
+    baseline.parsed.writerGrant = undefined
+  }
+  const document = documentRevisions(asRevision(message), revisions, isPrivateRevisionId)
+  if (!baseline) return document
+  const inherited = message.draftContributors || []
+  const parent = new Map(document.versions.map(row => [row.id, row.parsed.editBase]))
+  const contributorsFor = (version = document.current?.id || message.id) => {
+    const contributors = document.contributorsFor(version)
+    for (let ancestor = version; ancestor && ancestor !== message.id; ancestor = parent.get(ancestor)) {
+      if (ancestor === baseline.id) return [...new Set([...inherited, ...contributors])]
+    }
+    return version === message.id ? inherited : contributors
+  }
+  return { ...document, contributors: contributorsFor(), contributorsFor }
 }
 
 export function canSendPrivateRevision(thread, author, event) {
@@ -231,7 +250,10 @@ export function applyEvent(thread, from, event, id) {
   if (event.type === 'state') {
     if (event.people && typeof event.people === 'object') mergePeople(thread, author, event.people, from.trusted, from.first ? null : id)
     if (event.devices && typeof event.devices === 'object') mergeDevices(thread, author, event.devices, from.trusted)
-    if (event.draftWorkspace === true && author === thread.owner) thread.draftWorkspace = true
+    if (event.draftWorkspace === true && author === thread.owner) {
+      thread.draftWorkspace = true
+      thread.isGroup = true
+    }
     if (event.draftClosed === true && author === thread.owner && thread.draftWorkspace) thread.draftClosed = true
     const { title } = event
     if (title && (author === thread.owner || from.trusted) && typeof title.text === 'string' && title.text.length <= 80 && validTime(title.at)) {
@@ -265,17 +287,30 @@ export function applyEvent(thread, from, event, id) {
   if (event.type === 'message') {
     if (!validMessage(event.text) || (event.writers !== undefined && !validWriters(event.writers, author))) return false
     if (from.trusted && event.key) unqueue(thread, event.key)
-    if (thread.messages.some((message) => message.id === id)) return false
+    const existing = thread.messages.find(message => message.id === id)
+    if (existing && !existing.draftBaseline) return false
+    if (existing) thread.messages = thread.messages.filter(message => message !== existing)
     thread.messages.push({ id, author, text: event.text, ...(event.writers?.length && { writers: event.writers }), reply: typeof event.reply === 'string' ? event.reply : null, at, n: ++thread.count })
     thread.messages.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
   } else if (event.type === 'message-revision') {
-    const { target, editBase, writerGrant, text, writers } = event
+    const { editBase, writerGrant } = event
+    const { target, text, writers, draftBaseline, draftContributors } = event
     if (!isPrivateRevisionId(target) || !isPrivateRevisionId(editBase) ||
       (writerGrant !== undefined && !isPrivateRevisionId(writerGrant)) || !validMessage(text) ||
       (writers !== undefined && !validWriters(writers, author))) return false
     // The original and its revisions can arrive from different send groups.
     const revisions = ((thread.revisions ||= {})[target] ||= [])
     if (revisions.some(row => row.id === id)) return false
+    if (draftBaseline !== undefined) {
+      if (!thread.draftWorkspace || author !== thread.owner || !writers || !validTime(draftBaseline) ||
+          draftBaseline > at || !validWriters(draftContributors, author)) return false
+      const earliest = thread.draftBaselineAt
+      thread.draftBaselineAt = earliest ? Math.min(earliest, at) : at
+      if (!thread.messages.some(message => message.id === target)) {
+        thread.messages.push({ id: target, author, at: draftBaseline, text, reply: null, draftBaseline: id, draftContributors, n: ++thread.count })
+        thread.messages.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
+      }
+    }
     revisions.push({ id, author, at, target, editBase, writerGrant, text, writers })
   } else if (event.type === 'reaction') {
     // Its message may still be on the way from another Send Group.
@@ -307,7 +342,7 @@ export function snapshot(thread) {
     ...(thread.draftWorkspace && { draftWorkspace: true, draftClosed: Boolean(thread.draftClosed) }), people: thread.people,
     devices: Object.fromEntries(Object.entries(thread.devices).map(([key, { offer, ...device }]) =>
       [key, enrolled(thread, key) ? { ...device, offer } : device])),
-    ...(thread.isGroup ? { title: { text: thread.title || '', at: thread.titled } } : {}),
+    ...(thread.isGroup && !thread.draftWorkspace ? { title: { text: thread.title || '', at: thread.titled } } : {}),
     // Only while nobody but me is here to read it.
     ...(Object.keys(thread.roles).length ? {} : { awaiting: thread.awaiting, queued: thread.queued, unqueued: thread.unqueued }),
   }

@@ -947,11 +947,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
           </PopupBody>
           <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
             {!editing && <MediaPicker input={mediaInput} disabled={attachmentsDisabled} />}
-            {!context && identity && draft.trim() && <ComposerAction icon={UserPlus} label="Add contributors"
-              disabled={attachmentsDisabled || attachments.length > 0} onClick={() => onShareDraft()} />}
-            {!editing && identity && <ComposerAction icon={UserPlus} label={writers.length ? 'Manage writers' : 'Add writers'}
-              disabled={attachmentsDisabled} className={writers.length ? 'text-primary' : undefined}
-              onClick={() => openWriterPicker({ context })} />}
+            {!editing && identity && <ComposerAction icon={UserPlus} label="Add writers"
+              disabled={attachmentsDisabled || (!context && (!draft.trim() || attachments.length > 0))}
+              className={writers.length ? 'text-primary' : undefined}
+              onClick={() => context ? openWriterPicker({ context }) : onShareDraft()} />}
             {context && <ComposerAction label="Close" icon={X} disabled={Boolean(busy)} onClick={cancelComposition} />}
             {(context?.revision || (!context && (body.trim() || attachments.length > 0))) && <ComposerAction label="Discard draft" icon={Trash2}
               disabled={Boolean(busy)} onClick={() => {

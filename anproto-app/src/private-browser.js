@@ -5,7 +5,7 @@ import { publicationReview } from './private-publication.js'
 import { openDB } from 'idb'
 import { openIdentity, hostedPreview, publishPost, queuePrivateAdvertisement, readLocalPublicationReceipt } from './social'
 import { newClient, newPackage, packageExpires, checkOffer, clientKey, readOffer } from './private-mls'
-import { enrolled, refused, queuedIn, publicKey, deviceLabel, validDeviceName } from './private-events'
+import { enrolled, refused, queuedIn, privateDocument, privateWriters, publicKey, deviceLabel, validDeviceName } from './private-events'
 import { threadClient, verifyTicket, hash as sha256, lost } from './private-thread-client'
 import { privateInboxClient, claimPackage, depositTicket } from '../../shared/client/private-inbox.js'
 
@@ -103,8 +103,10 @@ export async function privateThreads(author) {
       const t = await db.get('threads', id)
       if (!t || t.kind === activityRoomKind || t.personalDraft || id === legacyDraft) continue
       const others = othersIn(t, author)
+      const root = t.model.draftWorkspace && t.model.messages.find(message => message.author === t.model.owner)
+      const draftTitle = root && (privateDocument(t.model, root).current?.parsed.body || root.text).trim().split('\n')[0]
       summaries.push({
-        id, title: titleOf(t), unnamed: !t.peerName, name: t.model.title || '',
+        id, title: titleOf(t), unnamed: !t.peerName, name: draftTitle || t.model.title || (t.model.draftWorkspace ? 'Shared draft' : ''),
         others: t.model.isGroup || others.length > 1 ? others : null,
         draftWorkspace: Boolean(t.model.draftWorkspace), closed: Boolean(t.model.draftClosed),
         peer: t.peer, conversation: others.length > 0, archived: Boolean(t.archived || t.model.draftClosed),
@@ -306,6 +308,21 @@ async function deliver(api, db, id, peer, inboxOf) {
       thread = await edit((slot) => { slot.ticket = ticket })
     }
     if (first(thread)) await api.sendQueued(id)
+    if (thread.model.draftWorkspace && !thread.model.draftClosed && !slotOf(thread).draftBaseline) {
+      const root = thread.model.messages.find(message => message.author === thread.model.owner)
+      if (root) {
+        const { current, policy, contributors } = privateDocument(thread.model, root)
+        const eligible = new Set(privateWriters(thread.model, root))
+        const writers = (policy?.parsed.writers || []).filter(key => eligible.has(key))
+        await api.send(id, {
+          type: 'message-revision', target: root.id, editBase: current?.id || root.id,
+          writerGrant: policy?.id, text: current?.parsed.body || root.text,
+          writers: [...new Set([...writers, peer])], draftBaseline: root.at,
+          draftContributors: contributors.filter(key => writers.includes(key)),
+        })
+        thread = await edit(slot => { slot.draftBaseline = true })
+      }
+    }
     await depositTicket(slotOf(thread).inbox, peer, slotOf(thread).ticket)
     return edit((_slot, t) => {
       if (first(t)) delete t.start
@@ -699,7 +716,10 @@ export async function addPeople(author, id, people) {
   return withThread(author, async (api, db) => {
     let t = await api.sync(id)
     if (!t.manager) throw Error('Only the owner can add people')
-    if (t.model.draftWorkspace) throw Error('Create a new share to invite contributors to the current version.')
+    if (t.model.draftClosed) throw Error('This shared draft is closed.')
+    if (t.model.draftWorkspace && new Set([...othersIn(t, author), ...people.map(person => person.key)]).size > writerLimit) {
+      throw Error('This draft already has the maximum number of writers.')
+    }
     for (const { key } of people) assertCanGrow(t, author, key)
     for (const { key } of people) // An undeliverable invitation holds a seat nobody can take.
       if (t.adding?.[key]?.failed && t.model.roles[key]) t = await api.remove(id, key)
@@ -772,7 +792,7 @@ export async function pollPrivateInbox(author, inboxOf, own) {
       }
       await db.put(
         'local',
-        { ticket: deposit.ticket, owner: data.owner, received: deposit.created },
+        { ticket: deposit.ticket, owner: data.owner, received: deposit.created, draft: data.draft === true },
         'request:' + deposit.id,
       )
       acked.push(deposit.id)

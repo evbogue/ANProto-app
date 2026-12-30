@@ -44,6 +44,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   const [message, setMessage] = useState(draftEntry?.body || '')
   const [draftWriters, setDraftWriters] = useState(draftEntry?.writers || [])
   const [writerPicker, setWriterPicker] = useState(null)
+  const [addingWriters, setAddingWriters] = useState(false)
   const [editing, setEditing] = useState(null)
   const [publicationTarget, setPublicationTarget] = useState(null)
   const [reply, setReply] = useState(draftEntry?.reply || null)
@@ -156,7 +157,10 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
     entry.at > (thread.model.messages[position - 1]?.at ?? -Infinity) && entry.at <= (thread.model.messages[position]?.at ?? Infinity))
     .map((entry) => <li key={'notice:' + entry.id + entry.type}><PrivateNotice entry={entry} nameOf={memberName} owner={thread.model.owner} isGroup={group} /></li>)
   const memberName = (key) => key === author ? 'You' : publicName(key)
+  const sharedRoot = thread?.model.draftWorkspace && thread.model.messages.find(message => message.author === thread.model.owner)
+  const sharedTitle = sharedRoot && (privateDocument(thread.model, sharedRoot).current?.parsed.body || sharedRoot.text).trim().split('\n')[0]
   const heading = !thread ? 'Private conversation'
+    : thread.model.draftWorkspace ? sharedTitle || thread.model.title || 'Shared draft'
     : group ? thread.model.title || peopleNames(othersIn(thread, author).map(publicName)) || 'Private group'
     : thread.peer ? publicName(thread.peer) : personal ? thread.model.title : ''
   async function react(target, { emoji, active }) {
@@ -349,7 +353,10 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
       </h1>
       {thread?.model.draftWorkspace && <span className="text-sm text-muted-foreground">Shared draft</span>}
       {thread?.model.draftWorkspace && !thread.model.draftClosed && thread.model.owner === author &&
-        <Button variant="outline" size="sm" onClick={() => send({ type: 'draft-close' })}>Close draft for everyone</Button>}
+        <>
+          <Button variant="outline" size="sm" onClick={() => setAddingWriters(true)}><UserPlus />Add writers</Button>
+          <Button variant="outline" size="sm" onClick={() => send({ type: 'draft-close' })}>Close draft for everyone</Button>
+        </>}
       {personal ? <span className="text-sm text-muted-foreground"><Lock className="mr-1 inline size-3" />Only you</span> : <PrivateBadge />}
       {requesting ? <HelpPopover label="About message requests">
         Accepting opens the conversation on this device. Declining sends no reply.
@@ -474,7 +481,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
             const others = members.length > 0 && ' with ' + peopleNames(members.map((key) => profiles?.get(key)?.name?.value || shortPublicKey(key)))
             return (
               <div key={request.id} className={section}>
-                <p><strong>{profileName || shortKey}</strong>{profileName && <small className="text-muted-foreground" title={request.owner}> {shortKey}</small>} wants to {others ? 'add you to a group' : 'message you'}{others}</p>
+                <p><strong>{profileName || shortKey}</strong>{profileName && <small className="text-muted-foreground" title={request.owner}> {shortKey}</small>} wants to {request.draft ? 'share a draft with you' : others ? 'add you to a group' : 'message you'}{others}</p>
                 <div className="flex gap-2">
                   <Button disabled={busy} onClick={async () => {
                     setBusy(true); setError('')
@@ -579,7 +586,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
                   <CardFooter className="justify-between gap-3 bg-transparent py-0">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="shrink-0 text-muted-foreground" title="Encrypted"><Lock aria-hidden="true" className="size-3.5" /><span className="sr-only">Encrypted</span></span>
-                      {draftEligible.length > 0 && <ComposerAction icon={UserPlus}
+                      {!thread.model.draftWorkspace && draftEligible.length > 0 && <ComposerAction icon={UserPlus}
                         label={chosenWriters.length ? 'Manage writers' : 'Add writers'} disabled={!canCompose || sending}
                         className={chosenWriters.length ? 'text-primary' : undefined}
                         onClick={() => setWriterPicker({ eligible: draftEligible, initial: chosenWriters })} />}
@@ -592,6 +599,12 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
           </>
         )
       )}
+      {addingWriters && <ChoosePerson title="Add writers" description="New writers receive the current version and can see edits made after they join."
+        profiles={profiles} identity={author} exclude={othersIn(thread, author)} selectionLimit={Math.max(0, writerLimit - othersIn(thread, author).length)}
+        onClose={() => setAddingWriters(false)}
+        actions={[{ label: 'Invite writers', run: async people => {
+          if (await run(() => addPeople(author, id, people), false)) setAddingWriters(false)
+        } }]} />}
       {writerPicker && <ChoosePerson title={writerPicker.target ? 'Manage writers' : 'Add writers'}
         description="Choose who can edit."
         identity={author} profiles={profiles} nameFor={publicName} writerSelection eligible={writerPicker.eligible}

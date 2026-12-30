@@ -20,8 +20,9 @@ export function PrivatePublicationDialog({ thread, message, document, author, na
   const [error, setError] = useState('')
   const [completed, setCompleted] = useState(null)
   const versions = [{ id: message.id, author: message.author, timestamp: message.at, parsed: { body: message.text } }, ...document.versions]
-  const draft = versions.find(row => row.id === revision)
-  const creditable = review.creditable(revision)
+  const selectedRevision = thread.model.draftBaselineAt ? head : revision
+  const draft = versions.find(row => row.id === selectedRevision)
+  const creditable = review.creditable(selectedRevision)
   const names = creditable.filter(key => credited.includes(key)).map(key => ({
     author: key,
     name: nameFor(key).replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 80).trim() || key.slice(0, 12),
@@ -73,13 +74,13 @@ export function PrivatePublicationDialog({ thread, message, document, author, na
 
   async function requestReview() {
     const updated = await sendMessage(author, thread.id, {
-      type: 'publication-proposal', target: message.id, version: revision, head,
+      type: 'publication-proposal', target: message.id, version: selectedRevision, head,
       grant: document.policy?.id, writers: review.writers, credits: names,
     })
     onThread(updated)
     const proposed = publicationReview(updated.model, message)
     if (!proposed.current || proposed.proposal.key !== updated.clientKey ||
-        proposed.proposal.version !== revision) throw Error('The draft changed. Review the current version and try again.')
+        proposed.proposal.version !== selectedRevision) throw Error('The draft changed. Review the current version and try again.')
     setPreparing(false)
     if (!review.writers.length) await publish(proposed.proposal.id)
   }
@@ -100,7 +101,7 @@ export function PrivatePublicationDialog({ thread, message, document, author, na
         <DialogDescription className="sr-only">Review the final text and credits before it appears in the public feed.</DialogDescription>
       </DialogHeader>
       {published ? <Button asChild><a href={permalinkHref(published)}>View public post</a></Button> : <>
-        {newPreview && versions.length > 1 && <label className="space-y-1 text-sm">
+        {newPreview && !thread.model.draftBaselineAt && versions.length > 1 && <label className="space-y-1 text-sm">
           <span>Version</span>
           <select className="block w-full rounded-md border bg-background p-2" value={revision}
             onChange={event => setRevision(event.target.value)} disabled={busy}>

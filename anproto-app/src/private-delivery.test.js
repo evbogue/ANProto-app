@@ -940,3 +940,34 @@ test('one device name follows existing and new conversations and is used in rejo
   for (const [owner, id] of [[first, firstId], [second, secondId], [later, laterId]])
     assert.equal((await look(owner, id)).model.devices[key].name, '')
 })
+
+test('a late draft writer receives the current copy and edits the same draft', async (t) => {
+  relay(t)
+  const owner = await device(), first = await device(), late = await device()
+  await enable(first)
+  await enable(late)
+  const { id } = await as(owner, author => app.shareComposerDraft(author, {
+    key: 'draft', revision: 'first', body: 'Initial shared text',
+  }, [{ key: first.author }]))
+  await accept(first, (await poll(first))[0])
+  const root = await as(owner, author => app.withThread(author, api => api.sync(id))).then(thread => thread.model.messages[0])
+  await as(owner, author => app.sendMessage(author, id, {
+    type: 'message-revision', target: root.id, editBase: root.id, writerGrant: root.id, text: 'Text for the late writer',
+  }))
+  await as(owner, author => app.addPeople(author, id, [{ key: late.author }]))
+  const request = (await poll(late))[0]
+  assert.equal(request.draft, true)
+  await accept(late, request)
+  const { privateDocument } = await import('./private-events.js')
+  const joined = await as(late, author => app.withThread(author, api => api.sync(id)))
+  assert.deepEqual(joined.model.messages.map(({ id, text }) => [id, text]), [[root.id, 'Text for the late writer']])
+  const document = privateDocument(joined.model, joined.model.messages[0])
+  assert.deepEqual(document.versions.map(row => row.parsed.body), ['Text for the late writer'])
+  await as(late, author => app.sendMessage(author, id, {
+    type: 'message-revision', target: root.id, editBase: document.current.id, writerGrant: document.policy.id,
+    text: 'Saved by the late writer',
+  }))
+  const updated = await as(owner, author => app.withThread(author, api => api.sync(id)))
+  assert.equal(privateDocument(updated.model, updated.model.messages[0]).current.parsed.body, 'Saved by the late writer')
+  assert.equal(updated.model.messages[0].text, 'Initial shared text')
+})

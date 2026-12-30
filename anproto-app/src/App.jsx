@@ -38,7 +38,7 @@ const Peers = lazy(() => import('./Peers'))
 const Repository = lazy(() => import('./Workspace').then(module => ({ default: module.Repository })))
 
 const PrivateWorkspace = lazy(() => import('./PrivateWorkspace'))
-function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, startDraft, showMessageQr, archiveThread, current, publicDrafts, resumeDraft, viewArchivedDraft }) {
+function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, startDraft, showMessageQr, archiveThread, current, publicDrafts, resumeDraft, viewArchivedDraft, draftRequests }) {
   const { setOpenMobile } = useSidebar()
   const closeDrawer = () => setOpenMobile(false)
   const archived = [...threads, ...publicDrafts].filter(thread => thread.archived).sort((a, b) => b.active - a.active)
@@ -109,6 +109,12 @@ function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, 
             {showMessageQr && <SidebarMenuItem><SidebarMenuButton onClick={() => { closeDrawer(); showMessageQr() }}>
               <QrCode aria-hidden="true" /> Message me
             </SidebarMenuButton></SidebarMenuItem>}
+            {!archiveOpen && draftRequests.map(request => <SidebarMenuItem key={request.id}>
+              <SidebarMenuButton asChild><a href="#private/requests" onClick={closeDrawer}>
+                <SquarePen aria-hidden="true" />
+                <span className="truncate">Draft invitation · {profiles?.get(request.owner)?.name?.value || shortPublicKey(request.owner)}</span>
+              </a></SidebarMenuButton>
+            </SidebarMenuItem>)}
             {requests > 0 && <SidebarMenuItem><SidebarMenuButton asChild><a href="#private/requests" onClick={closeDrawer}><Mail /> Requests ({requests})</a></SidebarMenuButton></SidebarMenuItem>}
             {!archiveOpen && entries.map(row)}
             <SidebarMenuItem><SidebarMenuButton aria-expanded={archiveOpen} onClick={() => setArchiveOpen(!archiveOpen)}>
@@ -259,7 +265,7 @@ export default function App() {
       const [threads, requests] = await Promise.all([
         browser.privateThreads(identity), browser.privateRequests(identity),
       ])
-      if (current && version === request) setThreadList({ identity, threads, requests: requests.length })
+      if (current && version === request) setThreadList({ identity, threads, requests })
     }
     // Also finishes interrupted invitations, so it runs for people who only send.
     let polling = false
@@ -612,7 +618,7 @@ export default function App() {
             </div>
             <Settings theme={theme} setTheme={setTheme} identity={identity} name={ownProfile?.name || name.trim()} open={settingsOpen} onOpenChange={setSettingsOpen} hideTrigger />
             {choosingPerson === 'share-draft'
-              ? <ChoosePerson key="share-draft" title="Share current draft" description="Contributors can read and edit the version you share." profiles={profiles} latestActivity={latestActivity} identity={identity}
+              ? <ChoosePerson key="share-draft" title="Add writers" description="Contributors can read and edit the version you share." profiles={profiles} latestActivity={latestActivity} identity={identity}
                   selectionLimit={writerLimit} onClose={() => { setChoosingPerson(null); setComposerOpen(true) }} actions={[{ label: 'Share draft', run: shareDraft }]} />
               : choosingPerson === 'group'
               ? <ChoosePerson key="group" title="New group" description="Everyone you choose can read what is sent after you add them." profiles={profiles} latestActivity={latestActivity} identity={identity}
@@ -654,7 +660,8 @@ export default function App() {
             </DialogContent>}
           </Dialog>
           <WorkspaceSidebar showMessageQr={identity ? () => setMessageQrOpen(true) : undefined} profile={profile} profiles={profiles} startPrivate={choosePerson} startDraft={startDraft} archiveThread={archiveThread} current={privateView ? hash.slice(8) : ''} threads={namedThreads} publicDrafts={readOnly ? [] : sidebarDrafts} resumeDraft={resumeDraft} viewArchivedDraft={setArchivedDraft}
-            requests={threadList?.identity === identity ? threadList?.requests || 0 : 0} />
+            requests={threadList?.identity === identity ? threadList?.requests?.length || 0 : 0}
+            draftRequests={threadList?.identity === identity ? threadList?.requests?.filter(request => request.draft) || [] : []} />
           <SidebarInset className="min-w-0">
             {!privateView && !readOnly && <DeleteRequest />}
             <section aria-label="Social feed" hidden={repository || peers || about || privateView} className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">

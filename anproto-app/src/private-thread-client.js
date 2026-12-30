@@ -463,7 +463,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     if (!invited || !enrolled(t.model, key)) throw Error('Invitation unavailable')
     const data = {
       v: 2, id: t.id, token: t.token, origin: t.origin || origin, owner: t.model.owner, sender: author, ownerName: t.ownerName,
-      members: Object.keys(t.model.roles), ...(t.kind === activityRoomKind && { kind: t.kind }), ...invited,
+      members: Object.keys(t.model.roles), ...(t.model.draftWorkspace && { draft: true }), ...(t.kind === activityRoomKind && { kind: t.kind }), ...invited,
     }
     return JSON.stringify({ data, proof: await an.sign(await an.hash(welcomePayload(data)), keypair) })
   }

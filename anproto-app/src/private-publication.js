@@ -47,7 +47,9 @@ export function canSendPrivatePublication(thread, { author, key }, event) {
       equalWriters(event.writers, review.writers) && Array.isArray(event.credits) &&
       event.credits.every(credit => review.creditable(event.version).includes(credit?.author)) &&
       event.grant === document.policy?.id && event.head === (document.current?.id || message.id) &&
-      (event.version === message.id || document.versions.some(row => row.id === event.version))
+      (thread.draftBaselineAt
+        ? event.version === (document.current?.id || message.id)
+        : event.version === message.id || document.versions.some(row => row.id === event.version))
   }
   if (event.type === 'publication-signoff') {
     return !review.published && review.current && event.proposal === review.proposal.id &&
