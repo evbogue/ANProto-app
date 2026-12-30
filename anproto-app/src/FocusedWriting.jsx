@@ -1,11 +1,15 @@
 import { useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { Button } from '@/components/ui/button'
+import { PostBody } from './PostBody'
 import { Maximize2, Minimize2 } from 'lucide-react'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { ComposerAction } from './ComposerAction'
 
-export function FocusedWriting({ field, disabled, ...textProps }) {
+export function FocusedWriting({ field, disabled, preview, ...textProps }) {
   const [open, setOpen] = useState(false)
+  const [previewing, setPreviewing] = useState(false)
   const editor = useRef(null)
   const selection = useRef(null)
 
@@ -23,7 +27,10 @@ export function FocusedWriting({ field, disabled, ...textProps }) {
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <ComposerAction label="Open distraction-free writing" icon={Maximize2} disabled={disabled} onClick={() => setOpen(true)} />
+      <ComposerAction label="Open distraction-free writing" icon={Maximize2} disabled={disabled} onClick={() => {
+        setPreviewing(false)
+        setOpen(true)
+      }} />
       <DialogContent data-focused-writing showCloseButton={false} aria-describedby={undefined}
         onOpenAutoFocus={event => {
           event.preventDefault()
@@ -39,12 +46,28 @@ export function FocusedWriting({ field, disabled, ...textProps }) {
         }}>
         <header className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3">
           <DialogTitle>Distraction-free writing</DialogTitle>
-          <DialogClose asChild>
-            <ComposerAction label="Return to composer" icon={Minimize2} />
-          </DialogClose>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => {
+              if (previewing) {
+                flushSync(() => setPreviewing(false))
+                editor.current?.focus({ preventScroll: true })
+              } else {
+                setPreviewing(true)
+              }
+            }}>{previewing ? 'Back to editing' : 'Preview'}</Button>
+            <DialogClose asChild>
+              <ComposerAction label="Return to composer" icon={Minimize2} />
+            </DialogClose>
+          </div>
         </header>
-        <Textarea {...textProps} ref={editor}
-          className="mx-auto h-full min-h-0 w-full max-w-3xl resize-none rounded-none border-0 bg-transparent px-0 py-2 text-base leading-relaxed shadow-none focus-visible:ring-0 dark:bg-transparent md:text-lg" />
+        {previewing && <section aria-label="Draft preview" tabIndex={0}
+          className="mx-auto min-h-0 w-full max-w-3xl space-y-3 overflow-y-auto py-2 text-base leading-relaxed md:text-lg">
+          {preview || (textProps.value?.trim()
+            ? <PostBody body={textProps.value.trim()} quiet />
+            : <p className="text-muted-foreground">Nothing to preview yet.</p>)}
+        </section>}
+        <Textarea {...textProps} ref={editor} hidden={previewing}
+          className="mx-auto h-full min-h-0 w-full max-w-3xl resize-none rounded-none border-0 bg-transparent px-0 py-2 text-base leading-relaxed shadow-none focus-visible:ring-0 dark:bg-transparent md:text-lg [&[hidden]]:hidden" />
       </DialogContent>
     </Dialog>
   )

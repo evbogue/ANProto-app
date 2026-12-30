@@ -872,6 +872,8 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
       : replyContext ? (replyContext.author ? 'Replying to ' + replyContext.author : 'Replying to a message') : 'Message'
     const placeholder = context?.kind === 'quote' ? 'Add your thoughts…' : editing ? 'Edit message…' : recipient ? 'Write a public message…'
       : replyContext ? (replyContext.author ? 'Reply to ' + replyContext.author + '…' : 'Write a reply…') : 'Write a post…'
+    const bodyPreview = <PostBody body={body.trim()} attachment={editing ? context.post.parsed : undefined} />
+    const mediaPreview = attachments.length > 0 && <DraftAttachmentsPreview attachments={attachments} />
     const field = context ? actionField : composer
     const textProps = {
       'aria-label': label, value: body, placeholder, maxLength: 16000, readOnly: context?.loading,
@@ -914,9 +916,9 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
               {context ? `Preview · ${label}` : 'Preview'}
             </h2>
             <PopupBody {...(popup ? { className: "popup-composer-preview-body" } : {})}>
-              <PostBody body={body.trim()} attachment={editing ? context.post.parsed : undefined} />
+              {bodyPreview}
               {!editing && writerNames && <p className="break-words text-sm">Writer access: {writerNames}</p>}
-              {attachments.length > 0 && <DraftAttachmentsPreview attachments={attachments} />}
+              {mediaPreview}
             </PopupBody>
             <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
               <ComposerAction label="Back to editing" icon={ArrowLeft} disabled={Boolean(busy)} onClick={() => {
@@ -950,7 +952,8 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
             </PopupBody>}
           </PopupBody>
           <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
-            <FocusedWriting {...textProps} field={field} disabled={attachmentsDisabled} />
+            <FocusedWriting {...textProps} field={field} disabled={attachmentsDisabled}
+              preview={(body.trim() || attachments.length > 0 || editing) ? <>{bodyPreview}{mediaPreview}</> : undefined} />
             {!editing && <MediaPicker input={mediaInput} disabled={attachmentsDisabled} />}
             {!editing && identity && <ComposerAction icon={UserPlus} label="Add writers"
               disabled={attachmentsDisabled || (!context && (!draft.trim() || attachments.length > 0))}

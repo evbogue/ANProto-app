@@ -167,6 +167,8 @@ try {
       await focusedEditor.press('Enter')
       await focusedEditor.press('A')
       assert.equal(await focusedEditor.inputValue(), 'Unsent workspace reply\nA')
+      await writing.getByRole('button', { name: 'Preview', exact: true }).click()
+      await writing.getByRole('region', { name: 'Draft preview' }).getByText('Unsent workspace reply', { exact: false }).first().waitFor()
       await writing.getByRole('button', { name: 'Return to composer' }).click()
       assert.equal(await textbox.inputValue(), 'Unsent workspace reply\nA')
       await textbox.fill('Unsent workspace reply')
