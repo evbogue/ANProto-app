@@ -97,8 +97,12 @@ export async function privateThreads(author) {
     const summaries = []
     for (const id of await db.keys()) {
       const t = await db.get('threads', id)
-      if (t) summaries.push({
-        id, title: titleOf(t), unnamed: !t.peerName, name: t.model.title || '', others: isGroup(t, author) ? othersIn(t, author) : null, peer: t.peer, archived: Boolean(t.archived),
+      if (!t) continue
+      const others = othersIn(t, author)
+      summaries.push({
+        id, title: titleOf(t), unnamed: !t.peerName, name: t.model.title || '',
+        others: t.model.isGroup || others.length > 1 ? others : null,
+        peer: t.peer, conversation: others.length > 0, archived: Boolean(t.archived),
         unread: unreadIn(t, author), active: t.active || 0,
       })
     }

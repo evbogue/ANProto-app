@@ -16,6 +16,7 @@ import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Feed } from './Feed'
+import { WorkspaceToggle } from './WorkspaceToggle'
 import { ChoosePerson } from './ChoosePerson'
 import { peopleNames } from './private-names'
 import { authorHref, searchQuery, shortPublicKey, socialHref, socialTarget } from './messages'
@@ -96,31 +97,6 @@ function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, 
         </SidebarMenu>
       </SidebarFooter>
     </Sidebar>
-  )
-}
-
-function WorkspaceToggle({ waiting = 0 }) {
-  const { isMobile, open, openMobile, toggleSidebar } = useSidebar()
-  const expanded = isMobile ? openMobile : open
-  // Touch taps focus the button (and opening the drawer focuses its toggle),
-  // which would leave the tooltip stuck open on mobile. Keep it hover/keyboard only.
-  const [tooltipOpen, setTooltipOpen] = useState(false)
-  const touch = useRef(false)
-  return (
-    <Tooltip open={!isMobile && tooltipOpen}
-      onOpenChange={next => { if (!next || !touch.current) setTooltipOpen(next) }}>
-      <TooltipTrigger asChild>
-        <Button variant={expanded ? 'secondary' : 'ghost'} size="icon" className="relative size-8 shrink-0 sm:size-10"
-          aria-label="Messages" aria-description={waiting ? waiting + ' new' : undefined} aria-expanded={expanded}
-          onPointerDown={event => { if (event.pointerType === 'touch') { touch.current = true; setTooltipOpen(false) } }}
-          onPointerLeave={() => { touch.current = false }}
-          onClick={() => { setTooltipOpen(false); toggleSidebar() }}>
-          <MessagesSquare aria-hidden="true" />
-          {waiting > 0 && !expanded && <span aria-hidden="true" className="absolute right-1 top-1 size-2 rounded-full bg-primary" />}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{expanded ? 'Close messages' : 'Open messages'}</TooltipContent>
-    </Tooltip>
   )
 }
 
@@ -402,8 +378,7 @@ export default function App() {
                 <ArrowLeft aria-hidden="true" />
               </Button>
             )}
-            <WorkspaceToggle waiting={threadList && threadList.identity === identity
-              ? threadList.requests + threadList.threads.reduce((sum, thread) => sum + (thread.archived ? 0 : thread.unread), 0) : 0} />
+            <WorkspaceToggle threads={namedThreads} />
             <Button asChild variant={about ? "secondary" : "ghost"} size="icon" className="size-8 shrink-0 sm:size-10">
               <a href="#about" aria-label="About" title="About" aria-current={about ? 'page' : undefined}><Info aria-hidden="true" /></a>
             </Button>
