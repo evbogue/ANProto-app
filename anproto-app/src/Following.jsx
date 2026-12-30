@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Plus } from 'lucide-react'
+import { UserPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
@@ -45,7 +45,7 @@ export function ChoosePeople({ authors, profiles, messages, latestActivity, iden
     <TooltipTrigger asChild>
       <SheetTrigger asChild>
         <Button size="icon" variant={empty ? 'default' : 'ghost'} className="size-11" aria-label="Follow people">
-          <Plus aria-hidden="true" />
+          <UserPlus aria-hidden="true" />
         </Button>
       </SheetTrigger>
     </TooltipTrigger>
