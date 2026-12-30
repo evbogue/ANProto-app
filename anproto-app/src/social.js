@@ -258,36 +258,6 @@ function identityStore(hosted) {
   return createBrowserStore(databaseName(hosted) + ':application')
 }
 
-const composerDrafts = identityStore(hostedPreview)
-
-export function readComposerDraft(key) {
-  return navigator.locks.request(key, () => composerDrafts.get(key))
-}
-
-export const composerDraftChanged = 'composer-draft-changed'
-
-export async function listComposerDrafts(author) {
-  const prefix = `composer-draft:${author || 'anonymous'}:`
-  const keys = await composerDrafts.keys(IDBKeyRange.bound(prefix, prefix + '\uffff'))
-  const entries = await Promise.all(keys.map(async key => {
-    const [kind, target] = key.slice(prefix.length).split(':')
-    return { ...await readComposerDraft(key), key, kind, target }
-  }))
-  return entries.filter(draft => draft.body?.trim() || draft.attachments?.length)
-}
-
-export async function saveComposerDraft(key, draft) {
-  await navigator.locks.request(key, () => composerDrafts.set(key, { ...draft, active: Date.now() }))
-  window.dispatchEvent(new Event(composerDraftChanged))
-}
-
-export async function clearComposerDraft(key, revision) {
-  await navigator.locks.request(key, async () => {
-    if ((await composerDrafts.get(key))?.revision === revision) await composerDrafts.delete(key)
-  })
-  window.dispatchEvent(new Event(composerDraftChanged))
-}
-
 export async function createPreviewIdentity(candidate) {
   return navigator.locks.request(databaseName(hostedPreview), async () => {
     const apds = await openIdentity(hostedPreview)

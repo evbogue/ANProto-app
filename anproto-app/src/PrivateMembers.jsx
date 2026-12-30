@@ -50,7 +50,7 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
   // A one-to-one conversation never grows. Adding someone starts a group instead.
   const direct = !group && keys.length === 2
   const peer = direct && keys.find((key) => key !== author)
-  const canAdd = !thread.blockedEpoch && (direct || manage)
+  const canAdd = !thread.blockedEpoch && !model.draftWorkspace && (direct || manage)
 
   function status(key) {
     if (key === model.owner) return null

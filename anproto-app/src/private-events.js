@@ -1,3 +1,4 @@
+import { draftPartKey, newerDraft, validDraft, validDraftPart } from './draft-sync-state.js'
 import { activityRoomKind, mergeActivityEntries, validActivityEntries } from './activity-sync-state.js'
 import { isMessageHash } from '../../shared/client/protocol.js'
 import { validPublicationCredits } from '../../shared/client/publication-credits.js'
@@ -36,7 +37,7 @@ function updateDeviceName(device, name, at) {
 
 export function newThread(owner, kind) {
   return {
-    owner, ...(kind === activityRoomKind && { activity: {} }), people: { [owner]: { on: true, at: 0, off: 0 } }, devices: {}, roles: {},
+    owner, ...(kind === activityRoomKind && { activity: {}, drafts: {} }), people: { [owner]: { on: true, at: 0, off: 0 } }, devices: {}, roles: {},
     messages: [], revisions: {}, reactions: [], unreacted: {}, notices: [], joined: {}, count: 0, queued: {}, unqueued: {},
   }
 }
@@ -189,6 +190,19 @@ export function applyEvent(thread, from, event, id) {
   const { at } = event
   if (thread.activity) {
     if (!from.trusted || author !== thread.owner) return false
+    if (event.type === 'draft-part') {
+      if (!enrolled(thread, from.key) || !validDraftPart(event.part)) return false
+      thread.draftParts ??= {}
+      thread.draftParts[draftPartKey(event.part)] ??= event.part
+      return true
+    }
+    if (event.type === 'draft') {
+      const entry = event.entry
+      if (!enrolled(thread, from.key) || !validDraft(entry) || entry.key.split(':')[1] !== author) return false
+      thread.drafts ??= {}
+      if (newerDraft(entry, thread.drafts[entry.key])) thread.drafts[entry.key] = entry
+      return true
+    }
     if (event.type === 'activity') {
       if (!enrolled(thread, from.key) || !validActivityEntries(event.entries)) return false
       mergeActivityEntries(thread.activity, event.entries)
@@ -200,7 +214,14 @@ export function applyEvent(thread, from, event, id) {
       Object.values(event.devices || {}).some(device => device?.author !== author)
     )) return false
   }
-  if (privatePublicationTypes.includes(event.type)) return rememberPublicationEvent(thread, from, event, id)
+  if (privatePublicationTypes.includes(event.type)) {
+    const accepted = rememberPublicationEvent(thread, from, event, id)
+    if (accepted && event.type === 'publication-complete' && thread.draftWorkspace &&
+        author === thread.owner && thread.messages.find(message => message.author === author)?.id === event.target) {
+      thread.draftClosed = true
+    }
+    return accepted
+  }
   if (event.type === 'device-name') {
     const device = thread.devices[from.key]
     if (device?.author !== author || !enrolled(thread, from.key) || !validDeviceName(event.name)) return false
@@ -210,6 +231,8 @@ export function applyEvent(thread, from, event, id) {
   if (event.type === 'state') {
     if (event.people && typeof event.people === 'object') mergePeople(thread, author, event.people, from.trusted, from.first ? null : id)
     if (event.devices && typeof event.devices === 'object') mergeDevices(thread, author, event.devices, from.trusted)
+    if (event.draftWorkspace === true && author === thread.owner) thread.draftWorkspace = true
+    if (event.draftClosed === true && author === thread.owner && thread.draftWorkspace) thread.draftClosed = true
     const { title } = event
     if (title && (author === thread.owner || from.trusted) && typeof title.text === 'string' && title.text.length <= 80 && validTime(title.at)) {
       // Also marks the thread as a group, whose membership can grow in place.
@@ -280,7 +303,8 @@ export function applyEvent(thread, from, event, id) {
 // Everything a newly added device needs to know, and nothing said before it came.
 export function snapshot(thread) {
   return {
-    type: 'state', people: thread.people,
+    type: 'state',
+    ...(thread.draftWorkspace && { draftWorkspace: true, draftClosed: Boolean(thread.draftClosed) }), people: thread.people,
     devices: Object.fromEntries(Object.entries(thread.devices).map(([key, { offer, ...device }]) =>
       [key, enrolled(thread, key) ? { ...device, offer } : device])),
     ...(thread.isGroup ? { title: { text: thread.title || '', at: thread.titled } } : {}),

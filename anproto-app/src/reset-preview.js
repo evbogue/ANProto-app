@@ -9,6 +9,7 @@ const databases = [
   mediaLibraryDatabase,
   'anproto-private-workspaces-v1',
   'anproto-private-workspaces-v2',
+  'anproto-composer-drafts',
   ...modes.flatMap(mode => [
     'wiredove-shadcn-preview-' + mode,
     'wiredove-shadcn-preview-' + mode + '-private-v1',

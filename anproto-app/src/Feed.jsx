@@ -26,7 +26,8 @@ import { usePostPages } from './hooks/use-post-pages'
 import { useThreadAnchor } from './hooks/use-thread-anchor'
 import { useOlderProfilePosts } from './hooks/use-older-profile-posts'
 import { usePreference } from './hooks/use-preview-state'
-import { clearComposerDraft, createSiteFeedSync, hostedPreview as hosted, isFeedRecord, pendingPost, publishPost, publishProfile, readComposerDraft, readLocalPost, readLocalProfile, readPendingPublication, retryPost, saveComposerDraft, watchUploads } from './social'
+import { clearComposerDraft, findComposerDraft, markComposerDraftPublished, newComposerDraft, readComposerDraft, saveComposerDraft } from './composer-drafts'
+import { createSiteFeedSync, hostedPreview as hosted, isFeedRecord, pendingPost, publishPost, publishProfile, readLocalPost, readLocalProfile, readPendingPublication, retryPost, watchUploads } from './social'
 import { formatBytes } from '../../shared/client/ui/format.js'
 
 import { authorHref, authorName, collectThread, indexMessages, replyParentId, socialHref, socialRoute } from './messages'
@@ -117,7 +118,7 @@ function useVirtualPage({ target, threadRows, visiblePage, blocked, sentReplies,
   }, [target, threadRows, visiblePage, blocked, sentReplies, searching, byId])
 }
 
-export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setView, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, onPeopleActivityChange, draft, setDraft, composer, onChooseKey, reactionTarget, onReactionClosed, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange, resumeComposition, onResumeComposition }) {
+export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setView, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, onPeopleActivityChange, draft, setDraft, postDraftKey, ensurePostDraft, closePostDraft, onShareDraft, composer, onChooseKey, reactionTarget, onReactionClosed, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange, resumeComposition, onResumeComposition }) {
   const [draftAttachments, setDraftAttachments] = useState([])
   const draftMediaInput = useRef(null)
   const actionMediaInput = useRef(null)
@@ -146,19 +147,18 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     return () => clearTimeout(timer)
   }, [profileSaveStatus])
   const [draftWriters, setDraftWriters] = useState([])
-  const postDraftKey = `composer-draft:${identity || 'anonymous'}:post:`
   const postDraftRevision = useRef(null)
   useEffect(() => {
-    if (identity === undefined) return
     let current = true
     postDraftRevision.current = null
     setDraftAttachments([])
     setDraftWriters([])
+    if (!postDraftKey) return
     readComposerDraft(postDraftKey).then(saved => {
       if (!current || !saved || postDraftRevision.current) return
       postDraftRevision.current = saved.revision
-      setDraftAttachments(saved.attachments)
-      setDraftWriters(saved.writers)
+      setDraftAttachments(saved.attachments || [])
+      setDraftWriters(saved.writers || [])
     }).catch(() => toast.error('Could not restore draft attachments.'))
     return () => { current = false }
   }, [postDraftKey, identity])
@@ -167,7 +167,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     postDraftRevision.current = revision
     setDraftAttachments(attachments)
     setDraftWriters(writers)
-    saveComposerDraft(postDraftKey, { attachments, writers, revision })
+    saveComposerDraft(ensurePostDraft(), { attachments, writers, revision })
       .catch(() => toast.error('Could not save draft attachments or writers.'))
   }
 
@@ -344,10 +344,12 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     if (latestReply) sentReply.current?.scrollIntoView({ block: 'nearest' })
   }, [latestReply])
 
-  function beginComposition(kind, post, value, event, recipient, resuming = false) {
+  function beginComposition(kind, post, value, event, recipient, resumeKey) {
+    const resuming = Boolean(resumeKey)
     if (readOnly || busy || pending !== false || identity === undefined) return
     replyTrigger.current = event?.currentTarget || null
-    const key = `composer-draft:${identity || 'anonymous'}:${kind}:${post?.id || recipient}`
+    const target = post?.id || recipient
+    const key = resumeKey || newComposerDraft(identity, kind, target)
     if (composition?.key !== key) {
       const token = Symbol()
       // Pin what the reply action was opened on, not a later edit during typing.
@@ -362,8 +364,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
       // Mount the field during a direct tap so mobile browsers can open the keyboard.
       if (resuming) open()
       else flushSync(open)
-      readComposerDraft(key).then(saved => {
-        setComposition(current => current?.token === token ? { ...current, ...saved, loading: false } : current)
+      const savedDraft = resumeKey ? readComposerDraft(key) : findComposerDraft(identity, kind, target)
+      savedDraft.then(saved => {
+        setComposition(current => current?.token === token
+          ? { ...current, ...saved, attachments: saved?.attachments || [], loading: false } : current)
       }).catch(() => {
         setComposition(current => current?.token === token
           ? { ...current, loading: false, draftError: 'Could not restore this draft.' } : current)
@@ -385,10 +389,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     if (!resumeComposition || readOnly || !active || busy || pending !== false || identity === undefined) return
     const { kind, target } = resumeComposition
     if (kind === 'message' && route?.kind === 'author' && route.id === target) {
-      beginComposition(kind, null, '', undefined, target, true)
+      beginComposition(kind, null, '', undefined, target, resumeComposition.key)
     } else if (route?.kind === 'message' && route.id === target && byId.has(target)) {
       const post = byId.get(target)
-      beginComposition(kind, post, kind === 'edit' ? post.parsed.body : '', undefined, undefined, true)
+      beginComposition(kind, post, kind === 'edit' ? post.parsed.body : '', undefined, undefined, resumeComposition.key)
     } else return
     onResumeComposition(null)
   }, [resumeComposition, readOnly, active, busy, pending, identity, route?.kind, route?.id, byId])
@@ -724,22 +728,20 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     // that point, not after delivery, so it cannot sit beside the staged post.
     // Never clear a newer draft when the original request finally completes.
     let draftCleared = false
-    function clearStagedDraft() {
+    let stagedDraft
+    function clearStagedDraft(id) {
       if (draftCleared || retry) return
       draftCleared = true
       setReview(null)
       if (context) {
         setComposition(null)
         if (context.revision) {
-          void clearComposerDraft(context.key, context.revision)
+          stagedDraft = clearComposerDraft(context.key, context.revision, 'publishing', id)
             .catch(() => toast.error('Published draft could not be cleared from this device.'))
         }
       } else {
-        setDraft('')
-        if (postDraftRevision.current) {
-          void clearComposerDraft(postDraftKey, postDraftRevision.current)
-            .catch(() => toast.error('Published draft could not be cleared from this device.'))
-        }
+        stagedDraft = closePostDraft('publishing', id)
+          .catch(() => toast.error('Published draft could not be archived.'))
         setDraftWriters([])
         setDraftAttachments([])
         setComposerOpen(false)
@@ -772,14 +774,18 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
             const local = await readLocalPost(record)
             rememberPublication(local)
             setPending({ postId: editing ? post.id : local.id, sending: true })
-            clearStagedDraft()
+            clearStagedDraft(local.id)
           },
         })
       if (!retry) {
-        clearStagedDraft()
+        clearStagedDraft(result.id)
         onIdentityChange(result.signature.slice(0, 44))
       }
       const waiting = result?.relayed === false
+      if (stagedDraft) await stagedDraft
+      if (!waiting && result?.id) await markComposerDraftPublished(identity, result.id).catch(() => {
+        toast.error('Published draft could not be archived.')
+      })
       setPending(waiting ? { postId: editing ? post.id : result.id } : false)
       if (waiting && result.error) setNotice({ message: result.error, postId: editing ? post.id : result.id })
       if (!context && !waiting) setComposerOpen(false)
@@ -941,9 +947,17 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
           </PopupBody>
           <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
             {!editing && <MediaPicker input={mediaInput} disabled={attachmentsDisabled} />}
+            {!context && identity && draft.trim() && <ComposerAction icon={UserPlus} label="Add contributors"
+              disabled={attachmentsDisabled || attachments.length > 0} onClick={() => onShareDraft()} />}
             {!editing && identity && <ComposerAction icon={UserPlus} label={writers.length ? 'Manage writers' : 'Add writers'}
               disabled={attachmentsDisabled} className={writers.length ? 'text-primary' : undefined}
               onClick={() => openWriterPicker({ context })} />}
+            {context && <ComposerAction label="Close" icon={X} disabled={Boolean(busy)} onClick={cancelComposition} />}
+            {(context?.revision || (!context && (body.trim() || attachments.length > 0))) && <ComposerAction label="Discard draft" icon={Trash2}
+              disabled={Boolean(busy)} onClick={() => {
+                if (context) void discardComposition(context)
+                else void closePostDraft('deleted').then(() => setComposerOpen(false)).catch(error => toast.error(error.message))
+              }} />}
             {!identity && onChooseKey
               ? <ComposerAction label="Choose a public key" icon={KeyRound} variant="default" onClick={() => {
                   if (popup) {
@@ -953,9 +967,6 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
                   onChooseKey()
                 }} />
               : <Button type="submit" className={popup ? "ml-auto" : undefined} disabled={publicationDisabled}>Preview</Button>}
-            {context && <ComposerAction label="Close" icon={X} disabled={Boolean(busy)} onClick={cancelComposition} />}
-            {context?.revision && <ComposerAction label="Discard draft" icon={Trash2}
-              disabled={Boolean(busy)} onClick={() => discardComposition(context)} />}
           </div>
         </form>}
       </div>

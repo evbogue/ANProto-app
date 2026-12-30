@@ -1,4 +1,4 @@
-import { readPrivateComposer, savePrivateComposer } from './private-composer-drafts'
+import { clearComposerDraft, newComposerDraft, readComposerDraft, saveComposerDraft } from './composer-drafts'
 import { ComposerAction } from './ComposerAction'
 import { PrivatePublicationDialog } from './PrivatePublicationDialog'
 import { publicationReview } from './private-publication'
@@ -28,7 +28,7 @@ export default function PrivateWorkspace(props) {
   return route ? <GroupJoinRequest {...props} route={route} /> : <PrivateConversation {...props} />
 }
 
-function PrivateConversation({ id, author, profiles, choose }) {
+function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   const [thread, setThread] = useState(null)
   const members = thread ? devicesOf(thread.model) : []
   const unsent = new Set((thread?.out || []).map((row) => row.shows || row.id))
@@ -38,23 +38,40 @@ function PrivateConversation({ id, author, profiles, choose }) {
   const [syncIssue, setSyncIssue] = useState(null)
   const [copied, setCopied] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [saved] = useState(() => readPrivateComposer(author, id))
+  const draftKey = useRef(draftEntry?.key)
+  const localRevision = useRef(draftEntry?.revision)
   const [draftSaveFailed, setDraftSaveFailed] = useState(false)
-  const [message, setMessage] = useState(saved.message || '')
-  const [draftWriters, setDraftWriters] = useState(saved.writers || [])
+  const [message, setMessage] = useState(draftEntry?.body || '')
+  const [draftWriters, setDraftWriters] = useState(draftEntry?.writers || [])
   const [writerPicker, setWriterPicker] = useState(null)
   const [editing, setEditing] = useState(null)
   const [publicationTarget, setPublicationTarget] = useState(null)
-  const [reply, setReply] = useState(saved.reply || null)
+  const [reply, setReply] = useState(draftEntry?.reply || null)
   useEffect(() => {
+    if (!draftEntry || draftEntry.revision === localRevision.current ||
+        (localRevision.current && document.activeElement === composer.current)) return
+    draftKey.current = draftEntry.key
+    localRevision.current = draftEntry.revision
+    setMessage(draftEntry.body)
+    setReply(draftEntry.reply || null)
+    setDraftWriters(draftEntry.writers || [])
+  }, [draftEntry])
+  function saveInput(body, parent, writers) {
     if (!author || id === 'requests') return
-    try {
-      savePrivateComposer(author, id, { message, reply, writers: draftWriters })
-      setDraftSaveFailed(false)
-    } catch {
-      setDraftSaveFailed(true)
-    }
-  }, [author, id, message, reply, draftWriters])
+    if (!draftKey.current && !body.trim()) return
+    const key = draftKey.current ||= newComposerDraft(author, 'private', id)
+    const revision = crypto.randomUUID()
+    localRevision.current = revision
+    void saveComposerDraft(key, { body, reply: parent, writers, revision })
+      .then(() => setDraftSaveFailed(false)).catch(() => setDraftSaveFailed(true))
+  }
+  async function closeInput(status) {
+    if (!draftKey.current) return
+    const saved = await readComposerDraft(draftKey.current)
+    if (saved?.revision === localRevision.current) await clearComposerDraft(saved.key, saved.revision, status)
+    draftKey.current = null
+    localRevision.current = null
+  }
   const [recoveryTicket, setRecoveryTicket] = useState('')
   const [rejoinCode, setRejoinCode] = useState('')
   const [rejoinApproval, setRejoinApproval] = useState('')
@@ -68,7 +85,7 @@ function PrivateConversation({ id, author, profiles, choose }) {
   const composer = useRef(null)
   const composerCard = useRef(null)
   const focusedComposer = useRef(false)
-  const canCompose = Boolean(thread?.ready && !thread.blockedEpoch)
+  const canCompose = Boolean(thread?.ready && !thread.blockedEpoch && !thread.model.draftClosed)
   useEffect(() => {
     if (!canCompose || !composer.current || focusedComposer.current || !matchMedia('(pointer: fine)').matches) return
     focusedComposer.current = true
@@ -159,6 +176,7 @@ function PrivateConversation({ id, author, profiles, choose }) {
     try {
       setThread(await sendMessage(author, id, { type: 'message', text: message, reply: reply?.id, ...(chosenWriters.length && { writers: chosenWriters }) }))
       jumpToLatest()
+      await closeInput('sent').catch(() => setDraftSaveFailed(true))
       setMessage('')
       setDraftWriters([])
       setReply(null)
@@ -178,6 +196,7 @@ function PrivateConversation({ id, author, profiles, choose }) {
     const writers = selection.map(person => person.key)
     if (!writerPicker.target) {
       setDraftWriters(writers)
+      saveInput(message, reply, writers)
       setWriterPicker(null)
       return
     }
@@ -328,6 +347,9 @@ function PrivateConversation({ id, author, profiles, choose }) {
       <h1 className="text-xl font-semibold">
         {requesting ? 'Message requests' : heading || 'Private conversation'}
       </h1>
+      {thread?.model.draftWorkspace && <span className="text-sm text-muted-foreground">Shared draft</span>}
+      {thread?.model.draftWorkspace && !thread.model.draftClosed && thread.model.owner === author &&
+        <Button variant="outline" size="sm" onClick={() => send({ type: 'draft-close' })}>Close draft for everyone</Button>}
       {personal ? <span className="text-sm text-muted-foreground"><Lock className="mr-1 inline size-3" />Only you</span> : <PrivateBadge />}
       {requesting ? <HelpPopover label="About message requests">
         Accepting opens the conversation on this device. Declining sends no reply.
@@ -510,7 +532,7 @@ function PrivateConversation({ id, author, profiles, choose }) {
                         onPublication={canReview ? () => setPublicationTarget(m.id) : undefined}
                         onManageWriters={canManage ? () => setWriterPicker({ target: m, base, policy, eligible, initial: writers }) : undefined}
                         onEdit={canEdit ? () => setEditing({ target: m, base, policy, text: base?.parsed.body || m.text }) : undefined}
-                        onReply={(target) => { setReply({ ...target, text: base?.parsed.body || target.text }); composer.current?.focus() }} />
+                        onReply={(target) => { const parent = { id: target.id, author: target.author, text: (base?.parsed.body || target.text).slice(0, 160) }; setReply(parent); saveInput(message, parent, draftWriters); composer.current?.focus() }} />
                     </li>]
                   })}
                   {noticesAt(thread.model.messages.length)}
@@ -530,16 +552,23 @@ function PrivateConversation({ id, author, profiles, choose }) {
                 <Card size="sm" className="gap-2">
                   <CardContent className="space-y-2">
                     {draftSaveFailed && <p role="alert" className="text-sm text-destructive">Could not save this draft.</p>}
-                    {message.trim() && <p className="text-xs text-muted-foreground">Only you{personal ? '' : ' until you send'}</p>}
+                    {message.trim() && <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs text-muted-foreground">Only you until you send</p>
+                      <Button size="sm" variant="ghost" disabled={sending} onClick={() => {
+                        void closeInput('deleted').then(() => {
+                          setMessage(''); setReply(null); setDraftWriters([])
+                        }).catch(() => setDraftSaveFailed(true))
+                      }}>Discard draft</Button>
+                    </div>}
                     {reply && (
                       <p className="flex items-center gap-2 text-xs text-muted-foreground">
                         <span className="min-w-0 truncate">Replying to {nameOf(reply.author)}: {reply.text}</span>
-                        <Button variant="ghost" size="icon-xs" aria-label="Cancel reply" title="Cancel reply" onClick={() => setReply(null)}><X /></Button>
+                        <Button variant="ghost" size="icon-xs" aria-label="Cancel reply" title="Cancel reply" onClick={() => { setReply(null); saveInput(message, null, draftWriters) }}><X /></Button>
                       </p>
                     )}
                     <Textarea ref={composer} rows={1} className="max-h-40 min-h-10 resize-none" aria-label="Message" value={message} readOnly={sending} disabled={!canCompose}
                       placeholder={personal ? 'Write a private draft…' : heading ? `Send private message to ${heading}…` : 'Send private message…'}
-                      onChange={(event) => setMessage(event.target.value)}
+                      onChange={(event) => { setMessage(event.target.value); saveInput(event.target.value, reply, draftWriters) }}
                       onKeyDown={(event) => {
                         // On touch keyboards Enter makes a new line. The button sends.
                         if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || matchMedia('(pointer: coarse)').matches) return

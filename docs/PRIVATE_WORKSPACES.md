@@ -20,7 +20,7 @@ Private messages are on by default. Once someone has an identity, each of their 
 - The app fetches new activity for every thread when it checks its inbox, and shows unread counts in Workspaces.
 - Workspaces mixes conversations and drafts in recent order. An incoming message moves its conversation up without changing the selected item. When you’re reading earlier messages, use the new-message button to jump to the latest.
 - **Archive** hides a workspace on this device. **Undo** is available immediately, and **Archived** lists items you can restore later. A conversation returns to Recent when someone else writes or when you write in it.
-- Composer text is saved in this browser and marked **Only you** while unsent. Selecting the draft opens the original composer. A message waiting to send has already been queued for delivery.
+- Composer drafts are saved immediately and sync between enrolled browsers using the same identity on the same site. The device-only DMLS room also carries attachments. Drafts stay **Only you** while unsent. A message waiting to send has already entered the delivery queue.
 - Members can join from a different site than the owner's: the thread stays on the relay where it was created.
 
 ### Your own devices
@@ -114,7 +114,9 @@ Name your current device under **Members → Name this device**. Set the name on
 
 ## Draft and publish to the public feed
 
-Choose **New draft** from Workspaces to open an individual **Only you** workspace. Existing Drafts conversations remain available. Write and edit through the normal message composer. **Prepare to publish** is available in the menu of your unpublished private messages, in Drafts or in a conversation.
+Choose **New draft** in Workspaces to open the same composer used for a new public post. A row appears after you write or attach a file. Opening that row resumes the same draft. Publishing or discarding moves the draft to **Archived** across your enrolled browsers.
+
+Choose **Add contributors** on a text draft to share its current text in a separate DMLS workspace. Contributors can edit the shared message. Earlier private versions stay in the owner’s device-only room. A shared draft closes for everyone when the owner closes it or publishes the draft message. **Prepare to publish** in the message menu starts the existing revision and approval flow.
 
 Pick the version to publish in the preview. A message with no writers can be published from that preview. Writer access alone never adds someone to the byline. Only writers with text-changing edits in the selected version can be credited. With writers, choose the eligible public credits and request sign-off. Each current writer must approve the same review. Changes to the draft, the writer list, or the credits require a new review. Publish from the device that requested sign-off.
 

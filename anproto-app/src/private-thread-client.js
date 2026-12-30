@@ -158,6 +158,12 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
         for (const entries of activityBatches(Object.values(t.model.activity))) {
           await say(t, { type: 'activity', entries })
         }
+        for (const part of Object.values(t.model.draftParts || {})) {
+          await say(t, { type: 'draft-part', part })
+        }
+        for (const entry of Object.values(t.model.drafts || {})) {
+          await say(t, { type: 'draft', entry })
+        }
       }
     }
   }
@@ -370,7 +376,15 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     await catchUp(t).catch((error) => { if (!lost(error)) throw error })
     if (t.blockedEpoch || !t.ready) throw Error('This device is not enrolled in this conversation.')
     const denied = () => Error('This action is unavailable for your role.')
-    if (content.type === 'title') {
+    if (t.model.draftClosed && ['message', 'message-revision', 'publication-proposal', 'publication-signoff'].includes(content.type)) {
+      throw Error('This shared draft is closed.')
+    }
+    if (content.type === 'draft-workspace' || content.type === 'draft-close') {
+      if (!t.manager || (content.type === 'draft-close' && !t.model.draftWorkspace)) throw denied()
+      content = content.type === 'draft-workspace'
+        ? { type: 'state', draftWorkspace: true, title: { text: content.title.slice(0, 80), at: tick(t) } }
+        : { type: 'state', draftClosed: true }
+    } else if (content.type === 'title') {
       if (!t.manager || typeof content.text !== 'string' || content.text.length > 80) throw denied()
       const at = tick(t)
       content = { type: 'state', title: { text: content.text, at } }
@@ -379,7 +393,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       const at = tick(t)
       content = { type: 'state', people: { [author]: { on: false, left: true, at, off: at } } }
     } else if (content.type === 'reaction' && !t.model.messages.some((message) => message.id === content.target)) throw denied()
-    else if (!['message', 'message-revision', 'reaction', 'joined', 'queue', 'unqueue', 'device-name', 'activity', ...privatePublicationTypes].includes(content.type) ||
+    else if (!['message', 'message-revision', 'reaction', 'joined', 'queue', 'unqueue', 'device-name', 'activity', 'draft', 'draft-part', ...privatePublicationTypes].includes(content.type) ||
         (privatePublicationTypes.includes(content.type) && !canSendPrivatePublication(t.model, { author, key: clientKey }, content)) ||
         !canSendPrivateRevision(t.model, author, content) ||
         !applyEvent(structuredClone(t.model), { author, key: clientKey, trusted: true }, { at: Date.now(), ...content }, 'preview')) throw denied()
@@ -481,6 +495,8 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       const { messages, revisions, publications, reactions, unreacted, notices, count } = former.model
       Object.assign(t.model, { messages, revisions, publications, reactions, unreacted, notices, count })
       if (former.model.activity) t.model.activity = former.model.activity
+      if (former.model.drafts) t.model.drafts = former.model.drafts
+      if (former.model.draftParts) t.model.draftParts = former.model.draftParts
       t.clock = former.clock
       t.seen = former.seen
       t.archived = former.archived

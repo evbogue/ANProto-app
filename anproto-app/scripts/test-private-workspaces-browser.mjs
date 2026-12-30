@@ -18,7 +18,6 @@ const order = privateOrder(dir)
 const inbox = privateInbox(dir)
 const posts = []
 const protocol = createProtocol({ an, yaml })
-let delayNextPublication = false
 const server = createNodeServer(async (req) => {
   const { pathname } = new URL(req.url)
   if (pathname.startsWith('/api/private-inbox/')) return inbox(req)
@@ -26,10 +25,6 @@ const server = createNodeServer(async (req) => {
   if (pathname === '/api/application' && req.method === 'POST') {
     const post = await req.json()
     posts.push(post)
-    if (delayNextPublication) {
-      delayNextPublication = false
-      return Response.json({ saved: true, relayed: false, id: post.id })
-    }
     return Response.json({ saved: true, relayed: true, id: post.id })
   }
   if (pathname === '/api/application') return Response.json({ records: [] })
@@ -70,7 +65,7 @@ const browser = await chromium.launch({
   executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
 })
 try {
-  for (const width of [1200, 390]) {
+  for (const width of process.argv.includes('--mobile') ? [390] : process.argv.includes('--desktop') ? [1200] : [1200, 390]) {
     const initialPostCount = posts.length
     const context = await browser.newContext({ viewport: { width, height: 880 }, serviceWorkers: 'block' })
     await context.route('**/*', (r) => (r.request().url().startsWith(origin) ? r.continue() : r.abort()))
@@ -109,14 +104,41 @@ try {
       const composer = page.getByRole('dialog', { name: 'New post' })
       const textbox = composer.getByRole('textbox', { name: 'Message', exact: true })
       await textbox.fill('Autosaved public post')
+      await composer.locator('input[type=file]').setInputFiles({
+        name: 'draft-photo.png', mimeType: 'image/png',
+        buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jA4sAAAAASUVORK5CYII=', 'base64'),
+      })
+      await composer.getByRole('button', { name: 'Remove draft-photo.png' }).waitFor()
       await page.keyboard.press('Escape')
-      const saved = page.getByRole('button', { name: 'Autosaved public post Only you · Public post', exact: true })
+      const saved = page.getByRole('button', { name: 'Autosaved public post Only you', exact: true })
       await saved.click()
       await textbox.waitFor()
       assert.equal(await textbox.inputValue(), 'Autosaved public post')
-      await textbox.fill('')
       await page.keyboard.press('Escape')
-      await saved.waitFor({ state: 'detached' })
+      const sibling = await browser.newContext({ serviceWorkers: 'block' })
+      try {
+        await sibling.route('**/*', r => r.request().url().startsWith(origin) ? r.continue() : r.abort())
+        await sibling.routeWebSocket('**/*', r => r.close())
+        await seedBrowserIdentity(sibling, origin, ownerIdentity)
+        const other = await sibling.newPage()
+        await other.goto(origin)
+        await other.getByRole('banner').getByRole('button', { name: 'Workspaces', exact: true }).click()
+        const synced = other.getByRole('button', { name: 'Autosaved public post Only you', exact: true })
+        await synced.waitFor({ timeout: 45000 })
+        await synced.click()
+        await other.getByRole('dialog', { name: 'New post' }).getByRole('button', { name: 'Remove draft-photo.png' }).waitFor()
+        await other.getByRole('textbox', { name: 'Message', exact: true }).last().fill('Edited on the second device')
+        await other.keyboard.press('Escape')
+        await page.getByRole('button', { name: 'Edited on the second device Only you', exact: true }).waitFor({ timeout: 25000 })
+        await other.getByRole('button', { name: 'Edited on the second device Only you', exact: true }).click()
+        await other.getByRole('button', { name: 'Discard draft', exact: true }).click()
+        await page.getByRole('button', { name: /^Archived \(1\)$/ }).waitFor({ timeout: 25000 })
+        await page.getByRole('button', { name: /^Archived \(1\)$/ }).click()
+        await page.getByRole('button', { name: 'Edited on the second device Deleted', exact: true }).waitFor()
+        await page.getByRole('button', { name: 'Back to recent', exact: true }).click()
+      } finally {
+        await sibling.close()
+      }
     }
     await page.getByRole('button', { name: 'New message', exact: true }).click()
     await page.getByRole('button', { name: 'New group', exact: true }).click()
@@ -193,9 +215,10 @@ try {
         await send(page, 'Long conversation history\n' + 'Earlier line\n'.repeat(75))
         if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
         await page.getByRole('button', { name: 'New draft', exact: true }).click()
-        await page.getByRole('heading', { name: 'Personal draft', exact: true }).waitFor()
-        await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Autosaved note')
-        const note = page.getByRole('link', { name: 'Autosaved note Only you', exact: true })
+        const draftDialog = page.getByRole('dialog', { name: 'New post' })
+        await draftDialog.getByRole('textbox', { name: 'Message', exact: true }).fill('Autosaved note')
+        await page.keyboard.press('Escape')
+        const note = page.getByRole('button', { name: 'Autosaved note Only you', exact: true })
         await note.waitFor()
         const group = page.locator(`a[href="${groupHash}"]`)
         await group.click()
@@ -271,6 +294,28 @@ try {
         await revised.getByRole('link', { name: 'Published post' }).waitFor()
         await guestPage.getByRole('dialog', { name: 'Published' }).getByRole('link', { name: 'View public post' }).waitFor()
 
+
+        if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
+        await page.getByRole('button', { name: 'New draft', exact: true }).click()
+        const sharedComposer = page.getByRole('dialog', { name: 'New post' })
+        const field = sharedComposer.getByRole('textbox', { name: 'Message', exact: true })
+        await field.fill('Earlier private version')
+        await field.fill('Current version for contributors')
+        await sharedComposer.getByRole('button', { name: 'Add contributors' }).click()
+        const share = page.getByRole('dialog', { name: 'Share current draft' })
+        await share.getByRole('textbox', { name: 'Search people' }).fill(writer)
+        await share.getByRole('list', { name: 'People' }).getByRole('button').click()
+        await share.getByRole('button', { name: 'Share draft', exact: true }).click()
+        await page.getByRole('heading', { name: 'Current version for contributors', exact: true }).waitFor({ timeout: 30000 })
+        await guestPage.goto(origin)
+        const guestWorkspaces = guestPage.getByRole('banner').getByRole('button', { name: 'Workspaces', exact: true })
+        if (await guestWorkspaces.getAttribute('aria-expanded') !== 'true') await guestWorkspaces.click()
+        await guestPage.getByRole('link', { name: /^Requests/ }).click({ timeout: 30000 })
+        await guestPage.getByRole('button', { name: 'Accept', exact: true }).click()
+        await guestPage.getByRole('article').getByText('Current version for contributors', { exact: true }).waitFor({ timeout: 25000 })
+        assert.equal(await guestPage.getByText('Earlier private version', { exact: true }).count(), 0)
+        await page.getByRole('button', { name: 'Close draft for everyone' }).click()
+        await guestPage.getByRole('textbox', { name: 'Message', exact: true }).and(guestPage.locator(':disabled')).waitFor({ timeout: 25000 })
       }
     } finally {
       await guest.close()
@@ -278,45 +323,23 @@ try {
     if (width === 390) {
       if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
       await page.getByRole('button', { name: 'New draft', exact: true }).click()
-      await page.getByRole('heading', { name: 'Personal draft', exact: true }).waitFor()
-      await send(page, 'Solo draft first version')
-      const edit = async (from, to) => {
-        const card = page.getByRole('article').filter({ hasText: from })
-        await card.getByRole('button', { name: 'More private message actions' }).click()
-        await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
-        await page.getByRole('textbox', { name: 'Edit private message' }).fill(to)
-        await page.getByRole('button', { name: 'Save', exact: true }).click()
-        await page.getByText(to, { exact: true }).waitFor()
-      }
-      await edit('Solo draft first version', 'Solo draft second version')
-      await edit('Solo draft second version', 'Solo draft final copy')
-      assert.equal(posts.length, initialPostCount)
-      const card = page.getByRole('article').filter({ hasText: 'Solo draft final copy' })
-      await card.getByRole('button', { name: 'More private message actions' }).click()
-      await page.getByRole('menuitem', { name: 'Prepare to publish' }).click()
-      const soloReview = page.getByRole('dialog', { name: 'Prepare to publish' })
-      assert.equal(await soloReview.getByRole('button', { name: 'Request sign-off' }).count(), 0)
-      delayNextPublication = true
-      await soloReview.getByRole('button', { name: 'Publish to feed' }).click()
-      await page.getByRole('button', { name: 'Retry publication' }).waitFor()
-      await page.keyboard.press('Escape')
-      await page.reload()
-      const reopened = page.getByRole('article').filter({ hasText: 'Solo draft final copy' })
-      await reopened.getByRole('button', { name: 'More private message actions' }).click()
-      await page.getByRole('menuitem', { name: /Publication review|Prepare to publish/i }).click()
-      await page.getByRole('button', { name: 'Retry publication' }).click()
-      await page.getByRole('dialog', { name: 'Published' }).getByRole('link', { name: 'View public post' }).waitFor()
-      assert.equal(posts.length, initialPostCount + 2)
-      const [queued, retried] = posts.slice(initialPostCount)
-      assert.deepEqual(queued, retried)
-      const publicPost = await protocol.verify(retried.signature, retried.content)
-      assert.equal(publicPost.parsed.body.trim(), 'Solo draft final copy')
-      assert.equal(publicPost.parsed.credits, undefined)
-      assert.equal(publicPost.parsed.edit, undefined)
+      const composer = page.getByRole('dialog', { name: 'New post' })
+      const textbox = composer.getByRole('textbox', { name: 'Message', exact: true })
+      await textbox.fill('Solo draft final copy')
+      await composer.getByRole('button', { name: 'Preview', exact: true }).click()
+      const skip = composer.getByRole('button', { name: 'Skip', exact: true })
+      await skip.or(composer.getByRole('button', { name: 'Publish', exact: true })).waitFor()
+      if (await skip.isVisible()) await skip.click()
+      await composer.getByRole('button', { name: 'Publish', exact: true }).click()
+      await composer.waitFor({ state: 'hidden' })
+      if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
+      await page.getByRole('button', { name: /^Archived \([1-9]\d*\)$/ }).click()
+      await page.getByRole('button', { name: 'Solo draft final copy Published', exact: true }).waitFor()
+      assert.equal(posts.length, initialPostCount + 1)
     }
     await context.close()
   }
-  console.log('Workspaces drafts, archive undo, live ordering, and desktop and mobile private messaging passed.')
+  console.log('DMLS draft text and attachment sync, contributor sharing, publish/delete archiving, and private messaging passed.')
 } finally {
   await browser.close()
   await new Promise((resolve) => server.close(resolve))

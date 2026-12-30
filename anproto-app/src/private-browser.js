@@ -1,9 +1,11 @@
+import { writerLimit } from '../../shared/client/document-revisions.js'
+import { draftPartKey, newerDraft } from './draft-sync-state.js'
 import { activityBatches, activityRoomKind, activitySlot, newerActivityEntry } from './activity-sync-state.js'
 import { publicationReview } from './private-publication.js'
 import { openDB } from 'idb'
 import { openIdentity, hostedPreview, publishPost, queuePrivateAdvertisement, readLocalPublicationReceipt } from './social'
 import { newClient, newPackage, packageExpires, checkOffer, clientKey, readOffer } from './private-mls'
-import { enrolled, refused, queuedIn, privateDocument, publicKey, deviceLabel, validDeviceName } from './private-events'
+import { enrolled, refused, queuedIn, publicKey, deviceLabel, validDeviceName } from './private-events'
 import { threadClient, verifyTicket, hash as sha256, lost } from './private-thread-client'
 import { privateInboxClient, claimPackage, depositTicket } from '../../shared/client/private-inbox.js'
 
@@ -99,15 +101,13 @@ export async function privateThreads(author) {
     const legacyDraft = await db.get('local', 'private-drafts')
     for (const id of await db.keys()) {
       const t = await db.get('threads', id)
-      if (!t || t.kind === activityRoomKind) continue
+      if (!t || t.kind === activityRoomKind || t.personalDraft || id === legacyDraft) continue
       const others = othersIn(t, author)
-      const personal = !others.length && !t.peer && (t.personalDraft || id === legacyDraft || ['Personal draft', 'Drafts'].includes(t.model.title))
-      const last = personal ? t.model.messages.at(-1) : null
       summaries.push({
         id, title: titleOf(t), unnamed: !t.peerName, name: t.model.title || '',
         others: t.model.isGroup || others.length > 1 ? others : null,
-        personal, preview: last && (privateDocument(t.model, last).current?.parsed.body || last.text).trim().split('\n')[0],
-        peer: t.peer, conversation: others.length > 0, archived: Boolean(t.archived),
+        draftWorkspace: Boolean(t.model.draftWorkspace), closed: Boolean(t.model.draftClosed),
+        peer: t.peer, conversation: others.length > 0, archived: Boolean(t.archived || t.model.draftClosed),
         unread: unreadIn(t, author), active: t.active || 0,
       })
     }
@@ -406,7 +406,13 @@ export async function publishPrivateMessage(author, id, target, proposalId, fall
     if (message?.author !== author) throw Error('Only the original author can publish this message.')
     const resolvedId = staged ? await db.get('local', slot) : proposalId
     const review = publicationReview(thread.model, message, undefined, resolvedId)
-    if (review.published) return { id: review.published.post, relayed: true, thread }
+    if (review.published) {
+      if (thread.model.draftWorkspace && !thread.model.draftClosed &&
+          thread.model.messages.find(row => row.author === author)?.id === target) {
+        thread = await api.send(id, { type: 'draft-close' })
+      }
+      return { id: review.published.post, relayed: true, thread }
+    }
     if (!review.proposal || review.proposal.key !== thread.clientKey) {
       throw Error('Publish from the device that requested sign-off.')
     }
@@ -423,6 +429,9 @@ export async function publishPrivateMessage(author, id, target, proposalId, fall
     if (result.relayed) {
       try {
         thread = await api.send(id, { type: 'publication-complete', target, proposal: resolvedId, post: result.id })
+        if (thread.model.draftWorkspace && thread.model.messages.find(row => row.author === author)?.id === target) {
+          thread = await api.send(id, { type: 'draft-close' })
+        }
       } catch {
         // The public outbox receipt stays durable. Reopening the review can record
         // the link privately once the conversation is available again.
@@ -490,10 +499,28 @@ export async function startPrivateWith(author, { peer, peerName, ownerName, adve
 const invitees = (people) => Object.fromEntries(
   people.map(({ key, name, inbox }) => [key, { name, inbox: inbox || location.origin }]))
 
-export async function openPrivateDrafts(author) {
-  return withThread(author, async (api) => {
-    const { id } = await api.create({ seen: 0, active: Date.now(), personalDraft: true })
-    return api.send(id, { type: 'title', text: 'Personal draft' })
+export async function shareComposerDraft(author, draft, people) {
+  if (!draft.body.trim() || !people.length || people.length > writerLimit) throw Error('Write a draft and choose contributors first.')
+  if (draft.attachments?.length) throw Error('Shared drafts currently support text only.')
+  return withThread(author, async (api, db) => {
+    const slot = 'shared:' + draft.key + ':' + draft.revision
+    let id = await db.get('local', slot)
+    if (!id) {
+      const thread = await api.create({ seen: 0, active: Date.now(), adding: invitees(people) })
+      id = thread.id
+      await db.put('local', id, slot)
+    }
+    let thread = await db.get('threads', id)
+    if (!thread.model.draftWorkspace) {
+      await api.send(id, { type: 'draft-workspace', title: draft.body.trim().split('\n')[0] })
+    }
+    thread = await resumeAll(api, db, id)
+    if (Object.keys(thread.adding || {}).length) throw Error('Some contributors are unavailable. Retry sharing when they can receive private messages.')
+    if (!thread.model.messages.some(message => message.author === author)) {
+      thread = await api.send(id, { type: 'message', text: draft.body,
+        writers: othersIn(thread, author) })
+    }
+    return thread
   })
 }
 
@@ -670,6 +697,7 @@ export async function addPeople(author, id, people) {
   return withThread(author, async (api, db) => {
     let t = await api.sync(id)
     if (!t.manager) throw Error('Only the owner can add people')
+    if (t.model.draftWorkspace) throw Error('Create a new share to invite contributors to the current version.')
     for (const { key } of people) assertCanGrow(t, author, key)
     for (const { key } of people) // An undeliverable invitation holds a seat nobody can take.
       if (t.adding?.[key]?.failed && t.model.roles[key]) t = await api.remove(id, key)
@@ -775,7 +803,10 @@ async function joinAsDevice(api, db, author, ticket, data, keys) {
 }
 // This signed lookup contains the room ID and eligible device IDs. The room
 // capability is delivered only with a same-identity DMLS Welcome.
-export async function syncActivityRoom(author, pending) {
+export const syncActivityRoom = (author, pending) => syncIdentityRoom(author, pending, [], () => []).then(result => result?.activity)
+export const syncDraftRoom = (author, pending, partsFor) => syncIdentityRoom(author, [], pending, partsFor)
+
+async function syncIdentityRoom(author, pending, drafts, partsFor) {
   return withThread(author, async (api, db, _keys, host) => {
     const { client, inbox } = host
     const device = await deviceId(client)
@@ -820,7 +851,14 @@ export async function syncActivityRoom(author, pending) {
     }
     // send() saves the ciphertext before reporting success. A failed delivery
     // stays in the DMLS outbox, even after the UI hands off its local queue.
-    return thread.model.activity
+    for (const entry of drafts) {
+      if (!newerDraft(entry, thread.model.drafts?.[entry.key])) continue
+      for await (const part of partsFor(entry, thread.model.draftParts || {})) {
+        if (!thread.model.draftParts?.[draftPartKey(part)]) thread = await api.send(id, { type: 'draft-part', part })
+      }
+      thread = await api.send(id, { type: 'draft', entry })
+    }
+    return { activity: thread.model.activity, drafts: thread.model.drafts || {}, parts: thread.model.draftParts || {} }
   })
 }
 
