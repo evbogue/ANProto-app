@@ -1,3 +1,4 @@
+import { readPrivateComposer, savePrivateComposer } from './private-composer-drafts'
 import { ComposerAction } from './ComposerAction'
 import { PrivatePublicationDialog } from './PrivatePublicationDialog'
 import { publicationReview } from './private-publication'
@@ -5,7 +6,7 @@ import { HelpPopover } from './HelpPopover'
 import { GroupJoinRequest } from './PrivateJoinCode'
 import { canEditDocument, writerLimit } from '../../shared/client/document-revisions.js'
 import { ChoosePerson } from './ChoosePerson'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
@@ -37,14 +38,8 @@ function PrivateConversation({ id, author, profiles, choose }) {
   const [syncIssue, setSyncIssue] = useState(null)
   const [copied, setCopied] = useState(null)
   const [busy, setBusy] = useState(false)
-  const inputKey = 'wiredove-shadcn:private-input:' + author + ':' + id
-  const [saved] = useState(() => {
-    try {
-      return JSON.parse(sessionStorage.getItem(inputKey)) || {}
-    } catch {
-      return {}
-    }
-  })
+  const [saved] = useState(() => readPrivateComposer(author, id))
+  const [draftSaveFailed, setDraftSaveFailed] = useState(false)
   const [message, setMessage] = useState(saved.message || '')
   const [draftWriters, setDraftWriters] = useState(saved.writers || [])
   const [writerPicker, setWriterPicker] = useState(null)
@@ -52,8 +47,14 @@ function PrivateConversation({ id, author, profiles, choose }) {
   const [publicationTarget, setPublicationTarget] = useState(null)
   const [reply, setReply] = useState(saved.reply || null)
   useEffect(() => {
-    if (author) sessionStorage.setItem(inputKey, JSON.stringify({ message, reply, writers: draftWriters }))
-  }, [author, inputKey, message, reply, draftWriters])
+    if (!author || id === 'requests') return
+    try {
+      savePrivateComposer(author, id, { message, reply, writers: draftWriters })
+      setDraftSaveFailed(false)
+    } catch {
+      setDraftSaveFailed(true)
+    }
+  }, [author, id, message, reply, draftWriters])
   const [recoveryTicket, setRecoveryTicket] = useState('')
   const [rejoinCode, setRejoinCode] = useState('')
   const [rejoinApproval, setRejoinApproval] = useState('')
@@ -75,16 +76,28 @@ function PrivateConversation({ id, author, profiles, choose }) {
   }, [canCompose])
   const messageCount = (thread?.model.messages.length || 0) + queued.length
   const shown = useRef(0)
+  const followingLatest = useRef(true)
+  const [newMessages, setNewMessages] = useState(0)
+  function jumpToLatest() {
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
+    followingLatest.current = true
+    setNewMessages(0)
+  }
   useEffect(() => {
-    // Open at the latest message. After that follow new ones only for a reader who
-    // is already near the end, or who just wrote one.
+    const trackPosition = () => {
+      followingLatest.current = document.documentElement.scrollHeight - window.innerHeight - window.scrollY < 160
+      if (followingLatest.current) setNewMessages(0)
+    }
+    window.addEventListener('scroll', trackPosition, { passive: true })
+    return () => window.removeEventListener('scroll', trackPosition)
+  }, [])
+  useLayoutEffect(() => {
     if (!messageCount || messageCount === shown.current || !composerCard.current?.offsetParent) return
-    const page = document.documentElement
-    const nearEnd = page.scrollHeight - window.innerHeight - window.scrollY < 480
-    const mine = queuedIn(thread.model).length || thread.model.messages.at(-1)?.author === author
-    if (!shown.current || nearEnd || mine) window.scrollTo({ top: page.scrollHeight, behavior: 'instant' })
+    const previous = shown.current
     shown.current = messageCount
-  }, [messageCount, thread, author])
+    if (!previous || followingLatest.current) jumpToLatest()
+    else if (messageCount > previous) setNewMessages(count => count + messageCount - previous)
+  }, [messageCount])
   const publicationMessage = thread?.model.messages.find(row => row.id === publicationTarget)
   const profileOf = (key) => profiles?.get(key)
   const publicName = (key) => profileOf(key)?.name?.value || (key === thread?.peer && thread.peerName) || shortPublicKey(key)
@@ -113,6 +126,8 @@ function PrivateConversation({ id, author, profiles, choose }) {
     }
   }
   const group = thread ? isGroup(thread, author) : false
+  const personal = Boolean(thread && !thread.peer && !othersIn(thread, author).length &&
+    (thread.personalDraft || ['Drafts', 'Personal draft'].includes(thread.model.title)))
   const withKeys = (keys) => keys.map((key) => ({ key, name: publicName(key), inbox: profileOf(key)?.private?.value?.inbox }))
   const startGroup = (keys, people) => run(async () => {
     const t = await startGroupWith(author, { people: [...withKeys(keys), ...people], ownerName: profileOf(author)?.name?.value })
@@ -126,7 +141,7 @@ function PrivateConversation({ id, author, profiles, choose }) {
   const memberName = (key) => key === author ? 'You' : publicName(key)
   const heading = !thread ? 'Private conversation'
     : group ? thread.model.title || peopleNames(othersIn(thread, author).map(publicName)) || 'Private group'
-    : thread.peer ? publicName(thread.peer) : ''
+    : thread.peer ? publicName(thread.peer) : personal ? thread.model.title : ''
   async function react(target, { emoji, active }) {
     try {
       setThread(await sendMessage(author, id, { type: 'reaction', target: target.id, emoji, active }))
@@ -143,6 +158,7 @@ function PrivateConversation({ id, author, profiles, choose }) {
     setError('')
     try {
       setThread(await sendMessage(author, id, { type: 'message', text: message, reply: reply?.id, ...(chosenWriters.length && { writers: chosenWriters }) }))
+      jumpToLatest()
       setMessage('')
       setDraftWriters([])
       setReply(null)
@@ -207,8 +223,8 @@ function PrivateConversation({ id, author, profiles, choose }) {
         return null
       }
     }).then(async (t) => {
-      if (!t || document.hidden || t.seen === t.model.count) return
-      await markThreadRead(author, id)
+      if (!t) return
+      if (!document.hidden && followingLatest.current && t.seen !== t.model.count) await markThreadRead(author, id)
       window.dispatchEvent(new Event('private-threads-list'))
     })
   }, [author, id, requesting])
@@ -312,7 +328,7 @@ function PrivateConversation({ id, author, profiles, choose }) {
       <h1 className="text-xl font-semibold">
         {requesting ? 'Message requests' : heading || 'Private conversation'}
       </h1>
-      <PrivateBadge />
+      {personal ? <span className="text-sm text-muted-foreground"><Lock className="mr-1 inline size-3" />Only you</span> : <PrivateBadge />}
       {requesting ? <HelpPopover label="About message requests">
         Accepting opens the conversation on this device. Declining sends no reply.
       </HelpPopover> : <HelpPopover label="About private messages">
@@ -508,8 +524,13 @@ function PrivateConversation({ id, author, profiles, choose }) {
                 </ol>
                 <div ref={composerCard} className="sticky z-10 mt-auto bg-background pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
                   style={{ bottom: 'var(--preview-keyboard-inset, 0px)' }}>
+                {newMessages > 0 && <Button className="mx-auto mb-2 flex" size="sm" variant="secondary" onClick={jumpToLatest}>
+                  ↓ {newMessages} new {newMessages === 1 ? 'message' : 'messages'}
+                </Button>}
                 <Card size="sm" className="gap-2">
                   <CardContent className="space-y-2">
+                    {draftSaveFailed && <p role="alert" className="text-sm text-destructive">Could not save this draft.</p>}
+                    {message.trim() && <p className="text-xs text-muted-foreground">Only you{personal ? '' : ' until you send'}</p>}
                     {reply && (
                       <p className="flex items-center gap-2 text-xs text-muted-foreground">
                         <span className="min-w-0 truncate">Replying to {nameOf(reply.author)}: {reply.text}</span>
@@ -517,7 +538,7 @@ function PrivateConversation({ id, author, profiles, choose }) {
                       </p>
                     )}
                     <Textarea ref={composer} rows={1} className="max-h-40 min-h-10 resize-none" aria-label="Message" value={message} readOnly={sending} disabled={!canCompose}
-                      placeholder={heading ? `Send private message to ${heading}…` : 'Send private message…'}
+                      placeholder={personal ? 'Write a private draft…' : heading ? `Send private message to ${heading}…` : 'Send private message…'}
                       onChange={(event) => setMessage(event.target.value)}
                       onKeyDown={(event) => {
                         // On touch keyboards Enter makes a new line. The button sends.

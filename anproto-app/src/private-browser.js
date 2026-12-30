@@ -3,7 +3,7 @@ import { publicationReview } from './private-publication.js'
 import { openDB } from 'idb'
 import { openIdentity, hostedPreview, publishPost, queuePrivateAdvertisement, readLocalPublicationReceipt } from './social'
 import { newClient, newPackage, packageExpires, checkOffer, clientKey, readOffer } from './private-mls'
-import { enrolled, refused, queuedIn, publicKey, deviceLabel, validDeviceName } from './private-events'
+import { enrolled, refused, queuedIn, privateDocument, publicKey, deviceLabel, validDeviceName } from './private-events'
 import { threadClient, verifyTicket, hash as sha256, lost } from './private-thread-client'
 import { privateInboxClient, claimPackage, depositTicket } from '../../shared/client/private-inbox.js'
 
@@ -96,13 +96,17 @@ export async function privateThreads(author) {
   const db = await store(author)
   try {
     const summaries = []
+    const legacyDraft = await db.get('local', 'private-drafts')
     for (const id of await db.keys()) {
       const t = await db.get('threads', id)
       if (!t || t.kind === activityRoomKind) continue
       const others = othersIn(t, author)
+      const personal = !others.length && !t.peer && (t.personalDraft || id === legacyDraft || ['Personal draft', 'Drafts'].includes(t.model.title))
+      const last = personal ? t.model.messages.at(-1) : null
       summaries.push({
         id, title: titleOf(t), unnamed: !t.peerName, name: t.model.title || '',
         others: t.model.isGroup || others.length > 1 ? others : null,
+        personal, preview: last && (privateDocument(t.model, last).current?.parsed.body || last.text).trim().split('\n')[0],
         peer: t.peer, conversation: others.length > 0, archived: Boolean(t.archived),
         unread: unreadIn(t, author), active: t.active || 0,
       })
@@ -487,20 +491,9 @@ const invitees = (people) => Object.fromEntries(
   people.map(({ key, name, inbox }) => [key, { name, inbox: inbox || location.origin }]))
 
 export async function openPrivateDrafts(author) {
-  return withThread(author, async (api, db) => {
-    const existing = await db.get('local', 'private-drafts')
-    const saved = existing && await db.get('threads', existing)
-    if (saved && !saved.blockedEpoch) {
-      if (saved.archived) {
-        delete saved.archived
-        await db.put('threads', saved, existing)
-      }
-      return saved
-    }
-    const { id } = await api.create({ seen: 0, active: Date.now() })
-    const draft = await api.send(id, { type: 'title', text: 'Drafts' })
-    await db.put('local', id, 'private-drafts')
-    return draft
+  return withThread(author, async (api) => {
+    const { id } = await api.create({ seen: 0, active: Date.now(), personalDraft: true })
+    return api.send(id, { type: 'title', text: 'Personal draft' })
   })
 }
 

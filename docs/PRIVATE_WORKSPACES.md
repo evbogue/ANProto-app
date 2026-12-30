@@ -1,6 +1,6 @@
 # Private Workspaces
 
-Open **Messages** in the navbar and choose **New message**. Pick a person by name or public key, start a group, or start empty and invite by hand. Conversations use [Distributed MLS](DISTRIBUTED_MLS.md): each device writes in an MLS group of its own and reads everyone else's. People and agents take part the same way.
+Open **Workspaces** in the navbar and choose **New message**. Pick a person by name or public key, start a group, or start empty and invite by hand. Conversations use [Distributed MLS](DISTRIBUTED_MLS.md): each device writes in an MLS group of its own and reads everyone else's. People and agents take part the same way.
 
 ## Messaging from a profile
 
@@ -8,7 +8,7 @@ Private messages are on by default. Once someone has an identity, each of their 
 
 **Settings → Let people message you** turns new conversations off or on. The relay stores the choice for the whole identity, deletes the unused packages, and refuses claims, so another device cannot reopen it. The app also publishes `accepts: "none"` at once, or with the next post if an earlier one is still pending. Existing conversations and requests already received keep working. A profile that says `none` has no **Message** button.
 
- Every profile shows a **Message** button (the public mention button is separate, so Message only ever means private). Someone clicking Message claims one of your device KeyPackages, creates the thread, and deposits the Welcome ticket in your inbox; it arrives under **Requests** in Messages. Accepting joins with this device; declining sends nothing back. Nobody copies keys. Tickets are signed but readable by the relay, so it can learn who invited whom, as well as timing and sizes. It cannot read thread content. Private threads stay undiscoverable: there is no directory of conversations to join, only invitations and requests.
+ Every profile shows a **Message** button (the public mention button is separate, so Message only ever means private). Someone clicking Message claims one of your device KeyPackages, creates the thread, and deposits the Welcome ticket in your inbox; it arrives under **Requests** in Workspaces. Accepting joins with this device; declining sends nothing back. Nobody copies keys. Tickets are signed but readable by the relay, so it can learn who invited whom, as well as timing and sizes. It cannot read thread content. Private threads stay undiscoverable: there is no directory of conversations to join, only invitations and requests.
 
 ### Delivery
 
@@ -18,7 +18,9 @@ Private messages are on by default. Once someone has an identity, each of their 
 - A thread opens even if its invitation has not been delivered. It says so and keeps retrying.
 - Messages to someone who has not opened an updated app yet, or who turned new conversations off, wait on all the sender's devices and follow the invitation once they can be reached. Whichever device gets through first delivers them, and each arrives once.
 - The app fetches new activity for every thread when it checks its inbox, and shows unread counts in Workspaces.
-- Archiving hides a thread on this device only and tells nobody. It returns when someone else writes, or when you write in it.
+- Workspaces mixes conversations and drafts in recent order. An incoming message moves its conversation up without changing the selected item. When you’re reading earlier messages, use the new-message button to jump to the latest.
+- **Archive** hides a workspace on this device. **Undo** is available immediately, and **Archived** lists items you can restore later. A conversation returns to Recent when someone else writes or when you write in it.
+- Composer text is saved in this browser and marked **Only you** while unsent. Selecting the draft opens the original composer. A message waiting to send has already been queued for delivery.
 - Members can join from a different site than the owner's: the thread stays on the relay where it was created.
 
 ### Your own devices
@@ -112,7 +114,7 @@ Name your current device under **Members → Name this device**. Set the name on
 
 ## Draft and publish to the public feed
 
-Choose **New draft** from Messages to open your own private Drafts conversation. Write and edit through the normal message composer. **Prepare to publish** is available in the menu of your unpublished private messages, in Drafts or in a conversation.
+Choose **New draft** from Workspaces to open an individual **Only you** workspace. Existing Drafts conversations remain available. Write and edit through the normal message composer. **Prepare to publish** is available in the menu of your unpublished private messages, in Drafts or in a conversation.
 
 Pick the version to publish in the preview. A message with no writers can be published from that preview. Writer access alone never adds someone to the byline. Only writers with text-changing edits in the selected version can be credited. With writers, choose the eligible public credits and request sign-off. Each current writer must approve the same review. Changes to the draft, the writer list, or the credits require a new review. Publish from the device that requested sign-off.
 

@@ -19,7 +19,7 @@ export function WorkspaceToggle({ threads = [] }) {
       <TooltipTrigger asChild>
         <Button variant={expanded ? 'secondary' : 'ghost'} size={unread ? 'default' : 'icon'}
           className={unread ? 'h-8 shrink-0 gap-1 px-1.5 sm:h-10 sm:px-2' : 'size-8 shrink-0 sm:size-10'}
-          aria-label="Messages" aria-description={unreadLabel} aria-expanded={expanded}
+          aria-label="Workspaces" aria-description={unreadLabel} aria-expanded={expanded}
           onPointerDown={event => { if (event.pointerType === 'touch') { touch.current = true; setTooltipOpen(false) } }}
           onPointerLeave={() => { touch.current = false }}
           onClick={() => { setTooltipOpen(false); toggleSidebar() }}>
@@ -30,7 +30,7 @@ export function WorkspaceToggle({ threads = [] }) {
           </span>}
         </Button>
       </TooltipTrigger>
-      <TooltipContent>{expanded ? 'Close messages' : 'Open messages'}{unreadLabel && ' · ' + unreadLabel}</TooltipContent>
+      <TooltipContent>{expanded ? 'Close Workspaces' : 'Open Workspaces'}{unreadLabel && ' · ' + unreadLabel}</TooltipContent>
     </Tooltip>
   )
 }

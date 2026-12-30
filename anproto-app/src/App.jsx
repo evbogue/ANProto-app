@@ -5,7 +5,7 @@ import { AuthorAvatar } from './AuthorAvatar'
 import { ShareQr } from './ShareQr'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, ArrowLeft, FolderGit2, Info, Mail, Menu, MessagesSquare, QrCode, Radio, Users, Search, Settings as SettingsIcon, SquarePen } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeft, FolderGit2, Info, Lock, Mail, Menu, MessagesSquare, QrCode, Radio, Users, Search, Settings as SettingsIcon, SquarePen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -21,7 +21,8 @@ import { ChoosePerson } from './ChoosePerson'
 import { peopleNames } from './private-names'
 import { authorHref, searchQuery, shortPublicKey, socialHref, socialTarget } from './messages'
 import { useHash, usePreference } from './hooks/use-preview-state'
-import { hostedPreview, publishProfile, readPublicIdentity, remotePreviewFeed } from './social'
+import { privateComposerChanged, readPrivateComposer } from './private-composer-drafts'
+import { composerDraftChanged, listComposerDrafts, hostedPreview, publishProfile, readPublicIdentity, remotePreviewFeed } from './social'
 import { interactionIntent } from './interaction-intent'
 import { adoptGuestFollows } from './hooks/use-follows'
 import { Profile } from './Profile'
@@ -36,15 +37,28 @@ const Peers = lazy(() => import('./Peers'))
 const Repository = lazy(() => import('./Workspace').then(module => ({ default: module.Repository })))
 
 const PrivateWorkspace = lazy(() => import('./PrivateWorkspace'))
-function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, startDraft, showMessageQr, archiveThread, current }) {
+function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, startDraft, showMessageQr, archiveThread, current, publicDrafts, resumeDraft }) {
   const { setOpenMobile } = useSidebar()
   const closeDrawer = () => setOpenMobile(false)
-  const [showArchived, setShowArchived] = useState(false)
   const archived = threads.filter(thread => thread.archived)
+  const [archiveOpen, setArchiveOpen] = useState(false)
+  const entries = [...threads.filter(thread => !thread.archived), ...publicDrafts]
+    .sort((a, b) => b.active - a.active || (a.key || a.id).localeCompare(b.key || b.id))
   const row = thread => {
     const participants = thread.others?.length ? thread.others : thread.peer ? [thread.peer] : []
+    if (thread.key) {
+      return <SidebarMenuItem key={thread.key}>
+        <SidebarMenuButton className="h-auto min-h-9" onClick={() => { closeDrawer(); resumeDraft(thread) }}>
+          <SquarePen aria-hidden="true" />
+          <span className="min-w-0">
+            <span className="block truncate">{thread.title}</span>
+            <span className="block text-xs text-muted-foreground">Only you · {thread.destination}</span>
+          </span>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    }
     return <SidebarMenuItem key={thread.id} className="flex items-center gap-1">
-      <SidebarMenuButton asChild isActive={current === thread.id} className="min-w-0 flex-1">
+      <SidebarMenuButton asChild isActive={current === thread.id} className="h-auto min-h-9 min-w-0 flex-1">
         <a href={'#private/' + thread.id} onClick={closeDrawer}>
           {participants.length ? (
             <span aria-hidden="true" className="flex shrink-0 items-center -space-x-2">
@@ -54,8 +68,13 @@ function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, 
                   className="size-6 ring-1 ring-sidebar" fallbackClassName="text-[10px]" />
               })}
             </span>
-          ) : thread.others ? <Users aria-hidden="true" /> : <MessagesSquare aria-hidden="true" />}
-          <span className={'min-w-0 flex-1 truncate' + (thread.unread ? ' font-semibold' : '')}>{thread.title}</span>
+          ) : thread.personal ? <Lock aria-hidden="true" /> : thread.others ? <Users aria-hidden="true" /> : <MessagesSquare aria-hidden="true" />}
+          <span className={'min-w-0 flex-1' + (thread.unread ? ' font-semibold' : '')}>
+            <span className="block truncate">{thread.title}</span>
+            {(thread.personal || thread.input) && <span className="block text-xs font-normal text-muted-foreground">
+              {thread.personal ? 'Only you' : 'Unsent draft · Only you'}
+            </span>}
+          </span>
           {thread.unread > 0 && <span className="shrink-0 rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{thread.unread}<span className="sr-only"> new</span></span>}
         </a>
       </SidebarMenuButton>
@@ -67,7 +86,7 @@ function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, 
   return (
     <Sidebar side="left" className="top-12 h-[calc(100svh-3rem)]">
       <SidebarHeader className="flex-row items-center justify-end md:sr-only">
-        <h2 className="sr-only">Messages</h2>
+        <h2 className="sr-only">Workspaces</h2>
         <span className="md:hidden"><WorkspaceToggle /></span>
       </SidebarHeader>
       <SidebarContent>
@@ -83,11 +102,12 @@ function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, 
               <QrCode aria-hidden="true" /> Message me
             </SidebarMenuButton></SidebarMenuItem>}
             {requests > 0 && <SidebarMenuItem><SidebarMenuButton asChild><a href="#private/requests" onClick={closeDrawer}><Mail /> Requests ({requests})</a></SidebarMenuButton></SidebarMenuItem>}
-            {threads.filter(thread => !thread.archived).map(row)}
-            {archived.length > 0 && <SidebarMenuItem><SidebarMenuButton aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>
-              <Archive /> Archived ({archived.length})
-            </SidebarMenuButton></SidebarMenuItem>}
-            {showArchived && archived.map(row)}
+            {!archiveOpen && entries.map(row)}
+            <SidebarMenuItem><SidebarMenuButton aria-expanded={archiveOpen} onClick={() => setArchiveOpen(!archiveOpen)}>
+              <Archive /> {archiveOpen ? 'Back to recent' : `Archived (${archived.length})`}
+            </SidebarMenuButton></SidebarMenuItem>
+            {archiveOpen && archived.map(row)}
+            {archiveOpen && !archived.length && <li className="px-2 py-1 text-sm text-muted-foreground">No archived workspaces</li>}
           </SidebarMenu>
         </SidebarGroup>
       </SidebarContent>
@@ -107,7 +127,31 @@ export default function App() {
   useEffect(() => {
     searchInput.current.value = searchQuery(hash) ?? ''
   }, [hash])
-  const [draft, setDraft] = usePreference('draft', '')
+  const [identity, setIdentity] = useState(undefined)
+  const [draft, saveDraft] = usePreference('draft', '')
+  const [draftTime, setDraftTime] = usePreference('draft-time', '0')
+  function setDraft(value) {
+    saveDraft(value)
+    setDraftTime(String(Date.now()))
+  }
+  const [resumeComposition, setResumeComposition] = useState(null)
+  const [publicDraftList, setPublicDraftList] = useState(null)
+  useEffect(() => {
+    if (identity === undefined) return
+    let request = 0
+    let current = true
+    const refresh = async () => {
+      const version = ++request
+      const drafts = await listComposerDrafts(identity).catch(() => [])
+      if (current && version === request) setPublicDraftList({ identity, drafts })
+    }
+    refresh()
+    window.addEventListener(composerDraftChanged, refresh)
+    return () => {
+      current = false
+      window.removeEventListener(composerDraftChanged, refresh)
+    }
+  }, [identity])
   const composer = useRef(null)
   const [composerOpen, setComposerOpen] = useState(false)
   const [inlineComposing, setInlineComposing] = useState(false)
@@ -116,7 +160,7 @@ export default function App() {
   function openComposer(trigger, nextDraft = draft) {
     composeTrigger.current = trigger
     flushSync(() => {
-      setDraft(nextDraft)
+      if (nextDraft !== draft) setDraft(nextDraft)
       setComposerOpen(true)
     })
     composer.current?.focus({ preventScroll: true })
@@ -136,9 +180,21 @@ export default function App() {
   const repository = hash === 'git' || hash.startsWith('git/')
   const peers = hash === 'peers'
   const about = hash === 'about'
-  const [identity, setIdentity] = useState(undefined)
   const privateView = hash.startsWith('private/')
   const [threadList, setThreadList] = useState(null)
+  const [, setComposerVersion] = useState(0)
+  useEffect(() => {
+    const changed = () => setComposerVersion(version => version + 1)
+    const onStorage = event => {
+      if (event.key?.startsWith('wiredove-shadcn:private-input:')) changed()
+    }
+    window.addEventListener(privateComposerChanged, changed)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener(privateComposerChanged, changed)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
   const [profiles, setProfiles] = useState(null)
   const [latestActivity, setLatestActivity] = useState(() => new Map())
   const latestProfiles = useRef(null)
@@ -147,13 +203,15 @@ export default function App() {
   const [messageQrOpen, setMessageQrOpen] = useState(false)
   useEffect(() => {
     let current = true
+    let request = 0
     async function refresh() {
       if (!identity) return
+      const version = ++request
       const browser = await import('./private-browser')
       const [threads, requests] = await Promise.all([
         browser.privateThreads(identity), browser.privateRequests(identity),
       ])
-      if (current) setThreadList({ identity, threads, requests: requests.length })
+      if (current && version === request) setThreadList({ identity, threads, requests: requests.length })
     }
     // Also finishes interrupted invitations, so it runs for people who only send.
     let polling = false
@@ -208,6 +266,15 @@ export default function App() {
       const browser = await import('./private-browser')
       await browser.archiveThread(identity, id, !archived)
       window.dispatchEvent(new Event('private-threads-list'))
+      toast(archived ? 'Workspace restored' : 'Workspace archived', {
+        description: archived ? undefined : 'Archived on this device.',
+        action: { label: 'Undo', onClick: async () => {
+          try {
+            await browser.archiveThread(identity, id, archived)
+            window.dispatchEvent(new Event('private-threads-list'))
+          } catch (error) { toast.error(error.message) }
+        } },
+      })
     } catch (error) { toast.error(error.message) }
   }
   // The picker stays up until the thread opens. Closing it first would leave the
@@ -222,9 +289,31 @@ export default function App() {
     } catch (error) { toast.error(error.message) }
   }
   // Groups are named here because only the app knows everyone's profile.
-  const namedThreads = (threadList?.identity === identity ? threadList?.threads || [] : []).map(thread => thread.others
-    ? { ...thread, title: thread.name || peopleNames(thread.others.map(key => profiles?.get(key)?.name?.value || shortPublicKey(key))) || 'Private group' }
-    : thread.unnamed && thread.peer ? { ...thread, title: profiles?.get(thread.peer)?.name?.value || shortPublicKey(thread.peer) } : thread)
+  const namedThreads = (threadList?.identity === identity ? threadList?.threads || [] : []).map(thread => {
+    const input = readPrivateComposer(identity, thread.id)
+    const title = thread.personal ? input.message?.trim().split('\n')[0] || thread.preview || thread.name || 'Personal draft'
+      : thread.others ? thread.name || peopleNames(thread.others.map(key => profiles?.get(key)?.name?.value || shortPublicKey(key))) || 'Private group'
+      : thread.unnamed && thread.peer ? profiles?.get(thread.peer)?.name?.value || shortPublicKey(thread.peer) : thread.title
+    return { ...thread, title, input: Boolean(input.message?.trim()), active: Math.max(thread.active, input.active || 0) }
+  })
+  const publicDrafts = (publicDraftList?.identity === identity ? publicDraftList?.drafts || [] : [])
+    .filter(entry => entry.kind !== 'post')
+    .map(entry => ({ ...entry, active: entry.active || 0, title: entry.body?.trim().split('\n')[0] || 'Untitled draft',
+      destination: { reply: 'Public reply', quote: 'Public quote', edit: 'Public edit', message: 'Public message' }[entry.kind] || 'Public post' }))
+  const postDraft = publicDraftList?.identity === identity && publicDraftList?.drafts.find(entry => entry.kind === 'post')
+  if (draft.trim() || postDraft?.attachments?.length) publicDrafts.push({
+    key: 'new-post', kind: 'post', active: Math.max(Number(draftTime), postDraft?.active || 0),
+    title: draft.trim().split('\n')[0] || 'Untitled draft', destination: 'Public post',
+  })
+  function resumeDraft(entry) {
+    if (entry.kind === 'post') {
+      location.hash = ''
+      openComposer()
+    } else {
+      location.hash = entry.kind === 'message' ? socialHref(entry.target) : entry.target
+      setResumeComposition(entry)
+    }
+  }
   async function startPrivate(peer, peerName, onOpened) {
     try {
       const { startPrivateWith } = await import('./private-browser')
@@ -484,7 +573,7 @@ export default function App() {
               <ShareQr link={new URL((siteApp ? '/app' : '/') + '?interact=message' + authorHref(identity), location.origin).href} />
             </DialogContent>}
           </Dialog>
-          <WorkspaceSidebar showMessageQr={identity ? () => setMessageQrOpen(true) : undefined} profile={profile} profiles={profiles} startPrivate={choosePerson} startDraft={startDraft} archiveThread={archiveThread} current={privateView ? hash.slice(8) : ''} threads={namedThreads}
+          <WorkspaceSidebar showMessageQr={identity ? () => setMessageQrOpen(true) : undefined} profile={profile} profiles={profiles} startPrivate={choosePerson} startDraft={startDraft} archiveThread={archiveThread} current={privateView ? hash.slice(8) : ''} threads={namedThreads} publicDrafts={readOnly ? [] : publicDrafts} resumeDraft={resumeDraft}
             requests={threadList?.identity === identity ? threadList?.requests || 0 : 0} />
           <SidebarInset className="min-w-0">
             {!privateView && !readOnly && <DeleteRequest />}
@@ -493,6 +582,7 @@ export default function App() {
                 view={feedView} setView={setFeedView}
                 active={!repository && !peers && !about && !privateView} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile} onProfilesChange={setProfiles} onPeopleActivityChange={setLatestActivity}
                 draft={draft} setDraft={setDraft} composer={composer}
+                resumeComposition={resumeComposition} onResumeComposition={setResumeComposition}
                 composerOpen={composerOpen} setComposerOpen={setComposerOpen} composeTrigger={composeTrigger}
                 onInlineComposingChange={setInlineComposing}
                 reactionTarget={interaction?.action === 'react' ? interaction.id : null}

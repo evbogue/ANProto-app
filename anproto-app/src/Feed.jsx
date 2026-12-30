@@ -117,7 +117,7 @@ function useVirtualPage({ target, threadRows, visiblePage, blocked, sentReplies,
   }, [target, threadRows, visiblePage, blocked, sentReplies, searching, byId])
 }
 
-export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setView, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, onPeopleActivityChange, draft, setDraft, composer, onChooseKey, reactionTarget, onReactionClosed, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange }) {
+export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setView, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, onPeopleActivityChange, draft, setDraft, composer, onChooseKey, reactionTarget, onReactionClosed, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange, resumeComposition, onResumeComposition }) {
   const [draftAttachments, setDraftAttachments] = useState([])
   const draftMediaInput = useRef(null)
   const actionMediaInput = useRef(null)
@@ -146,6 +146,31 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     return () => clearTimeout(timer)
   }, [profileSaveStatus])
   const [draftWriters, setDraftWriters] = useState([])
+  const postDraftKey = `composer-draft:${identity || 'anonymous'}:post:`
+  const postDraftRevision = useRef(null)
+  useEffect(() => {
+    if (identity === undefined) return
+    let current = true
+    postDraftRevision.current = null
+    setDraftAttachments([])
+    setDraftWriters([])
+    readComposerDraft(postDraftKey).then(saved => {
+      if (!current || !saved || postDraftRevision.current) return
+      postDraftRevision.current = saved.revision
+      setDraftAttachments(saved.attachments)
+      setDraftWriters(saved.writers)
+    }).catch(() => toast.error('Could not restore draft attachments.'))
+    return () => { current = false }
+  }, [postDraftKey, identity])
+  function savePostDraft(attachments, writers) {
+    const revision = crypto.randomUUID()
+    postDraftRevision.current = revision
+    setDraftAttachments(attachments)
+    setDraftWriters(writers)
+    saveComposerDraft(postDraftKey, { attachments, writers, revision })
+      .catch(() => toast.error('Could not save draft attachments or writers.'))
+  }
+
   const [writerPicker, setWriterPicker] = useState(null)
   const [review, setReview] = useState(null)
   const reviewHeading = useRef(null)
@@ -319,7 +344,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     if (latestReply) sentReply.current?.scrollIntoView({ block: 'nearest' })
   }, [latestReply])
 
-  function beginComposition(kind, post, value, event, recipient) {
+  function beginComposition(kind, post, value, event, recipient, resuming = false) {
     if (readOnly || busy || pending !== false || identity === undefined) return
     replyTrigger.current = event?.currentTarget || null
     const key = `composer-draft:${identity || 'anonymous'}:${kind}:${post?.id || recipient}`
@@ -330,11 +355,13 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
       const document = kind === 'edit' ? messages.documents.get(post.id) : undefined
       const editBase = kind === 'edit' ? document?.current?.id || post.id : undefined
       const writerGrant = document?.policy?.id
-      // Mount the field during the tap so mobile browsers can open the keyboard.
-      flushSync(() => {
-        setComposition({ key, token, identity, kind, post, recipient, replyRevision, editBase, writerGrant, writers: [], body: value, attachments: [], loading: true })
+      const open = () => {
+        setComposition({ key, token, identity, kind, post, recipient, replyRevision, editBase, writerGrant, writers: [], body: value, attachments: [], loading: true, resuming })
         setNotice(null)
-      })
+      }
+      // Mount the field during a direct tap so mobile browsers can open the keyboard.
+      if (resuming) open()
+      else flushSync(open)
       readComposerDraft(key).then(saved => {
         setComposition(current => current?.token === token ? { ...current, ...saved, loading: false } : current)
       }).catch(() => {
@@ -342,9 +369,29 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
           ? { ...current, loading: false, draftError: 'Could not restore this draft.' } : current)
       })
     }
+    if (!resuming) {
+      actionField.current?.focus({ preventScroll: true })
+      actionField.current?.scrollIntoView({ block: 'nearest' })
+    }
+  }
+
+  useEffect(() => {
+    if (!composition?.resuming || composition.loading) return
     actionField.current?.focus({ preventScroll: true })
     actionField.current?.scrollIntoView({ block: 'nearest' })
-  }
+  }, [composition?.token, composition?.loading, composition?.resuming])
+
+  useEffect(() => {
+    if (!resumeComposition || readOnly || !active || busy || pending !== false || identity === undefined) return
+    const { kind, target } = resumeComposition
+    if (kind === 'message' && route?.kind === 'author' && route.id === target) {
+      beginComposition(kind, null, '', undefined, target, true)
+    } else if (route?.kind === 'message' && route.id === target && byId.has(target)) {
+      const post = byId.get(target)
+      beginComposition(kind, post, kind === 'edit' ? post.parsed.body : '', undefined, undefined, true)
+    } else return
+    onResumeComposition(null)
+  }, [resumeComposition, readOnly, active, busy, pending, identity, route?.kind, route?.id, byId])
 
   function updateComposition(context, changes) {
     const { body, attachments, writers } = { ...context, ...changes }
@@ -689,6 +736,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
         }
       } else {
         setDraft('')
+        if (postDraftRevision.current) {
+          void clearComposerDraft(postDraftKey, postDraftRevision.current)
+            .catch(() => toast.error('Published draft could not be cleared from this device.'))
+        }
         setDraftWriters([])
         setDraftAttachments([])
         setComposerOpen(false)
@@ -772,7 +823,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     if (!post) {
       if (context) {
         if (composition?.token === context.token) updateComposition(composition, { writers: keys })
-      } else setDraftWriters(keys)
+      } else savePostDraft(draftAttachments, keys)
       setWriterPicker(null)
       return
     }
@@ -797,7 +848,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     const body = context ? context.body : draft
     const editing = context?.kind === 'edit'
     const attachments = context ? context.attachments : draftAttachments
-    const setAttachments = context ? attachments => updateComposition(context, { attachments }) : setDraftAttachments
+    const setAttachments = context ? attachments => updateComposition(context, { attachments }) : attachments => savePostDraft(attachments, draftWriters)
     const mediaInput = context ? actionMediaInput : draftMediaInput
     const sending = busy === (context ? 'inline' : 'post')
     const attachmentsDisabled = Boolean(busy) || context?.loading
@@ -819,7 +870,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
         <MessageAuthorHeader name={composerProfile?.metadata.name || ownName || name.trim() || identity?.slice(0, 12) || 'You'}
           image={composerProfile?.photo?.data || ownPhoto}
           href={identity && !popup ? socialHref(identity) : undefined} className={popup ? "popup-composer-header px-0" : "px-0"}>
-          <span>Now</span>
+          <span>Only you until published</span>
         </MessageAuthorHeader>
         <ReplyContext context={replyContext} />
         {context?.kind === 'quote' && <blockquote className="line-clamp-3 rounded-lg border p-3">{context.post.parsed.body}</blockquote>}

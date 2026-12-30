@@ -265,7 +265,10 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     const before = t.model.messages.length
     if (!applyEvent(t.model, { author: log.author, key: log.key, trusted: log.author === author, first }, event, await eventId(log.author, event, id))) return
     t.clock = Math.max(t.clock || 0, event.at)
-    if (t.model.messages.length > before) t.active = Date.now()
+    if (t.model.messages.length > before) {
+      t.active = Date.now()
+      if (log.author !== author) delete t.archived
+    }
     if (event.type === 'update') await remember(log, log.group, event.at)
     const inside = enrolled(t.model, clientKey)
     if (first && inside) {
@@ -384,7 +387,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     if (content.type === 'queue' && Object.keys(t.model.roles).length) content = { ...content, type: 'message' }
     await prepareSend(t)
     await say(t, content)
-    t.active = Date.now()
+    if (['message', 'message-revision', 'queue'].includes(content.type)) t.active = Date.now()
     if (!enrolled(t.model, clientKey)) forget(t)
     await save(id, t)
     // The message is already saved. Retry the same outbox row after a relay failure.

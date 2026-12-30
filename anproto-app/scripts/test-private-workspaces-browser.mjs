@@ -102,8 +102,22 @@ try {
     await page.getByRole('heading', { name: 'Private messaging with DMLS' }).waitFor()
     await page.getByRole('heading', { name: 'Collaborative messaging' }).waitFor()
     await page.goto(origin)
-    const toggle = page.getByRole('banner').getByRole('button', { name: 'Messages', exact: true })
+    const toggle = page.getByRole('banner').getByRole('button', { name: 'Workspaces', exact: true })
     if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
+    if (width === 1200) {
+      await page.getByRole('button', { name: 'New post', exact: true }).click()
+      const composer = page.getByRole('dialog', { name: 'New post' })
+      const textbox = composer.getByRole('textbox', { name: 'Message', exact: true })
+      await textbox.fill('Autosaved public post')
+      await page.keyboard.press('Escape')
+      const saved = page.getByRole('button', { name: 'Autosaved public post Only you · Public post', exact: true })
+      await saved.click()
+      await textbox.waitFor()
+      assert.equal(await textbox.inputValue(), 'Autosaved public post')
+      await textbox.fill('')
+      await page.keyboard.press('Escape')
+      await saved.waitFor({ state: 'detached' })
+    }
     await page.getByRole('button', { name: 'New message', exact: true }).click()
     await page.getByRole('button', { name: 'New group', exact: true }).click()
     const newGroup = page.getByRole('dialog', { name: 'New group' })
@@ -121,6 +135,19 @@ try {
     }
     await send(page, 'Before the QR request')
     const groupHash = new URL(page.url()).hash
+    if (width !== 390) {
+      const textbox = page.getByRole('textbox', { name: 'Message', exact: true })
+      await textbox.fill('Unsent workspace reply')
+      await page.getByRole('link', { name: /Private group.*Unsent draft.*Only you/ }).waitFor()
+      await page.reload()
+      await textbox.waitFor()
+      assert.equal(await textbox.inputValue(), 'Unsent workspace reply')
+      await textbox.fill('')
+      if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
+      await page.getByRole('button', { name: 'Archive Private group', exact: true }).click()
+      await page.getByRole('button', { name: 'Undo', exact: true }).click()
+      await page.getByRole('button', { name: 'Archive Private group', exact: true }).waitFor()
+    }
     assert.equal(await page.getByText('Request to rejoin', { exact: true }).count(), 0)
     await page.getByRole('button', { name: /^Members, / }).click()
     const members = page.getByRole('dialog', { name: 'Members' })
@@ -163,6 +190,23 @@ try {
       await guestPage.getByText('After QR approval', { exact: true }).waitFor()
 
       if (width === 1200) {
+        await send(page, 'Long conversation history\n' + 'Earlier line\n'.repeat(75))
+        if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
+        await page.getByRole('button', { name: 'New draft', exact: true }).click()
+        await page.getByRole('heading', { name: 'Personal draft', exact: true }).waitFor()
+        await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Autosaved note')
+        const note = page.getByRole('link', { name: 'Autosaved note Only you', exact: true })
+        await note.waitFor()
+        const group = page.locator(`a[href="${groupHash}"]`)
+        await group.click()
+        await page.getByText('After QR approval', { exact: true }).waitFor()
+        await page.evaluate(() => window.scrollTo(0, 0))
+        await page.waitForFunction(() => window.scrollY === 0)
+        await send(guestPage, 'New reply while reading history')
+        await page.getByRole('button', { name: '↓ 1 new message', exact: true }).waitFor()
+        assert.equal(await page.evaluate(() => window.scrollY), 0)
+        assert.equal(await note.evaluate(element => element.closest('li').previousElementSibling.querySelector('a').hash), groupHash)
+        await page.getByRole('button', { name: '↓ 1 new message', exact: true }).click()
         async function chooseWriter(title, action) {
           const picker = page.getByRole('dialog', { name: title })
           await picker.getByRole('textbox', { name: 'Search people' }).fill(writer)
@@ -234,7 +278,7 @@ try {
     if (width === 390) {
       if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
       await page.getByRole('button', { name: 'New draft', exact: true }).click()
-      await page.getByRole('heading', { name: 'Drafts', exact: true }).waitFor()
+      await page.getByRole('heading', { name: 'Personal draft', exact: true }).waitFor()
       await send(page, 'Solo draft first version')
       const edit = async (from, to) => {
         const card = page.getByRole('article').filter({ hasText: from })
@@ -272,7 +316,7 @@ try {
     }
     await context.close()
   }
-  console.log('Desktop and mobile QR invitations, owner approval and private shared messages passed.')
+  console.log('Workspaces drafts, archive undo, live ordering, and desktop and mobile private messaging passed.')
 } finally {
   await browser.close()
   await new Promise((resolve) => server.close(resolve))
