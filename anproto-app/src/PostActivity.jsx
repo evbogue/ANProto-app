@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Archive, ArchiveRestore, ArrowLeft, ArrowUpRight, CheckCheck, Mail, MailOpen, MessageSquare, Quote, Repeat2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -15,49 +15,112 @@ const types = {
   reaction: { verb: 'reacted to your post' },
 }
 
-const swipeThreshold = 72
+const gestureSlop = 12
+const swipeEase = 'cubic-bezier(0.22, 1, 0.36, 1)'
+const swipePosition = offset => `translate3d(-${offset}px, 0, 0)`
 
 function ActivityRow({ kind, unread, onRead, onSwipeArchive, children }) {
+  const surface = useRef(null)
+  const rail = useRef(null)
   const gesture = useRef(null)
+  const frame = useRef(0)
+  const returnAnimation = useRef(null)
+  const exiting = useRef(false)
   const suppressClick = useRef(false)
-  const [offset, setOffset] = useState(0)
 
-  function cancelSwipe() {
+  useEffect(() => () => cancelAnimationFrame(frame.current), [])
+
+  function drawSwipe(distance, threshold) {
+    surface.current.style.transform = distance ? swipePosition(distance) : ''
+    rail.current.dataset.ready = distance >= threshold
+  }
+
+  function finishSwipe(event, cancelled = false) {
+    const drag = gesture.current
+    if (drag?.id !== event.pointerId) return
     gesture.current = null
-    setOffset(0)
+    cancelAnimationFrame(frame.current)
+    frame.current = 0
+    if (!drag.horizontal) return
+
+    const distance = cancelled ? drag.distance : Math.max(0, Math.min(drag.width, drag.x - event.clientX))
+    const archive = !cancelled && distance >= drag.threshold
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const row = event.currentTarget
+    const card = surface.current
+
+    if (!archive) {
+      drawSwipe(0, drag.threshold)
+      if (distance && !reduceMotion) {
+        returnAnimation.current = card.animate(
+          [{ transform: swipePosition(distance) }, { transform: swipePosition(0) }],
+          { duration: 240, easing: swipeEase },
+        )
+      }
+      return
+    }
+
+    exiting.current = true
+    if (reduceMotion) {
+      drawSwipe(0, drag.threshold)
+      exiting.current = false
+      onSwipeArchive()
+      return
+    }
+
+    drawSwipe(distance, drag.threshold)
+    const height = row.getBoundingClientRect().height
+    const slide = card.animate(
+      [{ transform: swipePosition(distance) }, { transform: swipePosition(drag.width) }],
+      { duration: 300, easing: swipeEase, fill: 'forwards' },
+    )
+    const collapse = row.animate([{ height: `${height}px` }, { height: '0px' }],
+      { delay: 140, duration: 180, easing: swipeEase, fill: 'forwards' })
+    void collapse.finished.then(() => {
+      slide.cancel()
+      collapse.cancel()
+      if (row.isConnected) {
+        drawSwipe(0, drag.threshold)
+        exiting.current = false
+        onSwipeArchive()
+      }
+    }, () => slide.cancel())
   }
 
   return <li data-activity-kind={kind} data-unread={unread}
     className={onSwipeArchive ? 'relative overflow-hidden [touch-action:pan-y_pinch-zoom]' : 'relative'}
     onPointerDown={event => {
+      if (exiting.current) return
       suppressClick.current = false
       if (!onSwipeArchive || event.pointerType !== 'touch' || !event.isPrimary) return
       if (event.target.closest('button, input, audio, video, [role="button"]')) return
-      gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, horizontal: false }
+      returnAnimation.current?.cancel()
+      const width = event.currentTarget.clientWidth
+      const threshold = Math.max(96, Math.min(132, width * 0.3))
+      gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, width, threshold, distance: 0, horizontal: false }
     }}
     onPointerMove={event => {
-      const start = gesture.current
-      if (start?.id !== event.pointerId) return
-      const left = start.x - event.clientX
-      const vertical = Math.abs(event.clientY - start.y)
-      if (!start.horizontal) {
-        if (Math.max(Math.abs(left), vertical) < 12) return
-        if (left <= vertical) { cancelSwipe(); return }
-        start.horizontal = true
+      const drag = gesture.current
+      if (drag?.id !== event.pointerId) return
+      const left = drag.x - event.clientX
+      const vertical = Math.abs(event.clientY - drag.y)
+      if (!drag.horizontal) {
+        if (Math.max(Math.abs(left), vertical) < gestureSlop) return
+        if (left <= vertical) { gesture.current = null; return }
+        drag.horizontal = true
         suppressClick.current = true
       }
-      setOffset(Math.max(0, Math.min(left, 112)))
+      drag.distance = Math.max(0, Math.min(left, drag.width))
+      if (!frame.current) frame.current = requestAnimationFrame(() => {
+        frame.current = 0
+        drawSwipe(drag.distance, drag.threshold)
+      })
     }}
-    onPointerUp={event => {
-      const start = gesture.current
-      if (start?.id !== event.pointerId) return
-      const commit = start.horizontal && start.x - event.clientX >= swipeThreshold
-      cancelSwipe()
-      if (commit) onSwipeArchive()
-    }}
-    onPointerCancel={event => { if (gesture.current?.id === event.pointerId) cancelSwipe() }}
+    onPointerUp={event => finishSwipe(event)}
+    onPointerCancel={event => finishSwipe(event, true)}
+    onLostPointerCapture={event => finishSwipe(event, true)}
     onClickCapture={event => {
-      if (suppressClick.current && event.detail > 0) {
+      if (exiting.current || (suppressClick.current && event.detail > 0)) {
         suppressClick.current = false
         event.preventDefault()
         event.stopPropagation()
@@ -66,11 +129,11 @@ function ActivityRow({ kind, unread, onRead, onSwipeArchive, children }) {
     onClick={event => {
       if (unread && !event.target.closest('a, button, input, audio, video, [role="button"]')) onRead()
     }}>
-    {offset > 0 && <div aria-hidden="true" data-ready={offset >= swipeThreshold}
-      className="absolute inset-y-0 right-0 flex w-28 flex-col items-center justify-center gap-1 bg-muted text-sm text-muted-foreground data-[ready=true]:bg-primary data-[ready=true]:text-primary-foreground">
-      <Archive className="size-5" /> Archive
+    {onSwipeArchive && <div ref={rail} aria-hidden="true"
+      className="pointer-events-none absolute inset-0 flex justify-end bg-muted text-sm text-muted-foreground motion-safe:transition-colors data-[ready=true]:bg-primary data-[ready=true]:text-primary-foreground">
+      <span className="flex w-24 flex-col items-center justify-center gap-1"><Archive className="size-5" /> Archive</span>
     </div>}
-    <div style={offset ? { transform: `translateX(-${offset}px)` } : undefined}
+    <div ref={surface}
       className={'relative min-w-0 px-3 py-2 sm:px-4 ' + (unread
         ? 'cursor-pointer bg-[color-mix(in_oklch,var(--card),var(--color-blue-500)_5%)]' : 'bg-card')}>
       {children}

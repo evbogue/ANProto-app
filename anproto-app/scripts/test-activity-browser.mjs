@@ -104,6 +104,7 @@ try {
   const touch = await context.newCDPSession(page)
   async function swipeReply(distance, cancel = false) {
     await replyRow.scrollIntoViewIfNeeded()
+    await replyRow.evaluate(row => Promise.allSettled(row.getAnimations({subtree:true}).map(animation => animation.finished)))
     const bounds = await replyRow.boundingBox()
     const x = Math.round(bounds.x + bounds.width * 0.6)
     const y = Math.round(bounds.y + 28)
@@ -117,7 +118,15 @@ try {
   assert.equal(await replyRow.getAttribute('data-unread'),'true')
   await swipeReply(100,true)
   assert.equal(await replyRow.getAttribute('data-unread'),'true')
-  await swipeReply(110)
+  await replyRow.evaluate(row => {
+    row.addEventListener('pointerup', () => {
+      requestAnimationFrame(() => {
+        window.activityAnimatedExit = row.getAnimations().length > 0
+      })
+    }, { once: true })
+  })
+  await swipeReply(140)
+  await page.waitForFunction(() => window.activityAnimatedExit === true)
   await replyRow.waitFor({state:'detached'})
   await page.getByRole('button',{name:'Undo',exact:true}).click()
   await replyRow.waitFor()
