@@ -48,13 +48,31 @@ compatible_runtime() {
 # List release names in use by a process. Services keep running from an older
 # release when a rollout leaves their runtime unchanged.
 running_releases() {
-  local releases=$1 proc=$2 link target
-  for link in "$proc"/[0-9]*/cwd; do
+  local releases=$1 proc=$2 link target maps mountinfo
+  for link in "$proc"/[0-9]*/{cwd,exe,root,fd/*}; do
     target=$(readlink "$link" 2>/dev/null) || continue
     if [[ $target == "$releases/"* ]]; then
       target=${target#"$releases/"}
       printf '%s\n' "${target%%/*}"
     fi
+  done
+  for maps in "$proc"/[0-9]*/maps; do
+    [[ -r $maps ]] || continue
+    awk -v prefix="$releases/" 'index($6, prefix) == 1 {
+      split(substr($6, length(prefix) + 1), path, "/")
+      print path[1]
+    }' "$maps" 2>/dev/null || [[ ! -e $maps ]] || return 1
+  done
+  for mountinfo in "$proc"/self/mountinfo "$proc"/[0-9]*/mountinfo; do
+    [[ -e $mountinfo ]] || continue
+    awk -v prefix="$releases/" '{
+      for (i = 4; i <= 5; i++) {
+        if (index($i, prefix) == 1) {
+          split(substr($i, length(prefix) + 1), path, "/")
+          print path[1]
+        }
+      }
+    }' "$mountinfo" 2>/dev/null || [[ ! -e $mountinfo ]] || return 1
   done
 }
 
@@ -76,6 +94,7 @@ tested_releases() {
 superseded_releases() {
   local releases=$1 current=$2 backups=$3 units=$4 rollbacks=$5 proc=${6:-/proc}
   local live tested running configured dir name
+  shift "$(( $# < 6 ? $# : 6 ))"
   live=$(readlink -f "$current") || return 1
   [[ $live == "$releases/"* && -d $live ]] || return 1
   live=${live##*/}
@@ -87,7 +106,7 @@ superseded_releases() {
     return 1
   fi
   running=$(running_releases "$releases" "$proc") || return 1
-  configured=$(grep -rhoE "$releases/[0-9a-f]{40}" "$units") || (( $? == 1 )) || return 1
+  configured=$(grep -rhoE "$releases/[0-9a-f]{40}" "$units" "$@") || (( $? == 1 )) || return 1
   configured=$(awk -F/ '{ print $NF }' <<< "$configured") || return 1
   for dir in "$releases"/*; do
     name=${dir##*/}
@@ -100,9 +119,13 @@ superseded_releases() {
 
 # Run under the deployment lock after a rollout passes every check.
 prune_releases() {
-  local releases=$1 names name changes
+  local releases=$1 names name changes head
   names=$(superseded_releases "$@") || return 1
   for name in $names; do
+    if ! head=$(git -C "$releases/$name" rev-parse --verify HEAD) || [[ $head != "$name" ]]; then
+      echo "Keeping superseded release $name (unexpected Git HEAD)"
+      continue
+    fi
     # The build writes .runtime-id. Any other change could be unique data.
     if ! changes=$(git -C "$releases/$name" status --porcelain -- . ':(exclude).runtime-id') ||
        [[ -n $changes ]]; then

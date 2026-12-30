@@ -37,8 +37,8 @@ Both public sites serve the canonical repository from their APDS replicas. See [
 and [production deployment](docs/RUNTIME_OPERATIONS.md#anproto-app-production-deployment).
 
 **Production release retention:** after each successful, verified rollout, retain
-only the active ANProto App release and its immediately previous verified
-rollback. Check disk headroom before staging. Hold the deployment lock during
+the active ANProto App release and its two latest distinct verified
+rollbacks. Check disk headroom before staging. Hold the deployment lock during
 cleanup and verify that no running process, effective service configuration or
 mount references a candidate. Frontend-only rollouts may leave a Node service
 running from an older compatible release; keep that directory until the service

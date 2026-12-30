@@ -39,13 +39,18 @@ echo >> shared/package.json
 snapshot > after/.runtime-id
 if compatible_runtime before after; then exit 1; fi
 
-# Retention uses a fake host with releases named by repeated digits.
+# Retention uses a fake host with nine committed releases.
 host=$(pwd -P)/host
 releases="$host/releases"
 mkdir -p "$releases" "$host"/{backups,units,proc/10,proc/11}
-id() { printf "%040d" 0 | tr 0 "$1"; }
+ids=()
+id() { printf '%s' "${ids[$1]:-0000000000000000000000000000000000000000}"; }
 for n in 1 2 3 4 5 6 7 8 9; do
-  git init -q "$releases/$(id "$n")"
+  git init -q "$host/stage"
+  git -C "$host/stage" -c user.name=Fixture -c user.email=fixture@example.invalid \
+    commit -qm "Release $n" --allow-empty
+  ids[$n]=$(git -C "$host/stage" rev-parse HEAD)
+  mv "$host/stage" "$releases/$(id "$n")"
   echo runtime > "$releases/$(id "$n")/.runtime-id"
 done
 mkdir "$releases/.build-abc" "$releases/notes"
@@ -58,7 +63,12 @@ record() {
 retain() {
   "$1" "$releases" "$host/current" "$host/backups" "$host/units" 2 "$host/proc"
 }
-remaining() { (cd "$releases" && echo [0-9]* | tr ' ' '\n' | cut -c1 | tr -d '\n'); }
+remaining() {
+  local n
+  for n in 1 2 3 4 5 6 7 8 9; do
+    if [[ -d $releases/$(id "$n") ]]; then printf '%s' "$n"; fi
+  done
+}
 record 01 1
 record 02 6
 # Too few tested rollbacks once the live release is excluded: delete nothing.
@@ -75,16 +85,18 @@ ln -s "$releases/$(id 2)" "$host/proc/10/cwd"
 ln -s / "$host/proc/11/cwd"
 echo "WorkingDirectory=$releases/$(id 3)" > "$host/units/app.conf"
 echo local > "$releases/$(id 4)/unique-data"
-test "$(retain superseded_releases | cut -c1 | tr -d '\n')" = 1458
+printf '0 0 0 0 0 %s/lib.node\n' "$releases/$(id 5)" > "$host/proc/11/maps"
+printf '1 0 0:0 / %s/data rw - tmpfs tmpfs rw\n' "$releases/$(id 8)" > "$host/proc/11/mountinfo"
+test "$(retain superseded_releases)" = "$(printf '%s\n' "$(id 1)" "$(id 4)" | sort)"
 test "$(remaining)" = 123456789
 retain prune_releases | grep "Keeping superseded release $(id 4)"
-# Live 9, rollbacks 7 and 6, running 2, configured 3, local changes 4.
-test "$(remaining)" = 234679
+# Keep live 9, rollbacks 7 and 6, running 2 and 5, configured 3, local changes 4 and mount 8.
+test "$(remaining)" = 23456789
 test -d "$releases/.build-abc"
 test -d "$releases/notes"
 # A broken pointer stops retention.
 rm "$host/current"
 ln -s "$releases/missing" "$host/current"
 if retain prune_releases; then exit 1; fi
-test "$(remaining)" = 234679
+test "$(remaining)" = 23456789
 echo 'Cache, restart and retention checks passed'

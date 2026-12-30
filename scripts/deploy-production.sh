@@ -62,6 +62,8 @@ trap finish EXIT
 
 test "$(git ls-remote --exit-code "$git_url" refs/heads/master | cut -f1)" = "$commit"
 if [[ ! -d $release ]]; then
+  df -h "$releases"
+  df -i "$releases"
   stage=$(mktemp -d "$releases/.build-${commit:0:7}.XXXXXX")
   git clone --single-branch --branch master "$git_url" "$stage/source"
   git -C "$stage/source" checkout --detach "$commit"
@@ -140,7 +142,9 @@ for i in "${!units[@]}"; do
 done
 
 # The rollout is complete. A retention failure leaves it in place.
-if ! prune_releases "$releases" "$current" /root/deploy-backups /etc/systemd/system 2; then
+switched=0
+if ! systemctl show "${units[@]}" > "$backup/effective-units" ||
+   ! prune_releases "$releases" "$current" /root/deploy-backups /etc/systemd/system 2 /proc "$backup/effective-units"; then
   echo "Release retention failed. Review $releases before the next rollout." >&2
 fi
 df -h "$releases"
