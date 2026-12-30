@@ -10,7 +10,7 @@ const reaction = (timestamp, author, emoji, active = true, target = id) => ({
   id: String(timestamp), timestamp, author, parsed: { type: 'reaction', target, active, emoji, body: '' },
 })
 
-test('group active emoji by target and count unique actors after moderation', () => {
+test('show individual active reactions after moderation', () => {
   const records = [
     post, { ...post, id: other, author: 'elsewhere' },
     reaction(1, 'Sam', '❤️'), reaction(2, 'Sam', '👍'), reaction(3, 'Jo', '👍'),
@@ -21,13 +21,9 @@ test('group active emoji by target and count unique actors after moderation', ()
   assert.equal(snapshot().posts.length, 2)
   assert.deepEqual(postActivity(snapshot(), 'me', { hidden: [id] }), [])
   assert.deepEqual(postActivity(snapshot(), null), [])
-  assert.equal(activity().length, 1)
-  assert.equal(activity()[0].latest.author, 'Jo')
-  assert.equal(activity()[0].others, 1)
-  assert.deepEqual(activity()[0].counts, [['👍', 2], ['❤️', 1]])
+  assert.deepEqual(activity().map(item => [item.event.author, item.emoji]), [['Jo', '👍'], ['Sam', '👍'], ['Sam', '❤️']])
   records.unshift(reaction(7, 'Jo', '👍', false))
-  assert.equal(activity()[0].latest.author, 'Sam')
-  assert.equal(activity()[0].others, 0)
+  assert.deepEqual(activity().map(item => item.id), ['2', '1'])
   records.push(reaction(8, 'Sam', '👍', false), reaction(9, 'Sam', '❤️', false))
   assert.deepEqual(activity(), [])
 })
@@ -45,26 +41,19 @@ test('direct replies use verified parents, retain distinct links and respect mod
   ])
   const policy = { hidden: ['e'], blocked: ['blocked'], muted: ['muted'] }
   const items = postActivity(messages, 'me', policy)
-  assert.deepEqual(items.map(item => item.id), ['b', id, 'a'])
-  assert.deepEqual(items.map(item => item.kind), ['reply', 'reactions', 'reply'])
+  assert.deepEqual(items.map(item => item.id), ['b', '3', 'a'])
+  assert.deepEqual(items.map(item => item.kind), ['reply', 'reaction', 'reply'])
   assert.deepEqual(postActivity(messages, 'me', {...policy, hidden:[id]}).map(item => item.id), ['b'])
 })
 
-test('group by original, ignore repost removals and recognize unread late arrivals', async () => {
-  const {groupActivity} = await import('../src/post-activity.js')
-  const repost = (timestamp,active) => ({...reaction(timestamp,'Pat',''),parsed:{type:'repost',target:id,active,body:''}})
-  const records = [post, repost(1,true), reaction(4,'Jo','❤️'), reaction(3,'Pat','👍'),
-    {id:'quote', timestamp:5, author:'Sam', parsed:{type:'quote', target:id, body:'My thoughts'}}]
-  const items = postActivity(indexMessages(records),'me')
-  const read = new Set(['4','quote','1'])
-  const all = groupActivity(items,'All',read)
-  assert.equal(all.length,1)
-  assert.equal(all[0].unread,true)
-  assert.equal(all[0].rows.length,3)
-  assert.equal(groupActivity(items,'Quotes',read)[0].unread,false)
-  assert.equal(groupActivity(items,'Reactions',read)[0].unread,true)
-  records.unshift(repost(6,false),reaction(7,'Pat','👍',false))
-  const remaining = postActivity(indexMessages(records),'me')
-  assert.equal(groupActivity(remaining,'All',read)[0].unread,false)
-  assert.equal(groupActivity(remaining,'Reposts',read).length,0)
+test('interleave activity across targets and omit removed interactions', () => {
+  const repost = (timestamp, active) => ({ ...reaction(timestamp, 'Pat', ''), parsed: { type: 'repost', target: id, active, body: '' } })
+  const records = [post, { ...post, id: other }, repost(1, true), reaction(4, 'Jo', '❤️'),
+    reaction(3, 'Pat', '👍', true, other),
+    { id: 'quote', timestamp: 5, author: 'Sam', parsed: { type: 'quote', target: id, body: 'My thoughts' } }]
+  const activity = () => postActivity(indexMessages(records), 'me')
+  assert.deepEqual(activity().map(item => item.id), ['quote', '4', '3', '1'])
+  assert.deepEqual(activity().map(item => item.post.id), [id, id, other, id])
+  records.push(repost(6, false), reaction(7, 'Pat', '👍', false, other))
+  assert.deepEqual(activity().map(item => item.id), ['quote', '4'])
 })

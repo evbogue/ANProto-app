@@ -952,7 +952,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
                 }
               }}>{label}
                 {label === 'Activity' && inbox.unread > 0 && <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">
-                  {inbox.unread > 99 ? '99+' : inbox.unread}<span className="sr-only"> unread posts</span>
+                  {inbox.unread > 99 ? '99+' : inbox.unread}<span className="sr-only"> unread {inbox.unread === 1 ? 'item' : 'items'}</span>
                 </span>}
               </Button>
           })}
@@ -1030,9 +1030,8 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           </AlertDescription>
         </Alert>
       )}
-      {showingActivity && <PostActivity repliesFor={post => activityReplies(visibleReplies(post))} key={identity} messages={messages} profiles={profiles}
-        identity={identity} activity={inbox} filter={route.filter} loading={loading || showFeedError}
-        renderPost={post => renderPost(post, { includeSentReplies: false })} />}
+      {showingActivity && <PostActivity swipeToArchive key={identity} edits={messages.edits} profiles={profiles}
+        identity={identity} activity={inbox} loading={loading || showFeedError} />}
       {!route && moderation.blocked?.length > 0 && (
         <details className="text-sm">
           <summary>Blocked authors</summary>

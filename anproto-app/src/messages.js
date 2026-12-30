@@ -1,5 +1,4 @@
 import { documentRevisions } from '../../shared/client/document-revisions.js'
-import { filters } from './post-activity.js'
 import { isOperation, indexInteraction, summarize } from '../../shared/client/interactions.js'
 import { isMessageHash } from '../../shared/client/protocol.js'
 
@@ -39,10 +38,7 @@ export function searchQuery(hash) {
 }
 
 export function socialRoute(hash, messages, authors, identity) {
-  if (hash === 'activity' || hash.startsWith('activity/')) {
-    const filter = filters.find(label => label.toLowerCase() === hash.slice(9)) || 'All'
-    return { kind: 'activity', filter }
-  }
+  if (hash === 'activity' || hash.startsWith('activity/')) return { kind: 'activity' }
   const query = searchQuery(hash)
   if (query !== null) return { kind: 'search', query }
   const target = socialTarget(hash)
