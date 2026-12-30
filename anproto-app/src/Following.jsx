@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { UserPlus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { AuthorAvatar } from './AuthorAvatar'
 import { peopleByActivity, recentlyActive } from './people-ranking'
 import { authorName, shortPublicKey } from './messages'
@@ -40,11 +41,16 @@ export function ChoosePeople({ authors, profiles, messages, latestActivity, iden
       <FollowButton name={name} selected={follows.has(id)} onClick={() => choose(id, !follows.has(id))} />
     </li>
   ))
-  const trigger = <SheetTrigger asChild>
-    <Button size="sm" variant={empty ? 'default' : 'ghost'} className="min-h-11">
-      <UserPlus aria-hidden="true" /> Choose people
-    </Button>
-  </SheetTrigger>
+  const trigger = <Tooltip>
+    <TooltipTrigger asChild>
+      <SheetTrigger asChild>
+        <Button size="icon" variant={empty ? 'default' : 'ghost'} className="size-11" aria-label="Follow people">
+          <Plus aria-hidden="true" />
+        </Button>
+      </SheetTrigger>
+    </TooltipTrigger>
+    <TooltipContent>Follow people</TooltipContent>
+  </Tooltip>
   return <Sheet open={open} onOpenChange={value => {
     setOpen(value)
     setQuery('')

@@ -117,7 +117,7 @@ function useVirtualPage({ target, threadRows, visiblePage, blocked, sentReplies,
   }, [target, threadRows, visiblePage, blocked, sentReplies, searching, byId])
 }
 
-export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, onPeopleActivityChange, draft, setDraft, composer, onChooseKey, reactionTarget, onReactionClosed, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange }) {
+export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setView, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, onPeopleActivityChange, draft, setDraft, composer, onChooseKey, reactionTarget, onReactionClosed, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange }) {
   const [draftAttachments, setDraftAttachments] = useState([])
   const draftMediaInput = useRef(null)
   const actionMediaInput = useRef(null)
@@ -156,7 +156,6 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
     return () => onInlineComposingChange?.(false)
   }, [composition, onInlineComposingChange])
   const { follows, choose } = useFollows(identity)
-  const [view, setView] = useState('Everyone')
   const following = view === 'Following'
   const followingAuthors = useMemo(() => following || headsOnly ? new Set(identity ? [identity, ...follows] : follows) : null, [following, identity, follows])
   const [policy, setPolicy] = usePreference('message-moderation', '{}')
@@ -950,7 +949,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           </Button>
         </div>
       )}
-      {!readOnly && !route && !composerOpen && renderInlineComposer()}
+      {!readOnly && !route && !showingFollowing && !composerOpen && renderInlineComposer()}
       {!readOnly && !inlineStatus && !composerOpen && renderDeliveryStatus()}
       {!readOnly && (
         <Dialog open={composerOpen} onOpenChange={open => { if (!busy) setComposerOpen(open) }}>

@@ -102,6 +102,7 @@ function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, 
 
 export default function App() {
   const [hash, goBack] = useHash()
+  const [feedView, setFeedView] = useState('Everyone')
   const searchInput = useRef(null)
   useEffect(() => {
     searchInput.current.value = searchQuery(hash) ?? ''
@@ -489,6 +490,7 @@ export default function App() {
             {!privateView && !readOnly && <DeleteRequest />}
             <section aria-label="Social feed" hidden={repository || peers || about || privateView} className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">
               <Feed key={String(readOnly)} siteApp={siteApp} readOnly={readOnly} waitingForIdentity={remotePreviewFeed && identity === undefined && !identityError}
+                view={feedView} setView={setFeedView}
                 active={!repository && !peers && !about && !privateView} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile} onProfilesChange={setProfiles} onPeopleActivityChange={setLatestActivity}
                 draft={draft} setDraft={setDraft} composer={composer}
                 composerOpen={composerOpen} setComposerOpen={setComposerOpen} composeTrigger={composeTrigger}
@@ -522,7 +524,7 @@ export default function App() {
             )}
           </SidebarInset>
         </div>
-        {!privateView && !readOnly && !about && !composerOpen && !inlineComposing && (
+        {!privateView && !readOnly && !about && (hash || feedView !== 'Following') && !composerOpen && !inlineComposing && (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button size="icon" aria-label="New post" aria-haspopup="dialog"
