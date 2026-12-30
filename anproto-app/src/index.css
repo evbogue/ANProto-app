@@ -208,6 +208,20 @@
   max-height: max(0px, calc(var(--preview-viewport-height, 100dvh) - 2rem));
 }
 
+[data-slot="dialog-content"][data-focused-writing] {
+  width: var(--preview-viewport-width, 100vw);
+  max-width: var(--preview-viewport-width, 100vw);
+  height: var(--preview-viewport-height, 100dvh);
+  max-height: var(--preview-viewport-height, 100dvh);
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  border-radius: 0;
+  background: var(--background);
+  color: var(--foreground);
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+}
+
 :is([data-slot="sheet-content"], [data-slot="sidebar"][data-mobile="true"]) {
   --preview-sheet-top: var(--preview-viewport-top, 0px);
   --preview-sheet-height: var(--preview-viewport-height, 100dvh);

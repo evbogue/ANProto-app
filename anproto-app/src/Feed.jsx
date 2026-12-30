@@ -21,6 +21,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Textarea } from '@/components/ui/textarea'
+import { FocusedWriting } from './FocusedWriting'
 import { ComposerAction } from './ComposerAction'
 import { usePostPages } from './hooks/use-post-pages'
 import { useThreadAnchor } from './hooks/use-thread-anchor'
@@ -871,6 +872,11 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
       : replyContext ? (replyContext.author ? 'Replying to ' + replyContext.author : 'Replying to a message') : 'Message'
     const placeholder = context?.kind === 'quote' ? 'Add your thoughts…' : editing ? 'Edit message…' : recipient ? 'Write a public message…'
       : replyContext ? (replyContext.author ? 'Reply to ' + replyContext.author + '…' : 'Write a reply…') : 'Write a post…'
+    const field = context ? actionField : composer
+    const textProps = {
+      'aria-label': label, value: body, placeholder, maxLength: 16000, readOnly: context?.loading,
+      onChange: event => context ? updateComposition(context, { body: event.target.value }) : setDraft(event.target.value),
+    }
     return (
       <div className={popup ? "popup-composer" : "space-y-3"}>
         <MessageAuthorHeader name={composerProfile?.metadata.name || ownName || name.trim() || identity?.slice(0, 12) || 'You'}
@@ -937,15 +943,14 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
           if (!profileInitial) reviewHeading.current?.focus({ preventScroll: true })
         }}>
           <PopupBody {...(popup ? { className: "popup-composer-editor" } : {})}>
-            <Textarea aria-label={label} className={popup ? "popup-composer-text" : "bg-muted dark:bg-muted"} ref={context ? actionField : composer} value={body}
-              onChange={event => context ? updateComposition(context, { body: event.target.value }) : setDraft(event.target.value)}
-              readOnly={context?.loading} placeholder={placeholder} rows={3} maxLength={16000} />
+            <Textarea {...textProps} className={popup ? "popup-composer-text" : "bg-muted dark:bg-muted"} ref={field} rows={3} />
             {context?.draftError && <p role="alert" className="text-sm text-destructive">{context.draftError}</p>}
             {!editing && <PopupBody {...(popup ? { className: "popup-composer-attachments" } : {})}>
               <MediaAttachments key={context?.key || 'draft'} attachments={attachments} onChange={setAttachments} input={mediaInput} disabled={attachmentsDisabled} />
             </PopupBody>}
           </PopupBody>
           <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
+            <FocusedWriting {...textProps} field={field} disabled={attachmentsDisabled} />
             {!editing && <MediaPicker input={mediaInput} disabled={attachmentsDisabled} />}
             {!editing && identity && <ComposerAction icon={UserPlus} label="Add writers"
               disabled={attachmentsDisabled || (!context && (!draft.trim() || attachments.length > 0))}

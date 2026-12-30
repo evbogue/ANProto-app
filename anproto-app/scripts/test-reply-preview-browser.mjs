@@ -531,6 +531,20 @@ try {
       const editor = modal.getByRole('textbox', { name: 'Message' })
       await editor.waitFor()
       await modal.getByText('Only you until published', { exact: true }).waitFor()
+      await editor.fill('Starting draft')
+      await editor.evaluate(field => field.setSelectionRange(2, 6))
+      await modal.getByRole('button', { name: 'Open distraction-free writing' }).click()
+      const writing = page.getByRole('dialog', { name: 'Distraction-free writing' })
+      const focusedEditor = writing.getByRole('textbox', { name: 'Message' })
+      assert.deepEqual(await focusedEditor.evaluate(field => [
+        field === document.activeElement, field.selectionStart, field.selectionEnd,
+      ]), [true, 2, 6])
+      assert.equal(await focusedEditor.inputValue(), 'Starting draft')
+      await focusedEditor.fill('Updated draft')
+      await page.keyboard.press('Escape')
+      await writing.waitFor({ state: 'hidden' })
+      await page.waitForFunction(() => document.activeElement === document.querySelector('[data-composer-dialog] textarea'))
+      assert.equal(await editor.inputValue(), 'Updated draft')
       const captionedVideo = 'Watching: https://m.youtube.com/watch?v=abcdefghijk&pp=abc%3D'
       await editor.fill(captionedVideo)
       await modal.getByRole('button', { name: 'Preview', exact: true }).click()

@@ -1,4 +1,5 @@
 import { clearComposerDraft, newComposerDraft, readComposerDraft, saveComposerDraft } from './composer-drafts'
+import { FocusedWriting } from './FocusedWriting'
 import { ComposerAction } from './ComposerAction'
 import { PrivatePublicationDialog } from './PrivatePublicationDialog'
 import { publicationReview } from './private-publication'
@@ -171,6 +172,19 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
     : thread.model.draftWorkspace ? thread.model.draftTitle?.text || sharedTitle || thread.model.title || 'Shared draft'
     : group ? thread.model.title || peopleNames(othersIn(thread, author).map(publicName)) || 'Private group'
     : thread.peer ? publicName(thread.peer) : personal ? thread.model.title : ''
+  const editField = useRef(null)
+  const editTextProps = {
+    'aria-label': 'Edit private message', value: editing?.text, maxLength: privateMessageLimit, readOnly: sending,
+    onChange: event => setEditing(current => current && { ...current, text: event.target.value }),
+  }
+  const messageTextProps = {
+    'aria-label': 'Message', value: message, readOnly: sending, disabled: !canCompose,
+    placeholder: personal ? 'Write a private draft…' : heading ? `Send private message to ${heading}…` : 'Send private message…',
+    onChange: event => {
+      setMessage(event.target.value)
+      saveInput(event.target.value, reply, draftWriters)
+    },
+  }
   async function react(target, { emoji, active }) {
     try {
       setThread(await sendMessage(author, id, { type: 'reaction', target: target.id, emoji, active }))
@@ -588,9 +602,9 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
                         profiles={profiles} identity={author} reactions={reactionsTo(m.id)} replyContext={replyContext(m.reply)}
                         disabled={thread.blockedEpoch || uninvited || sending} onReact={react}
                         editForm={editing?.target.id === m.id && <form className="space-y-2" onSubmit={saveRevision}>
-                          <Textarea autoFocus aria-label="Edit private message" value={editing.text} maxLength={privateMessageLimit}
-                            onChange={event => setEditing({ ...editing, text: event.target.value })} readOnly={sending} rows={3} />
+                          <Textarea {...editTextProps} ref={editField} autoFocus rows={3} />
                           <div className="flex justify-end gap-2">
+                            <FocusedWriting {...editTextProps} field={editField} disabled={sending} />
                             <Button type="button" size="sm" variant="ghost" disabled={sending} onClick={() => setEditing(null)}>Cancel</Button>
                             <Button type="submit" size="sm" disabled={sending || !editing.text.trim()}>Save</Button>
                           </div>
@@ -634,9 +648,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
                         <Button variant="ghost" size="icon-xs" aria-label="Cancel reply" title="Cancel reply" onClick={() => { setReply(null); saveInput(message, null, draftWriters) }}><X /></Button>
                       </p>
                     )}
-                    <Textarea ref={composer} rows={1} className="max-h-40 min-h-10 resize-none" aria-label="Message" value={message} readOnly={sending} disabled={!canCompose}
-                      placeholder={personal ? 'Write a private draft…' : heading ? `Send private message to ${heading}…` : 'Send private message…'}
-                      onChange={(event) => { setMessage(event.target.value); saveInput(event.target.value, reply, draftWriters) }}
+                    <Textarea {...messageTextProps} ref={composer} rows={1} className="max-h-40 min-h-10 resize-none"
                       onKeyDown={(event) => {
                         // On touch keyboards Enter makes a new line. The button sends.
                         if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || matchMedia('(pointer: coarse)').matches) return
@@ -647,6 +659,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
                   <CardFooter className="justify-between gap-3 bg-transparent py-0">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="shrink-0 text-muted-foreground" title="Encrypted"><Lock aria-hidden="true" className="size-3.5" /><span className="sr-only">Encrypted</span></span>
+                      <FocusedWriting {...messageTextProps} field={composer} disabled={!canCompose || sending} />
                       {!thread.model.draftWorkspace && draftEligible.length > 0 && <ComposerAction icon={UserPlus}
                         label={chosenWriters.length ? 'Manage writers' : 'Add writers'} disabled={!canCompose || sending}
                         className={chosenWriters.length ? 'text-primary' : undefined}

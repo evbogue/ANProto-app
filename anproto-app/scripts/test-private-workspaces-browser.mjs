@@ -159,6 +159,16 @@ try {
     const groupHash = new URL(page.url()).hash
     if (width !== 390) {
       const textbox = page.getByRole('textbox', { name: 'Message', exact: true })
+      await page.getByRole('button', { name: 'Open distraction-free writing' }).click()
+      const writing = page.getByRole('dialog', { name: 'Distraction-free writing' })
+      const focusedEditor = writing.getByRole('textbox', { name: 'Message', exact: true })
+      await focusedEditor.fill('Unsent workspace reply')
+      await focusedEditor.press('End')
+      await focusedEditor.press('Enter')
+      await focusedEditor.press('A')
+      assert.equal(await focusedEditor.inputValue(), 'Unsent workspace reply\nA')
+      await writing.getByRole('button', { name: 'Return to composer' }).click()
+      assert.equal(await textbox.inputValue(), 'Unsent workspace reply\nA')
       await textbox.fill('Unsent workspace reply')
       await page.getByRole('link', { name: /Private group.*Unsent draft.*Only you/ }).waitFor()
       await page.reload()
