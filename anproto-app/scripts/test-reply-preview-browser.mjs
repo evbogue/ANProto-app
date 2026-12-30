@@ -549,7 +549,7 @@ try {
       const modal = page.getByRole('dialog', { name: 'New post' })
       const editor = modal.getByRole('textbox', { name: 'Message' })
       await editor.waitFor()
-      await modal.getByText('Now', { exact: true }).waitFor()
+      await modal.getByText('Only you until published', { exact: true }).waitFor()
       const captionedVideo = 'Watching: https://m.youtube.com/watch?v=abcdefghijk&pp=abc%3D'
       await editor.fill(captionedVideo)
       await modal.getByRole('button', { name: 'Preview', exact: true }).click()
@@ -926,6 +926,7 @@ try {
       await responseRow.getByText('Can I try this on my phone?', {exact:true}).waitFor({timeout:4000})
       assert.equal(await responseRow.getAttribute('data-unread'),'false')
       await page.getByRole('button',{name:'Mark all as read'}).click()
+      await activity.locator('[data-unread=true]').first().waitFor({state:'detached'})
       await page.reload()
       await responseLink.waitFor({timeout:8000})
       assert.equal(await activity.locator('[data-unread=true]').count(),0)
