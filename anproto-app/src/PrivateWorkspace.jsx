@@ -9,9 +9,10 @@ import { ChoosePerson } from './ChoosePerson'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Textarea } from '@/components/ui/textarea'
-import { Ellipsis, Lock, Send, UserPlus, Users, X } from 'lucide-react'
+import { Archive, CircleHelp, Ellipsis, Lock, Send, UserPlus, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { AuthorAvatar } from './AuthorAvatar'
 import { recordEmoji } from './emoji-history'
@@ -46,6 +47,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   const [draftWriters, setDraftWriters] = useState(draftEntry?.writers || [])
   const [writerPicker, setWriterPicker] = useState(null)
   const [addingWriters, setAddingWriters] = useState(false)
+  const [draftHelp, setDraftHelp] = useState(false)
   const [editing, setEditing] = useState(null)
   const [publicationTarget, setPublicationTarget] = useState(null)
   const [reply, setReply] = useState(draftEntry?.reply || null)
@@ -356,9 +358,9 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
             {thread.model.draftClosed ? 'Closed private draft' : 'Private shared draft'}
           </p>
         </div>
-        {canManageDraft && <Button variant="outline" size="sm" className="shrink-0"
+        {canManageDraft && <Button variant="ghost" size="icon-sm" className="shrink-0"
           aria-label="Add writers" title="Add writers" onClick={() => setAddingWriters(true)}>
-          <UserPlus aria-hidden="true" /><span className="hidden sm:inline">Add writers</span>
+          <UserPlus aria-hidden="true" />
         </Button>}
       </> : <>
         {group && <span className="flex size-8 items-center justify-center rounded-full bg-muted"><Users aria-hidden="true" className="size-4" /></span>}
@@ -410,19 +412,30 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
           {error && <p role="alert">{error}</p>}
         </div>
       </PrivateMembers>}
-      {canManageDraft && <DropdownMenu>
+      {sharedDraft && <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label="Draft actions" title="Draft actions">
             <Ellipsis aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem disabled={busy} onSelect={() => send({ type: 'draft-close' })}>
-            Close draft for everyone
+          <DropdownMenuItem onSelect={() => setDraftHelp(true)}>
+            <CircleHelp aria-hidden="true" />About shared drafts
           </DropdownMenuItem>
+          {canManageDraft && <DropdownMenuItem disabled={busy} onSelect={() => send({ type: 'draft-close' })}>
+            <Archive aria-hidden="true" />Close draft for everyone
+          </DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>}
       </header>
+      <Dialog open={draftHelp} onOpenChange={setDraftHelp}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>About shared drafts</DialogTitle>
+            <DialogDescription>Only members can read this draft. A new writer starts with the current version. Current writers keep editing access if the draft is published.</DialogDescription>
+          </DialogHeader>
+        </DialogContent>
+      </Dialog>
       {error && <p role="alert">{error}</p>}
       {(syncIssue || thread?.deliveryError) && <div className="space-y-2">
         <p role="status">{syncIssue?.missing

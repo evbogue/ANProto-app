@@ -354,7 +354,17 @@ try {
         } finally {
           await late.close()
         }
-        await page.getByRole('button', { name: 'Draft actions' }).click()
+        await page.setViewportSize({ width: 390, height: 844 })
+        const draftHeader = page.getByRole('heading', { name: 'Edit from the late writer', exact: true }).locator('..').locator('..')
+        const addWriters = draftHeader.getByRole('button', { name: 'Add writers', exact: true })
+        const draftActions = draftHeader.getByRole('button', { name: 'Draft actions' })
+        assert.equal(await addWriters.innerText(), '')
+        assert.ok(Math.abs((await addWriters.boundingBox()).y - (await draftActions.boundingBox()).y) < 2)
+        await draftActions.click()
+        await page.getByRole('menuitem', { name: 'About shared drafts' }).click()
+        await page.getByRole('dialog', { name: 'About shared drafts' }).waitFor()
+        await page.keyboard.press('Escape')
+        await draftActions.click()
         await page.getByRole('menuitem', { name: 'Close draft for everyone' }).click()
         await guestPage.getByRole('textbox', { name: 'Message', exact: true }).and(guestPage.locator(':disabled')).waitFor({ timeout: 25000 })
       }
