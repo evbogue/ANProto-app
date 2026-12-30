@@ -1,5 +1,6 @@
 import { clearComposerDraft, newComposerDraft, readComposerDraft, saveComposerDraft } from './composer-drafts'
 import { FocusedWriting } from './FocusedWriting'
+import { PostBody } from './PostBody'
 import { ComposerAction } from './ComposerAction'
 import { PrivatePublicationDialog } from './PrivatePublicationDialog'
 import { publicationReview } from './private-publication'
@@ -14,7 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { Archive, CircleHelp, Ellipsis, Lock, Pencil, Send, UserPlus, Users, X } from 'lucide-react'
+import { Archive, CircleHelp, Ellipsis, Lock, Pencil, Save, Send, UserPlus, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { AuthorAvatar } from './AuthorAvatar'
 import { recordEmoji } from './emoji-history'
@@ -206,6 +207,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
       setMessage('')
       setDraftWriters([])
       setReply(null)
+      return true
     } catch (e) { setError(e.message) } finally {
       setSending(false)
       requestAnimationFrame(() => composer.current?.focus())
@@ -238,7 +240,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
     }
   }
   async function saveRevision(event) {
-    event.preventDefault()
+    event?.preventDefault()
     setSending(true)
     try {
       await revise(editing.target, editing.base, editing.policy, { text: editing.text })
@@ -604,7 +606,8 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
                         editForm={editing?.target.id === m.id && <form className="space-y-2" onSubmit={saveRevision}>
                           <Textarea {...editTextProps} ref={editField} autoFocus rows={3} />
                           <div className="flex justify-end gap-2">
-                            <FocusedWriting {...editTextProps} field={editField} disabled={sending} />
+                            <FocusedWriting {...editTextProps} field={editField} disabled={sending} committing={sending}
+                              action={{ label: 'Save', icon: Save, disabled: !editing.text.trim(), run: () => saveRevision() }} />
                             <Button type="button" size="sm" variant="ghost" disabled={sending} onClick={() => setEditing(null)}>Cancel</Button>
                             <Button type="submit" size="sm" disabled={sending || !editing.text.trim()}>Save</Button>
                           </div>
@@ -659,7 +662,9 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
                   <CardFooter className="justify-between gap-3 bg-transparent py-0">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="shrink-0 text-muted-foreground" title="Encrypted"><Lock aria-hidden="true" className="size-3.5" /><span className="sr-only">Encrypted</span></span>
-                      <FocusedWriting {...messageTextProps} field={composer} disabled={!canCompose || sending} />
+                      <FocusedWriting {...messageTextProps} field={composer} disabled={!canCompose || sending} committing={sending}
+                        action={{ label: 'Send message', icon: Send, disabled: !canCompose || !message.trim(), run: submit }}
+                        preview={error && <><PostBody body={message.trim()} quiet /><p role="alert" className="text-destructive">{error}</p></>} />
                       {!thread.model.draftWorkspace && draftEligible.length > 0 && <ComposerAction icon={UserPlus}
                         label={chosenWriters.length ? 'Manage writers' : 'Add writers'} disabled={!canCompose || sending}
                         className={chosenWriters.length ? 'text-primary' : undefined}

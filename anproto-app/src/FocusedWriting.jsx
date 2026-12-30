@@ -1,13 +1,12 @@
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Button } from '@/components/ui/button'
 import { PostBody } from './PostBody'
-import { Maximize2, Minimize2 } from 'lucide-react'
+import { Eye, Maximize2, Minimize2, Pencil } from 'lucide-react'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { ComposerAction } from './ComposerAction'
 
-export function FocusedWriting({ field, disabled, preview, ...textProps }) {
+export function FocusedWriting({ field, disabled, preview, action, committing, onExitPreview, ...textProps }) {
   const [open, setOpen] = useState(false)
   const [previewing, setPreviewing] = useState(false)
   const editor = useRef(null)
@@ -18,10 +17,12 @@ export function FocusedWriting({ field, disabled, preview, ...textProps }) {
   }
 
   function changeOpen(nextOpen) {
+    if (!nextOpen && committing) return
     const field = editor.current
     if (!nextOpen && field) {
       selection.current = [field.selectionStart, field.selectionEnd, field.selectionDirection]
     }
+    if (!nextOpen) onExitPreview?.()
     setOpen(nextOpen)
   }
 
@@ -44,21 +45,28 @@ export function FocusedWriting({ field, disabled, preview, ...textProps }) {
           inline.focus({ preventScroll: true })
           if (selection.current) inline.setSelectionRange(...selection.current)
         }}>
-        <header className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3">
-          <DialogTitle>Distraction-free writing</DialogTitle>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={() => {
+        <header className="mx-auto flex w-full max-w-3xl justify-end gap-2">
+          <DialogTitle className="sr-only">Distraction-free writing</DialogTitle>
+          <ComposerAction label={previewing ? 'Back to editing' : 'Preview'} icon={previewing ? Pencil : Eye}
+            disabled={committing} onClick={() => {
               if (previewing) {
-                flushSync(() => setPreviewing(false))
+                flushSync(() => {
+                  onExitPreview?.()
+                  setPreviewing(false)
+                })
                 editor.current?.focus({ preventScroll: true })
               } else {
                 setPreviewing(true)
               }
-            }}>{previewing ? 'Back to editing' : 'Preview'}</Button>
-            <DialogClose asChild>
-              <ComposerAction label="Return to composer" icon={Minimize2} />
-            </DialogClose>
-          </div>
+            }} />
+          {previewing && action && <ComposerAction label={action.label} icon={action.icon} variant="default"
+            disabled={committing || action.disabled} onClick={async () => {
+              const close = () => changeOpen(false)
+              if (await action.run(close)) close()
+            }} />}
+          <DialogClose asChild>
+            <ComposerAction label="Return to composer" icon={Minimize2} disabled={committing} />
+          </DialogClose>
         </header>
         {previewing && <section aria-label="Draft preview" tabIndex={0}
           className="mx-auto min-h-0 w-full max-w-3xl space-y-3 overflow-y-auto py-2 text-base leading-relaxed md:text-lg">

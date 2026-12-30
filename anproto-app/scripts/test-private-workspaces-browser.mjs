@@ -155,7 +155,13 @@ try {
       await target.getByRole('button', { name: 'Send message' }).click()
       await target.getByText(text, { exact: true }).waitFor()
     }
-    await send(page, 'Before the QR request')
+    await page.getByRole('button', { name: 'Open distraction-free writing' }).click()
+    const writing = page.getByRole('dialog', { name: 'Distraction-free writing' })
+    await writing.getByRole('textbox', { name: 'Message', exact: true }).fill('Before the QR request')
+    await writing.getByRole('button', { name: 'Preview', exact: true }).click()
+    await writing.getByRole('button', { name: 'Send message', exact: true }).click()
+    await writing.waitFor({ state: 'hidden' })
+    await page.getByText('Before the QR request', { exact: true }).waitFor()
     const groupHash = new URL(page.url()).hash
     if (width !== 390) {
       const textbox = page.getByRole('textbox', { name: 'Message', exact: true })
@@ -258,8 +264,11 @@ try {
         const guestCard = guestPage.getByRole('article').filter({ hasText: 'After QR approval' })
         await guestCard.getByRole('button', { name: 'More private message actions' }).click()
         await guestPage.getByRole('menuitem', { name: 'Edit', exact: true }).click()
-        await guestPage.getByRole('textbox', { name: 'Edit private message' }).fill('Revised by the invited writer')
-        await guestPage.getByRole('button', { name: 'Save', exact: true }).click()
+        await guestCard.getByRole('button', { name: 'Open distraction-free writing' }).click()
+        const editWriting = guestPage.getByRole('dialog', { name: 'Distraction-free writing' })
+        await editWriting.getByRole('textbox', { name: 'Edit private message' }).fill('Revised by the invited writer')
+        await editWriting.getByRole('button', { name: 'Preview', exact: true }).click()
+        await editWriting.getByRole('button', { name: 'Save', exact: true }).click()
         const revised = page.getByRole('article').filter({ hasText: 'Revised by the invited writer' })
         await revised.locator('[data-slot="card-title"]').getByText('Contributors:', { exact: false }).waitFor()
         await revised.getByRole('button', { name: 'Edit history', exact: true }).click()

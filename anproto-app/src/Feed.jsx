@@ -13,7 +13,7 @@ import { ChoosePerson } from './ChoosePerson'
 import { ChoosePeople, FollowButton } from './Following'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowLeft, KeyRound, MessagesSquare, Trash2, UserPlus, X } from 'lucide-react'
+import { ArrowLeft, Eye, KeyRound, MessagesSquare, Send, Trash2, UserPlus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -672,9 +672,9 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     }
   }
 
-  function isReviewing(context, body, attachments) {
-    return review?.hash === hash && review.identity === identity && review.token === context?.token
-      && review.body === body && review.attachments === attachments
+  function isReviewing(context, body, attachments, candidate = review) {
+    return candidate?.hash === hash && candidate.identity === identity && candidate.token === context?.token
+      && candidate.body === body && candidate.attachments === attachments
   }
 
   function setComposerProfile(profile) {
@@ -718,11 +718,11 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     })
   }), [])
 
-  async function submit(context = null, retry = false) {
+  async function submit(context = null, retry = false, { publicationReview = review, onStaged } = {}) {
     const body = context ? context.body : draft
     const attachments = context ? context.attachments : draftAttachments
-    if (readOnly || busy || (!retry && (!identity || !isReviewing(context, body, attachments) || pending !== false
-        || (review.profileInitial && review.profile === undefined)))) return
+    if (readOnly || busy || (!retry && (!identity || !isReviewing(context, body, attachments, publicationReview) || pending !== false
+        || (publicationReview.profileInitial && publicationReview.profile === undefined)))) return
     setBusy(retry ? 'retry' : context ? 'inline' : 'post')
     setNotice(null)
     // The outbox is durable before onStaged fires. Clear the old composer at
@@ -733,6 +733,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     function clearStagedDraft(id) {
       if (draftCleared || retry) return
       draftCleared = true
+      onStaged?.()
       setReview(null)
       if (context) {
         setComposition(null)
@@ -769,7 +770,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
           editPost: editing ? post : undefined,
           editPolicy: editing ? (context.writerGrant === post.id ? post : messages.edits.get(post.id)?.find(row => row.id === context.writerGrant)) : undefined,
           attachments,
-          profile: review.profile,
+          profile: publicationReview.profile,
           fallbackProfile: { name: ownName || name.trim(), image: ownPhoto },
           async onStaged(record) {
             const local = await readLocalPost(record)
@@ -859,8 +860,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     const mediaInput = context ? actionMediaInput : draftMediaInput
     const sending = busy === (context ? 'inline' : 'post')
     const attachmentsDisabled = Boolean(busy) || context?.loading
-    const reviewing = isReviewing(context, body, attachments)
-    const composerProfile = reviewing ? review.profile : null
+    const reviewMatches = isReviewing(context, body, attachments)
+    const reviewing = reviewMatches && !review.focused
+    const focusedReview = reviewMatches && review.focused ? review : null
+    const composerProfile = reviewMatches ? review.profile : null
     const promptForProfile = reviewing && review.profileInitial && review.profile === undefined
     const writers = (context ? context.writers : draftWriters) || []
     const writerNames = writers.map(key => profiles.get(key)?.name?.value || key.slice(0, 12)).join(', ')
@@ -879,6 +882,39 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
       'aria-label': label, value: body, placeholder, maxLength: 16000, readOnly: context?.loading,
       onChange: event => context ? updateComposition(context, { body: event.target.value }) : setDraft(event.target.value),
     }
+    function prepareReview(focused = false) {
+      const hasPublished = messages.byAuthor.get(identity)?.some(post => !isProfileUpdate(post.parsed))
+      const profileInitial = !editing && !ownName && !name.trim() && !hasPublished
+        ? { id: identity, image: ownPhoto, photoState: profiles.get(identity)?.photoState }
+        : null
+      return { hash, identity, token: context?.token, body, attachments, profileInitial, focused }
+    }
+
+    async function publishFocused(close) {
+      if (publicationDisabled) return
+      const candidate = focusedReview || prepareReview(true)
+      if (candidate.profileInitial && candidate.profile === undefined) {
+        setReview(candidate)
+        return
+      }
+      await submit(context, false, { publicationReview: candidate, onStaged: close })
+    }
+
+    const focusedProfile = focusedReview?.profileInitial && focusedReview.profile === undefined
+    const focusedNotice = notice && notice.postId === context?.post?.id
+    const focusedPreview = focusedProfile ? (
+      <div onSubmit={event => event.stopPropagation()}>
+        <h2 className="px-4 font-semibold">Add a name and profile photo</h2>
+        <EditAuthorProfile firstPost initial={focusedReview.profileInitial}
+          onSave={(metadata, photo) => setComposerProfile({ metadata, photo })}
+          onCancel={() => setComposerProfile(null)} />
+      </div>
+    ) : (body.trim() || attachments.length > 0 || editing || focusedNotice) ? <>
+      {bodyPreview}
+      {!editing && writerNames && <p className="break-words text-sm">Writer access: {writerNames}</p>}
+      {mediaPreview}
+      {focusedNotice && <Alert variant="destructive" role="alert"><AlertDescription>{notice.message}</AlertDescription></Alert>}
+    </> : undefined
     return (
       <div className={popup ? "popup-composer" : "space-y-3"}>
         <MessageAuthorHeader name={composerProfile?.metadata.name || ownName || name.trim() || identity?.slice(0, 12) || 'You'}
@@ -929,20 +965,16 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
               <HelpPopover label="About publishing">
                 Signed posts can be copied by other peers, so they can’t be recalled after publishing.
               </HelpPopover>
-              <Button type="button" className="ml-auto" disabled={publicationDisabled} onClick={() => submit(context)}>
-                {sending ? 'Publishing…' : 'Publish'}
-              </Button>
+              <ComposerAction label={sending ? 'Publishing…' : 'Publish'} icon={Send} variant="default"
+                className="ml-auto" disabled={publicationDisabled} onClick={() => submit(context)} />
             </div>
           </section>
         ) : <form className={popup ? "popup-composer-stage" : "space-y-3"} onSubmit={event => {
           event.preventDefault()
           if (publicationDisabled) return
-          const hasPublished = messages.byAuthor.get(identity)?.some(post => !isProfileUpdate(post.parsed))
-          const profileInitial = !editing && !ownName && !name.trim() && !hasPublished
-            ? { id: identity, image: ownPhoto, photoState: profiles.get(identity)?.photoState }
-            : null
-          flushSync(() => setReview({ hash, identity, token: context?.token, body, attachments, profileInitial }))
-          if (!profileInitial) reviewHeading.current?.focus({ preventScroll: true })
+          const candidate = prepareReview()
+          flushSync(() => setReview(candidate))
+          if (!candidate.profileInitial) reviewHeading.current?.focus({ preventScroll: true })
         }}>
           <PopupBody {...(popup ? { className: "popup-composer-editor" } : {})}>
             <Textarea {...textProps} className={popup ? "popup-composer-text" : "bg-muted dark:bg-muted"} ref={field} rows={3} />
@@ -952,8 +984,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
             </PopupBody>}
           </PopupBody>
           <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
-            <FocusedWriting {...textProps} field={field} disabled={attachmentsDisabled}
-              preview={(body.trim() || attachments.length > 0 || editing) ? <>{bodyPreview}{mediaPreview}</> : undefined} />
+            <FocusedWriting {...textProps} field={field} disabled={attachmentsDisabled} preview={focusedPreview}
+              committing={sending} onExitPreview={() => setReview(current => current?.focused ? null : current)}
+              action={{ label: sending ? 'Publishing…' : 'Publish', icon: Send,
+                disabled: publicationDisabled || focusedProfile, run: publishFocused }} />
             {!editing && <MediaPicker input={mediaInput} disabled={attachmentsDisabled} />}
             {!editing && identity && <ComposerAction icon={UserPlus} label="Add writers"
               disabled={attachmentsDisabled || (!context && (!draft.trim() || attachments.length > 0))}
@@ -973,7 +1007,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
                   }
                   onChooseKey()
                 }} />
-              : <Button type="submit" className={popup ? "ml-auto" : undefined} disabled={publicationDisabled}>Preview</Button>}
+              : <ComposerAction type="submit" label="Preview" icon={Eye} variant="default" className={popup ? "ml-auto" : undefined} disabled={publicationDisabled} />}
           </div>
         </form>}
       </div>

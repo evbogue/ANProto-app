@@ -165,6 +165,27 @@ try {
     console.log('The people picker grants writers on published posts, and writers save at the original URLs.')
   }
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
+  const firstContext = await signedInContext(await an.gen())
+  try {
+    const page = await firstContext.newPage()
+    await page.goto(origin + '/app')
+    await page.getByRole('button', { name: 'Open distraction-free writing' }).click()
+    const writing = page.getByRole('dialog', { name: 'Distraction-free writing' })
+    await writing.getByRole('textbox', { name: 'Message' }).fill('First post from focused writing')
+    await writing.getByRole('button', { name: 'Preview', exact: true }).click()
+    const publishAction = writing.getByRole('button', { name: 'Publish', exact: true })
+    await publishAction.click()
+    await writing.getByRole('heading', { name: 'Add a name and profile photo' }).waitFor()
+    assert.equal(await publishAction.isDisabled(), true)
+    await writing.getByRole('button', { name: 'Skip', exact: true }).click()
+    const posted = page.waitForResponse(r => new URL(r.url()).pathname === '/api/application' && r.request().method() === 'POST' && r.ok())
+    await publishAction.click()
+    const { signature, content } = (await posted).request().postDataJSON()
+    assert.equal((await protocol.verify(signature, content)).parsed.body, 'First post from focused writing')
+    await writing.waitFor({ state: 'hidden' })
+  } finally {
+    await firstContext.close()
+  }
   await verifySharedEdit()
   if (!process.argv.includes('--shared-posts')) await verifyReplyPreviews()
 
@@ -955,8 +976,12 @@ try {
       const text = 'Watching: https://youtu.be/abcdefghijk?t=2m'
       const inlineEditor = page.getByRole('textbox', { name: 'Message', exact: true })
       await inlineEditor.fill(text)
-      await page.getByRole('button', { name: 'Preview', exact: true }).click()
-      const pendingPreview = page.getByRole('region', { name: 'Preview · Message' })
+      await page.getByRole('button', { name: 'Open distraction-free writing' }).click()
+      const pendingPreview = page.getByRole('dialog', { name: 'Distraction-free writing' })
+      const previewAction = pendingPreview.getByRole('button', { name: 'Preview', exact: true })
+      assert.equal(await previewAction.innerText(), '')
+      await previewAction.click()
+      assert.equal(await pendingPreview.getByRole('button', { name: 'Publish', exact: true }).innerText(), '')
       let releasePublish
       const barrier = new Promise(resolve => { releasePublish = resolve })
       const postRequest = page.waitForRequest(r => new URL(r.url()).pathname === '/api/application' && r.method() === 'POST')
