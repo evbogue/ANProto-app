@@ -285,7 +285,8 @@ try {
         assert.equal(publicPost.author, ownerIdentity.slice(0, 44))
         assert.equal(publicPost.parsed.body.trim(), 'Revised by the invited writer')
         assert.deepEqual(publicPost.parsed.credits.map(credit => credit.author), [writer])
-        for (const field of ['edit', 'editBase', 'writerGrant', 'writers', 'reply', 'target', 'approvals', 'proposal']) {
+        assert.deepEqual(publicPost.parsed.writers, [writer])
+        for (const field of ['edit', 'editBase', 'writerGrant', 'reply', 'target', 'approvals', 'proposal']) {
           assert.equal(publicPost.parsed[field], undefined, field)
         }
         assert(!publicRecord.content.includes(groupHash.slice(9)))

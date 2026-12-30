@@ -94,7 +94,7 @@ export function PrivatePublicationDialog({ thread, message, document, author, na
         <div className="flex items-center gap-1">
           <DialogTitle>{published ? 'Published' : newPreview ? 'Prepare to publish' : 'Publication review'}</DialogTitle>
           <HelpPopover label="About publishing a private draft">
-            Publishing makes a new public post with the selected text and credits. The conversation and its edit history stay private.
+            Publishing creates a public post with the selected text and credits. Current writers can also edit the public post. The conversation and its edit history stay private.
           </HelpPopover>
         </div>
         <DialogDescription className="sr-only">Review the final text and credits before it appears in the public feed.</DialogDescription>
@@ -113,6 +113,8 @@ export function PrivatePublicationDialog({ thread, message, document, author, na
           <p className="text-sm font-medium">{nameFor(message.author)}{credits?.length ? ' with ' + credits.map(credit => credit.name).join(', ') : ''}</p>
           <PostBody body={draftText.trim()} quiet />
         </div>}
+        {!receipt && (newPreview ? review.writers : review.proposal?.writers)?.length > 0 &&
+          <p className="text-sm">Can edit the public post: {(newPreview ? review.writers : review.proposal.writers).map(nameFor).join(', ')}</p>}
         {newPreview && creditable.length > 0 && <fieldset className="space-y-1 text-sm" disabled={busy}>
           <legend className="font-medium">Public credits</legend>
           {creditable.map(key => <label className="flex items-center gap-2" key={key}>

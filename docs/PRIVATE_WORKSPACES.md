@@ -120,4 +120,4 @@ Choose **Add contributors** on a text draft to share its current text in a separ
 
 Pick the version to publish in the preview. A message with no writers can be published from that preview. Writer access alone never adds someone to the byline. Only writers with text-changing edits in the selected version can be credited. With writers, choose the eligible public credits and request sign-off. Each current writer must approve the same review. Changes to the draft, the writer list, or the credits require a new review. Publish from the device that requested sign-off.
 
-Publishing creates a separate public post signed by the original author. Only the chosen text and credits go out with the public post. The conversation, private revisions and approvals stay in the conversation. Later private edits leave the public copy as it was.
+Publishing creates a separate public post signed by the original author. The public post carries the selected text, byline credits, and the approved current writer list. Those writers can edit the public post. The conversation, private revisions and approvals stay in the conversation. Later private edits leave the public copy as it was.

@@ -423,9 +423,11 @@ export async function publishPrivateMessage(author, id, target, proposalId, fall
       }
       await db.put('local', proposalId, slot)
     }
-    const result = await publishPost(hostedPreview, author, review.text.trim(),
-      review.proposal.credits.length ? { credits: review.proposal.credits } : {},
-      { fallbackProfile, localReceiptKey: receiptKey })
+    const { credits, writers } = review.proposal
+    const result = await publishPost(hostedPreview, author, review.text.trim(), {
+      ...(credits.length && { credits }),
+      ...(writers.length && { writers }),
+    }, { fallbackProfile, localReceiptKey: receiptKey })
     if (result.relayed) {
       try {
         thread = await api.send(id, { type: 'publication-complete', target, proposal: resolvedId, post: result.id })
