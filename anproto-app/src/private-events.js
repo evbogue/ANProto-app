@@ -255,7 +255,11 @@ export function applyEvent(thread, from, event, id) {
       thread.isGroup = true
     }
     if (event.draftClosed === true && author === thread.owner && thread.draftWorkspace) thread.draftClosed = true
-    const { title } = event
+    const { title, draftTitle } = event
+    if (thread.draftWorkspace && author === thread.owner && typeof draftTitle?.text === 'string' &&
+        draftTitle.text.length <= 80 && validTime(draftTitle.at) && draftTitle.at > (thread.draftTitle?.at || 0)) {
+      thread.draftTitle = { text: draftTitle.text.trim(), at: draftTitle.at }
+    }
     if (title && (author === thread.owner || from.trusted) && typeof title.text === 'string' && title.text.length <= 80 && validTime(title.at)) {
       // Also marks the thread as a group, whose membership can grow in place.
       const text = title.text.trim()
@@ -342,6 +346,7 @@ export function snapshot(thread) {
     ...(thread.draftWorkspace && { draftWorkspace: true, draftClosed: Boolean(thread.draftClosed) }), people: thread.people,
     devices: Object.fromEntries(Object.entries(thread.devices).map(([key, { offer, ...device }]) =>
       [key, enrolled(thread, key) ? { ...device, offer } : device])),
+    ...(thread.draftWorkspace && thread.draftTitle && { draftTitle: thread.draftTitle }),
     ...(thread.isGroup && !thread.draftWorkspace ? { title: { text: thread.title || '', at: thread.titled } } : {}),
     // Only while nobody but me is here to read it.
     ...(Object.keys(thread.roles).length ? {} : { awaiting: thread.awaiting, queued: thread.queued, unqueued: thread.unqueued }),

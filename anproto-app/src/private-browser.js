@@ -106,7 +106,7 @@ export async function privateThreads(author) {
       const root = t.model.draftWorkspace && t.model.messages.find(message => message.author === t.model.owner)
       const draftTitle = root && (privateDocument(t.model, root).current?.parsed.body || root.text).trim().split('\n')[0]
       summaries.push({
-        id, title: titleOf(t), unnamed: !t.peerName, name: draftTitle || t.model.title || (t.model.draftWorkspace ? 'Shared draft' : ''),
+        id, title: titleOf(t), unnamed: !t.peerName, name: t.model.draftTitle?.text || draftTitle || t.model.title || (t.model.draftWorkspace ? 'Shared draft' : ''),
         others: t.model.isGroup || others.length > 1 ? others : null,
         draftWorkspace: Boolean(t.model.draftWorkspace), closed: Boolean(t.model.draftClosed),
         peer: t.peer, conversation: others.length > 0, archived: Boolean(t.archived || t.model.draftClosed),

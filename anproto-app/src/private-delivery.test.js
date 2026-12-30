@@ -954,12 +954,17 @@ test('a late draft writer receives the current copy and edits the same draft', a
   await as(owner, author => app.sendMessage(author, id, {
     type: 'message-revision', target: root.id, editBase: root.id, writerGrant: root.id, text: 'Text for the late writer',
   }))
+  await as(owner, author => app.sendMessage(author, id, { type: 'title', text: 'Previous title' }))
+  await as(owner, author => app.sendMessage(author, id, { type: 'title', text: 'Current title' }))
   await as(owner, author => app.addPeople(author, id, [{ key: late.author }]))
   const request = (await poll(late))[0]
   assert.equal(request.draft, true)
   await accept(late, request)
   const { privateDocument } = await import('./private-events.js')
   const joined = await as(late, author => app.withThread(author, api => api.sync(id)))
+  assert.equal(joined.model.draftTitle.text, 'Current title')
+  assert.equal(JSON.stringify(joined.model).includes('Previous title'), false)
+  await assert.rejects(as(late, author => app.sendMessage(author, id, { type: 'title', text: 'Unauthorized title' })), /unavailable/)
   assert.deepEqual(joined.model.messages.map(({ id, text }) => [id, text]), [[root.id, 'Text for the late writer']])
   const document = privateDocument(joined.model, joined.model.messages[0])
   assert.deepEqual(document.versions.map(row => row.parsed.body), ['Text for the late writer'])
@@ -969,5 +974,6 @@ test('a late draft writer receives the current copy and edits the same draft', a
   }))
   const updated = await as(owner, author => app.withThread(author, api => api.sync(id)))
   assert.equal(privateDocument(updated.model, updated.model.messages[0]).current.parsed.body, 'Saved by the late writer')
+  assert.equal(updated.model.draftTitle.text, 'Current title')
   assert.equal(updated.model.messages[0].text, 'Initial shared text')
 })

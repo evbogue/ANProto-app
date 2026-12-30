@@ -354,8 +354,14 @@ try {
         } finally {
           await late.close()
         }
+        await page.getByRole('button', { name: 'Draft actions' }).click()
+        await page.getByRole('menuitem', { name: 'Rename draft' }).click()
+        const rename = page.getByRole('dialog', { name: 'Rename draft' })
+        await rename.getByRole('textbox', { name: 'Draft title' }).fill('Project notes')
+        await rename.getByRole('button', { name: 'Save title' }).click()
+        await guestPage.getByRole('heading', { name: 'Project notes', exact: true }).waitFor({ timeout: 20000 })
         await page.setViewportSize({ width: 390, height: 844 })
-        const draftHeader = page.getByRole('heading', { name: 'Edit from the late writer', exact: true }).locator('..').locator('..')
+        const draftHeader = page.getByRole('heading', { name: 'Project notes', exact: true }).locator('..').locator('..')
         const addWriters = draftHeader.getByRole('button', { name: 'Add writers', exact: true })
         const draftActions = draftHeader.getByRole('button', { name: 'Draft actions' })
         assert.equal(await addWriters.innerText(), '')

@@ -85,7 +85,7 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
         </div>
         <SheetDescription className="sr-only">Manage conversation members and devices.</SheetDescription>
       </SheetHeader>
-      {group && manage && <form className="flex items-end gap-2 px-4 pb-3" onSubmit={async (event) => {
+      {group && manage && !model.draftWorkspace && <form className="flex items-end gap-2 px-4 pb-3" onSubmit={async (event) => {
         event.preventDefault()
         if (await onRename(name.trim())) setName(null)
       }}>

@@ -387,7 +387,9 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     } else if (content.type === 'title') {
       if (!t.manager || typeof content.text !== 'string' || content.text.length > 80) throw denied()
       const at = tick(t)
-      content = { type: 'state', title: { text: content.text, at } }
+      content = t.model.draftWorkspace
+        ? { type: 'state', draftTitle: { text: content.text, at } }
+        : { type: 'state', title: { text: content.text, at } }
     } else if (content.type === 'leave') {
       if (t.manager) throw denied()
       const at = tick(t)

@@ -11,8 +11,9 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { Archive, CircleHelp, Ellipsis, Lock, Send, UserPlus, Users, X } from 'lucide-react'
+import { Archive, CircleHelp, Ellipsis, Lock, Pencil, Send, UserPlus, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { AuthorAvatar } from './AuthorAvatar'
 import { recordEmoji } from './emoji-history'
@@ -48,6 +49,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   const [writerPicker, setWriterPicker] = useState(null)
   const [addingWriters, setAddingWriters] = useState(false)
   const [draftHelp, setDraftHelp] = useState(false)
+  const [draftName, setDraftName] = useState(null)
   const [editing, setEditing] = useState(null)
   const [publicationTarget, setPublicationTarget] = useState(null)
   const [reply, setReply] = useState(draftEntry?.reply || null)
@@ -166,7 +168,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   const sharedRoot = thread?.model.draftWorkspace && thread.model.messages.find(message => message.author === thread.model.owner)
   const sharedTitle = sharedRoot && (privateDocument(thread.model, sharedRoot).current?.parsed.body || sharedRoot.text).trim().split('\n')[0]
   const heading = !thread ? 'Private conversation'
-    : thread.model.draftWorkspace ? sharedTitle || thread.model.title || 'Shared draft'
+    : thread.model.draftWorkspace ? thread.model.draftTitle?.text || sharedTitle || thread.model.title || 'Shared draft'
     : group ? thread.model.title || peopleNames(othersIn(thread, author).map(publicName)) || 'Private group'
     : thread.peer ? publicName(thread.peer) : personal ? thread.model.title : ''
   async function react(target, { emoji, active }) {
@@ -419,6 +421,9 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {canManageDraft && <DropdownMenuItem disabled={busy} onSelect={() => setDraftName(thread.model.draftTitle?.text || '')}>
+            <Pencil aria-hidden="true" />Rename draft
+          </DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => setDraftHelp(true)}>
             <CircleHelp aria-hidden="true" />About shared drafts
           </DropdownMenuItem>
@@ -428,6 +433,25 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
         </DropdownMenuContent>
       </DropdownMenu>}
       </header>
+      <Dialog open={draftName !== null} onOpenChange={open => { if (!open && !busy) setDraftName(null) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Rename draft</DialogTitle>
+            <DialogDescription>The title is visible to draft members. Leave it blank to use the first line.</DialogDescription>
+          </DialogHeader>
+          <form className="space-y-3" onSubmit={async event => {
+            event.preventDefault()
+            if (await send({ type: 'title', text: draftName.trim() })) setDraftName(null)
+          }}>
+            <label className="block space-y-1 text-sm">
+              <span>Draft title</span>
+              <Input autoFocus value={draftName ?? ''} maxLength={80} onChange={event => setDraftName(event.target.value)} />
+            </label>
+            <Button type="submit" disabled={busy}>Save title</Button>
+            {error && <p role="alert">{error}</p>}
+          </form>
+        </DialogContent>
+      </Dialog>
       <Dialog open={draftHelp} onOpenChange={setDraftHelp}>
         <DialogContent>
           <DialogHeader>
