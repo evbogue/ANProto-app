@@ -1,3 +1,4 @@
+import { validPrivateMedia } from './private-media.js'
 import { draftPartKey, newerDraft, validDraft, validDraftPart } from './draft-sync-state.js'
 import { activityRoomKind, mergeActivityEntries, validActivityEntries } from './activity-sync-state.js'
 import { isMessageHash } from '../../shared/client/protocol.js'
@@ -283,18 +284,21 @@ export function applyEvent(thread, from, event, id) {
   }
   if (event.type === 'queue' || event.type === 'unqueue') {
     if (!from.trusted || !queueKey.test(event.key)) return false
-    if (event.type === 'queue' && !validMessage(event.text)) return false
+    if (event.type === 'queue' && (event.media !== undefined || !validMessage(event.text))) return false
     if (event.type === 'queue') queue(thread, event.key, event)
     else unqueue(thread, event.key)
     return true
   }
   if (event.type === 'message') {
-    if (!validMessage(event.text) || (event.writers !== undefined && !validWriters(event.writers, author))) return false
+    const { text, media } = event
+    if (media === undefined ? !validMessage(text)
+      : thread.draftWorkspace || typeof text !== 'string' || text.length > privateMessageLimit || !validPrivateMedia(media)) return false
+    if (event.writers !== undefined && !validWriters(event.writers, author)) return false
     if (from.trusted && event.key) unqueue(thread, event.key)
     const existing = thread.messages.find(message => message.id === id)
     if (existing && !existing.draftBaseline) return false
     if (existing) thread.messages = thread.messages.filter(message => message !== existing)
-    thread.messages.push({ id, author, text: event.text, ...(event.writers?.length && { writers: event.writers }), reply: typeof event.reply === 'string' ? event.reply : null, at, n: ++thread.count })
+    thread.messages.push({ id, author, text, ...(media && { media }), ...(event.writers?.length && { writers: event.writers }), reply: typeof event.reply === 'string' ? event.reply : null, at, n: ++thread.count })
     thread.messages.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
   } else if (event.type === 'message-revision') {
     const { editBase, writerGrant } = event

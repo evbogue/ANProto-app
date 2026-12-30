@@ -1,6 +1,9 @@
 import { clearComposerDraft, newComposerDraft, readComposerDraft, saveComposerDraft } from './composer-drafts'
 import { FocusedWriting } from './FocusedWriting'
 import { PostBody } from './PostBody'
+import { DraftAttachmentsPreview, MediaAttachments, MediaPicker } from './MediaAttachments'
+import { PrivateAttachments } from './PrivateAttachments'
+import { packPrivateMedia, privateMediaBytes, privateMediaCount } from './private-media'
 import { ComposerAction } from './ComposerAction'
 import { PrivatePublicationDialog } from './PrivatePublicationDialog'
 import { publicationReview } from './private-publication'
@@ -47,6 +50,8 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   const localRevision = useRef(draftEntry?.revision)
   const [draftSaveFailed, setDraftSaveFailed] = useState(false)
   const [message, setMessage] = useState(draftEntry?.body || '')
+  const [attachments, setAttachments] = useState(draftEntry?.attachments || [])
+  const mediaInput = useRef(null)
   const [draftWriters, setDraftWriters] = useState(draftEntry?.writers || [])
   const [writerPicker, setWriterPicker] = useState(null)
   const [addingWriters, setAddingWriters] = useState(false)
@@ -61,16 +66,17 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
     draftKey.current = draftEntry.key
     localRevision.current = draftEntry.revision
     setMessage(draftEntry.body)
+    setAttachments(draftEntry.attachments || [])
     setReply(draftEntry.reply || null)
     setDraftWriters(draftEntry.writers || [])
   }, [draftEntry])
-  function saveInput(body, parent, writers) {
+  function saveInput(body, parent, writers, files = attachments) {
     if (!author || id === 'requests') return
-    if (!draftKey.current && !body.trim()) return
+    if (!draftKey.current && !body.trim() && !files.length) return
     const key = draftKey.current ||= newComposerDraft(author, 'private', id)
     const revision = crypto.randomUUID()
     localRevision.current = revision
-    void saveComposerDraft(key, { body, reply: parent, writers, revision })
+    void saveComposerDraft(key, { body, reply: parent, writers, attachments: files, revision })
       .then(() => setDraftSaveFailed(false)).catch(() => setDraftSaveFailed(true))
   }
   async function closeInput(status) {
@@ -94,6 +100,16 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   const composerCard = useRef(null)
   const focusedComposer = useRef(false)
   const canCompose = Boolean(thread?.ready && !thread.blockedEpoch && !thread.model.draftClosed)
+  const canAttach = Boolean(thread?.ready && !thread.model.draftWorkspace && !(start && !start.ticket))
+  const hasDraft = Boolean(message.trim() || attachments.length)
+  const sendDisabled = sending || !canCompose || !hasDraft || (attachments.length > 0 && !canAttach)
+  const mediaProps = {
+    attachments, disabled: !canCompose || sending, totalLimit: privateMediaBytes, maxFiles: privateMediaCount,
+    onChange: files => {
+      setAttachments(files)
+      saveInput(message, reply, draftWriters, files)
+    },
+  }
   useEffect(() => {
     if (!canCompose || !composer.current || focusedComposer.current || !matchMedia('(pointer: fine)').matches) return
     focusedComposer.current = true
@@ -193,7 +209,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
     } catch (e) { toast.error(e.message) }
   }
   async function submit() {
-    if (sending || !message.trim()) return
+    if (sendDisabled) return
     if (message.length > privateMessageLimit) {
       setError(`Messages can be up to ${privateMessageLimit.toLocaleString()} characters. Shorten your message and try again.`)
       return
@@ -201,10 +217,16 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
     setSending(true)
     setError('')
     try {
-      setThread(await sendMessage(author, id, { type: 'message', text: message, reply: reply?.id, ...(chosenWriters.length && { writers: chosenWriters }) }))
+      const media = attachments.length ? await packPrivateMedia(attachments) : undefined
+      setThread(await sendMessage(author, id, {
+        type: 'message', text: message, reply: reply?.id,
+        ...(chosenWriters.length && { writers: chosenWriters }),
+        ...(media && { media }),
+      }))
       jumpToLatest()
       await closeInput('sent').catch(() => setDraftSaveFailed(true))
       setMessage('')
+      setAttachments([])
       setDraftWriters([])
       setReply(null)
       return true
@@ -497,6 +519,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
         {recoverable.map((item) => {
           const key = item.id || item.key
           return <div key={key} className="space-y-2">
+            {item.media?.length > 0 && <PrivateAttachments media={item.media} />}
             <Textarea readOnly value={item.text} aria-label="Unsent message text" rows={4} />
             <Button variant="outline" size="sm" onClick={async () => {
               try {
@@ -595,7 +618,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
                     const publication = publicationReview(thread.model, m, document)
                     const isOwner = m.author === author
                     const reviewing = publication.proposal?.writers.includes(author) || (isOwner && publication.proposal)
-                    const canReview = !publication.published && (isOwner || reviewing)
+                    const canReview = !publication.published && (base?.parsed.body || m.text).trim() && (isOwner || reviewing)
                     const canEdit = canEditDocument(m, policy, author) && (isOwner || eligible.includes(author))
                     const canManage = isOwner && (eligible.length > 0 || Boolean(policy?.parsed.writers.length))
                     return [...noticesAt(index), <li key={m.id}>
@@ -637,11 +660,11 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
                 <Card size="sm" className="gap-2">
                   <CardContent className="space-y-2">
                     {draftSaveFailed && <p role="alert" className="text-sm text-destructive">Could not save this draft.</p>}
-                    {message.trim() && <div className="flex items-center justify-between gap-2">
+                    {hasDraft && <div className="flex items-center justify-between gap-2">
                       <p className="text-xs text-muted-foreground">Only you until you send</p>
                       <Button size="sm" variant="ghost" disabled={sending} onClick={() => {
                         void closeInput('deleted').then(() => {
-                          setMessage(''); setReply(null); setDraftWriters([])
+                          setMessage(''); setAttachments([]); setReply(null); setDraftWriters([])
                         }).catch(() => setDraftSaveFailed(true))
                       }}>Discard draft</Button>
                     </div>}
@@ -658,19 +681,26 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
                         event.preventDefault()
                         submit()
                       }} />
+                    {(canAttach || attachments.length > 0) && <MediaAttachments {...mediaProps} input={mediaInput} />}
                   </CardContent>
                   <CardFooter className="justify-between gap-3 bg-transparent py-0">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="shrink-0 text-muted-foreground" title="Encrypted"><Lock aria-hidden="true" className="size-3.5" /><span className="sr-only">Encrypted</span></span>
                       <FocusedWriting {...messageTextProps} field={composer} disabled={!canCompose || sending} committing={sending}
-                        action={{ label: 'Send message', icon: Send, disabled: !canCompose || !message.trim(), run: submit }}
-                        preview={error && <><PostBody body={message.trim()} quiet /><p role="alert" className="text-destructive">{error}</p></>} />
+                        media={canAttach || attachments.length > 0 ? { ...mediaProps, pickerDisabled: !canAttach } : undefined}
+                        action={{ label: 'Send message', icon: Send, disabled: sendDisabled, run: submit }}
+                        preview={(error || attachments.length > 0) && <>
+                          <PostBody body={message.trim()} quiet />
+                          {attachments.length > 0 && <DraftAttachmentsPreview attachments={attachments} />}
+                          {error && <p role="alert" className="text-destructive">{error}</p>}
+                        </>} />
+                      {canAttach && <MediaPicker input={mediaInput} disabled={mediaProps.disabled} />}
                       {!thread.model.draftWorkspace && draftEligible.length > 0 && <ComposerAction icon={UserPlus}
                         label={chosenWriters.length ? 'Manage writers' : 'Add writers'} disabled={!canCompose || sending}
                         className={chosenWriters.length ? 'text-primary' : undefined}
                         onClick={() => setWriterPicker({ eligible: draftEligible, initial: chosenWriters })} />}
                     </div>
-                    <Button disabled={sending || !canCompose || !message.trim()} aria-label="Send message" onClick={submit}><Send aria-hidden="true" />Send</Button>
+                    <Button disabled={sendDisabled} aria-label="Send message" onClick={submit}><Send aria-hidden="true" />Send</Button>
                   </CardFooter>
                 </Card>
                 </div>

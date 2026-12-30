@@ -10,6 +10,7 @@ import { ActivityPanel } from './ActivityPanel'
 import { MessageAuthorHeader } from './MessageAuthorHeader'
 import { permalinkHref } from './messages'
 import { PostBody } from './PostBody'
+import { PrivateAttachments } from './PrivateAttachments'
 import { ReactionStrip } from './ReactionStrip'
 import { ReplyContext } from './ReplyContext'
 import { ReactButton } from './SocialActions'
@@ -54,6 +55,7 @@ export function PrivateMessage({ message, document, nameFor, name, image, profil
         <CardContent>
           {replyContext && <div className="reply-context-below mb-2"><ReplyContext context={replyContext} /></div>}
           {editForm || <PostBody body={current?.parsed.body || message.text} quiet />}
+          {message.media?.length > 0 && <PrivateAttachments media={message.media} />}
           {!waiting && <ReactionStrip profiles={profiles} post={post} activity={activity} identity={identity} composeDisabled={disabled}
             onInteract={(_post, operation) => onReact(message, operation)} onDetails={(_trigger, emoji) => setDetails({ emoji })} />}
         </CardContent>

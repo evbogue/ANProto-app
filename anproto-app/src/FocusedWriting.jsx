@@ -8,6 +8,7 @@ import { ComposerAction } from './ComposerAction'
 import { MediaAttachments, MediaPicker } from './MediaAttachments'
 
 export function FocusedWriting({ field, disabled, preview, action, committing, media, onExitPreview, ...textProps }) {
+  const { pickerDisabled, ...attachmentProps } = media || {}
   const [open, setOpen] = useState(false)
   const [previewing, setPreviewing] = useState(false)
   const mediaInput = useRef(null)
@@ -49,7 +50,7 @@ export function FocusedWriting({ field, disabled, preview, action, committing, m
         }}>
         <header className="mx-auto flex w-full max-w-3xl justify-end gap-2">
           <DialogTitle className="sr-only">Distraction-free writing</DialogTitle>
-          {media && <MediaPicker input={mediaInput} disabled={media.disabled} />}
+          {media && <MediaPicker input={mediaInput} disabled={media.disabled || pickerDisabled} />}
           <ComposerAction label={previewing ? 'Back to editing' : 'Preview'} icon={previewing ? Pencil : Eye}
             disabled={committing} onClick={() => {
               if (previewing) {
@@ -81,7 +82,7 @@ export function FocusedWriting({ field, disabled, preview, action, committing, m
           <Textarea {...textProps} ref={editor} hidden={previewing}
             className="mx-auto min-h-0 w-full max-w-3xl flex-1 resize-none rounded-none border-0 bg-transparent px-0 py-2 text-base leading-relaxed shadow-none focus-visible:ring-0 dark:bg-transparent md:text-lg [&[hidden]]:hidden" />
           {media && <div className="mx-auto max-h-[35%] w-full max-w-3xl shrink-0 overflow-y-auto has-[ul,p]:border-t has-[ul,p]:pt-2">
-            <MediaAttachments {...media} input={mediaInput} showList={!previewing} />
+            <MediaAttachments {...attachmentProps} input={mediaInput} showList={!previewing} />
           </div>}
         </div>
       </DialogContent>

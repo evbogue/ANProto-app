@@ -69,7 +69,7 @@ export function MediaPicker({ input, disabled }) {
   )
 }
 
-export function MediaAttachments({ attachments, onChange, input, disabled, showList = true }) {
+export function MediaAttachments({ attachments, onChange, input, disabled, showList = true, totalLimit = Infinity, maxFiles = Infinity }) {
   const photos = attachments.filter(({ file }) => isPhoto(file))
   const [error, setError] = useState('')
   return (
@@ -78,15 +78,19 @@ export function MediaAttachments({ attachments, onChange, input, disabled, showL
         onChange={event => {
           const added = []
           const problems = []
+          let total = attachments.reduce((size, { file }) => size + file.size, 0)
           let hasPlayable = attachments.some(({ file }) => !isPhoto(file))
           for (const file of event.target.files) {
             const playable = !isPhoto(file)
-            const limit = playable ? MAX_MEDIA_BYTES : maxPhotoBytes
+            const limit = Math.min(totalLimit, playable ? MAX_MEDIA_BYTES : maxPhotoBytes)
             if (!DEFAULT_MEDIA_MIME.has(file.type)) problems.push(`${file.name} is not a supported photo, audio, or video format.`)
             else if (!file.size) problems.push(`${file.name} is empty.`)
             else if (file.size > limit) problems.push(`${file.name} is ${formatBytes(file.size)}. The limit is ${formatBytes(limit)}.`)
+            else if (attachments.length + added.length >= maxFiles) problems.push(`${file.name} was not added. You can attach up to ${maxFiles} files.`)
+            else if (file.size + total > totalLimit) problems.push(`${file.name} was not added. Attachments can total up to ${formatBytes(totalLimit)}.`)
             else if (playable && hasPlayable) problems.push(`${file.name} was not added. A post can have one audio or video file.`)
             else {
+              total += file.size
               hasPlayable ||= playable
               added.push({ id: crypto.randomUUID(), file, alt: '' })
             }

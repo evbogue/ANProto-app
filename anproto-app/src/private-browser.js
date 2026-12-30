@@ -469,6 +469,7 @@ export async function sendMessage(author, id, event) {
       await db.put('threads', t, id)
     }
     if (waiting(t)) {
+      if (event.media !== undefined) throw Error('You can send attachments once the recipient has been invited.')
       if (event.type === 'message-revision' || event.writers?.length) throw Error('Writer access is available when the recipient joins.')
       return api.send(id, { ...event, type: 'queue', key: queueKey() })
     }

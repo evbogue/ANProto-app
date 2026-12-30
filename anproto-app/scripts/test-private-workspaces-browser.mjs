@@ -230,6 +230,37 @@ try {
       await guestPage.getByText('After QR approval', { exact: true }).waitFor()
 
       if (width === 1200) {
+        const photo = {
+          name: 'private-fixture.png', mimeType: 'image/png', buffer: Buffer.alloc(384 * 1024),
+        }
+        Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXGQAAAAASUVORK5CYII=', 'base64').copy(photo.buffer)
+        await page.getByRole('button', { name: 'Open distraction-free writing' }).click()
+        const attachmentWriting = page.getByRole('dialog', { name: 'Distraction-free writing' })
+        const chooser = page.waitForEvent('filechooser')
+        await attachmentWriting.getByRole('button', { name: 'Attach media' }).click()
+        await (await chooser).setFiles(photo)
+        await attachmentWriting.getByRole('textbox', { name: 'Alt text for photo 1' }).fill('Private fixture photo')
+        await attachmentWriting.getByRole('button', { name: 'Return to composer' }).click()
+        await page.reload()
+        await page.getByRole('button', { name: 'Remove private-fixture.png' }).waitFor()
+        await page.getByRole('button', { name: 'Open distraction-free writing' }).click()
+        await attachmentWriting.getByRole('button', { name: 'Preview', exact: true }).click()
+        await attachmentWriting.getByRole('img', { name: 'Private fixture photo' }).waitFor()
+        const relayWrite = page.waitForRequest(req => req.method() === 'POST' &&
+          new URL(req.url()).pathname.startsWith('/api/private-threads/'), { timeout: 8000 })
+        await attachmentWriting.getByRole('button', { name: 'Send message' }).click()
+        const payload = (await relayWrite).postData()
+        assert.ok(payload.includes('"envelope"'))
+        assert.ok(!payload.includes(photo.name) && !payload.includes(photo.buffer.toString('base64')))
+        await attachmentWriting.waitFor({ state: 'hidden' })
+        const received = guestPage.getByRole('button', { name: photo.name, exact: true })
+        await received.waitFor()
+        const download = guestPage.waitForEvent('download')
+        await received.click()
+        const saved = await download
+        assert.equal(saved.suggestedFilename(), photo.name)
+        assert.deepEqual(await readFile(await saved.path()), photo.buffer)
+        assert.equal(posts.length, initialPostCount)
         await send(page, 'Long conversation history\n' + 'Earlier line\n'.repeat(75))
         if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
         await page.getByRole('button', { name: 'New draft', exact: true }).click()
