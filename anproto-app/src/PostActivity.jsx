@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, ArrowLeft, ArrowUpRight, CheckCheck, Mail, MailOpen, MessageSquare, Quote, Repeat2 } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeft, ArrowUpRight, CheckCheck, FolderArchive, Mail, MailOpen, MessageSquare, Quote, Repeat2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { human } from '../../shared/client/ui/format.js'
 import { replyExcerpt } from '../../shared/client/ui/reply-preview.js'
 import { authorName, socialHref } from './messages'
@@ -141,6 +142,15 @@ function ActivityRow({ kind, unread, onRead, onSwipeArchive, children }) {
   </li>
 }
 
+function ActivityAction({ label, description, disabled, onClick, children }) {
+  const button = <Button size="icon-lg" variant="ghost" className="size-11"
+    aria-label={label} disabled={disabled} onClick={onClick}>{children}</Button>
+  return <Tooltip>
+    <TooltipTrigger asChild>{disabled ? <span className="inline-flex">{button}</span> : button}</TooltipTrigger>
+    <TooltipContent sideOffset={4}>{description}</TooltipContent>
+  </Tooltip>
+}
+
 export function PostActivity({ edits, profiles, identity, activity, loading, swipeToArchive = false }) {
   const [limit, setLimit] = useState(20)
   const [showArchived, setShowArchived] = useState(false)
@@ -149,28 +159,33 @@ export function PostActivity({ edits, profiles, identity, activity, loading, swi
   const visible = showArchived ? archivedItems : items
   if (!identity) return <p>Choose a profile to see activity on your posts.</p>
   return <section aria-labelledby="activity-heading" className="space-y-3">
-    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-      <div className="flex items-baseline gap-2">
-        <h2 id="activity-heading" ref={heading} tabIndex={-1} className="text-xl font-semibold">
-          {showArchived ? 'Archived activity' : 'Activity'}
-        </h2>
-        {!showArchived && unread > 0 && <span className="text-sm text-muted-foreground" role="status">{unread} unread</span>}
-      </div>
-      <div className="flex flex-wrap items-center sm:gap-1">
-        {showArchived
-          ? <Button size="sm" variant="ghost" className="min-h-11" disabled={!archivedItems.length} onClick={restoreAll}><ArchiveRestore /> Restore all</Button>
-          : <>
-            <Button size="sm" variant="ghost" className="min-h-11 px-1.5 sm:px-2.5" aria-label="Mark all as read" disabled={!unread} onClick={markAll}>
-              <CheckCheck /> <span className="sm:hidden">Mark all read</span><span className="hidden sm:inline">Mark all as read</span>
-            </Button>
-            <Button size="sm" variant="ghost" className="min-h-11 px-1.5 sm:px-2.5" disabled={!canArchive} onClick={archiveRead}><Archive /> Archive read</Button>
-          </>}
-        <Button size="sm" variant="ghost" className="min-h-11 px-1.5 sm:px-2.5"
-          onClick={() => { setShowArchived(!showArchived); setLimit(20) }}>
-          {showArchived ? <><ArrowLeft /> Back to activity</> : 'Archived'}
-        </Button>
-      </div>
-    </header>
+    <h2 id="activity-heading" ref={heading} tabIndex={-1} className="sr-only">
+      {showArchived ? 'Archived activity' : 'Activity'}
+    </h2>
+    {!showArchived && <span className="sr-only" role="status">{unread} unread</span>}
+    <div role="group" aria-label="Activity actions" className="flex justify-end gap-0.5 text-muted-foreground">
+      {showArchived
+        ? <ActivityAction label="Restore all" description="Restore all archived activity" disabled={!archivedItems.length} onClick={restoreAll}>
+          <ArchiveRestore />
+        </ActivityAction>
+        : <>
+          <ActivityAction label="Mark all as read" description="Mark every notification as read" disabled={!unread} onClick={markAll}>
+            <CheckCheck />
+          </ActivityAction>
+          <ActivityAction label="Archive read" description="Move read notifications to the archive" disabled={!canArchive} onClick={archiveRead}>
+            <Archive />
+          </ActivityAction>
+        </>}
+      <ActivityAction label={showArchived ? 'Back to activity' : 'Archived'}
+        description={showArchived ? 'Back to activity' : 'View archived activity'}
+        onClick={() => {
+          setShowArchived(!showArchived)
+          setLimit(20)
+          heading.current?.focus({ preventScroll: true })
+        }}>
+        {showArchived ? <ArrowLeft /> : <FolderArchive />}
+      </ActivityAction>
+    </div>
     {!visible.length && !loading && <p className="rounded-xl border px-4 py-5 text-muted-foreground">
       {showArchived ? 'No archived activity here.' : 'You’re all caught up.'}
     </p>}

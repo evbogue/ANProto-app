@@ -886,8 +886,8 @@ try {
       await publish(other, '', {name:'Reader',type:'repost',active:true,target:quote.id})
       await publish(other, 'A useful discussion', {name:'Reader',type:'quote',target:quote.id})
       await page.goto(origin + '/app')
-      const tabs = page.getByRole('group', {name:'Social feed',exact:true})
-      await tabs.getByRole('button', {name:'Activity'}).click()
+      const tabs = page.getByRole('tablist', {name:'Social feed',exact:true})
+      await tabs.getByRole('tab', {name:'Activity'}).click()
       const activity = page.getByRole('list', {name:'Post activity'})
       const reactions = activity.locator('[data-activity-kind=reaction]')
       await reactions.filter({hasText:'❤️'}).waitFor({timeout:8000})
@@ -939,8 +939,8 @@ try {
       await reactToQuote('🎉', true)
       await page.reload()
       await activity.locator('[data-unread=true]').filter({hasText:'🎉'}).waitFor({timeout:8000})
-      await tabs.getByRole('button', {name:'Everyone'}).click()
-      await tabs.getByRole('button', {name:'Everyone', pressed:true}).waitFor()
+      await tabs.getByRole('tab', {name:'Everyone'}).click()
+      await tabs.getByRole('tab', {name:'Everyone', selected:true}).waitFor()
       // A slow confirmation must not leave the already staged post in Preview.
       const text = 'Watching: https://youtu.be/abcdefghijk?t=2m'
       const inlineEditor = page.getByRole('textbox', { name: 'Message', exact: true })

@@ -2,6 +2,7 @@ import { canEditDocument, writerLimit } from '../../shared/client/document-revis
 import { useActivity } from './hooks/use-activity'
 import { recordEmoji } from './emoji-history'
 import { PostActivity } from './PostActivity'
+import { FeedTabs } from './FeedTabs'
 import { countThreadReplies } from '../../shared/client/thread-count.js'
 import { isOperation } from '../../shared/client/interactions.js'
 import { offerFirstPostNotifications } from './PostNotifications'
@@ -937,29 +938,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
 
   const loading = bootstrapping ? bootstrap.more && !pageablePosts.length && !bootstrap.failure
     : headsOnly ? !loaded : (!loaded && !recentReady) || (!route && !recentReady)
-  return (
-    <div className="space-y-5">
-      {(!route || showingActivity) && <div className="flex flex-wrap items-center gap-2">
-        <div role="group" aria-label="Social feed" className="flex gap-1">
-          {['Everyone', 'Following', ...(identity ? ['Activity'] : [])].map(label => {
-            const selected = showingActivity ? label === 'Activity' : label === view
-            return <Button key={label} size="sm" aria-pressed={selected}
-              variant={selected ? 'secondary' : 'ghost'} onClick={() => {
-                if (label === 'Activity') location.hash = 'activity'
-                else {
-                  setView(label)
-                  if (showingActivity) location.hash = ''
-                }
-              }}>{label}
-                {label === 'Activity' && inbox.unread > 0 && <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">
-                  {inbox.unread > 99 ? '99+' : inbox.unread}<span className="sr-only"> unread {inbox.unread === 1 ? 'item' : 'items'}</span>
-                </span>}
-              </Button>
-          })}
-        </div>
-        {!showingActivity && <ChoosePeople {...{ authors, profiles, messages, latestActivity, identity, moderation, follows, choose }}
-          onOpen={() => setView('Following')} />}
-      </div>}
+  const content = <>
       {!route && pendingCount > 0 && (
         <div className="sticky top-12 z-10 flex justify-center py-2">
           <Button size="sm" onClick={showNewPosts}>
@@ -1124,6 +1103,20 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, hash, name
           actions={[{ label: writerPicker.post ? 'Publish' : 'Done', allowEmpty: true, run: saveWriters }]}
           onClose={() => setWriterPicker(null)} />
       )}
-    </div>
-  )
+  </>
+  if (route && !showingActivity) return <div className="space-y-5">{content}</div>
+  // Keep the Activity deep link available without a signed-in identity.
+  if (showingActivity && !identity) return content
+  return <FeedTabs value={showingActivity ? 'Activity' : view} showActivity={Boolean(identity)} unread={inbox.unread}
+    onValueChange={label => {
+      if (label === 'Activity') location.hash = 'activity'
+      else {
+        setView(label)
+        if (showingActivity) location.hash = ''
+      }
+    }}
+    actions={!showingActivity && <ChoosePeople {...{ authors, profiles, messages, latestActivity, identity, moderation, follows, choose }}
+      onOpen={() => setView('Following')} />}>
+    {content}
+  </FeedTabs>
 }
