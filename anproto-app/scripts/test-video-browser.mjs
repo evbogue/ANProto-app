@@ -103,10 +103,17 @@ try {
   const modal = page.getByRole('dialog', { name: 'New post' })
   await modal.locator('input[type=file]').setInputFiles({ name: 'broken.avi', mimeType: 'video/x-msvideo', buffer: Buffer.from('avi') })
   await modal.getByText('broken.avi is not a supported photo, audio, or video format.').waitFor()
+  const editor = modal.getByRole('textbox').first()
+  await editor.fill('Before the video\n\nAfter the video')
+  await editor.evaluate(field => field.setSelectionRange('Before the video'.length, 'Before the video'.length))
   await modal.locator('input[type=file]').setInputFiles(file)
-  await modal.getByRole('textbox').first().fill('A long video')
   await modal.getByRole('button', { name: 'Preview', exact: true }).click()
   await modal.getByRole('button', { name: 'Skip', exact: true }).click()
+  await modal.locator('video').waitFor()
+  assert.deepEqual(await modal.locator('p, video').evaluateAll(nodes => nodes
+    .map(node => node.tagName === 'VIDEO' ? 'Player' : node.textContent.trim())
+    .filter(value => ['Before the video', 'Player', 'After the video'].includes(value))),
+  ['Before the video', 'Player', 'After the video'])
   // Hold the upload part way through, then close the tab.
   const holdAfter = Math.floor(total / 3)
   let started = 0
@@ -135,6 +142,7 @@ try {
   const { ids } = await (await fetch(relay.origin + '/records/sync?recent=1')).json()
   const id = ids.at(-1)
   const { records: [record] } = await (await fetch(relay.origin + '/records/sync?id=' + encodeURIComponent(id))).json()
+  assert.match(record.content, /Before the video\n+\[Play video\]\(\/#.{43}\)\n+After the video/)
   assert.equal(/^poster: .*\/#[A-Za-z0-9_-]{43}/m.test(record.content), !blankPoster, 'only a real picture is signed as the poster')
   if (blankPoster) {
     // The author's browser has history: here a leftover upload whose copy is
@@ -161,6 +169,9 @@ try {
   await author.close()
 
   const webID = id.replaceAll('+', '-').replaceAll('/', '_').replace(/=$/, '')
+  const response = await fetch(origin + '/' + webID)
+  const html = await response.text()
+  assert.match(html, /Before the video[\s\S]*?<video controls[\s\S]*?After the video/)
   const videoID = /^andfs: (\S+)/m.exec(record.content)[1]
   // Playback never depends on the service worker, so readers run without one.
   for (const serverHasFile of [true, false]) {
@@ -176,6 +187,12 @@ try {
     if (blankReader) await page.addInitScript(noVideoDrawing)
     await page.goto(origin + '/#' + id)
     const start = () => page.getByRole('button', { name: /^Play .*MB$/ }).first()
+    await start().waitFor()
+    assert.deepEqual(await page.locator('.preview-post-body p, .preview-post-body .media-post').evaluateAll(nodes => nodes
+      .map(node => node.matches('.media-post') ? 'Player' : node.textContent.trim())
+      .filter(value => ['Before the video', 'Player', 'After the video'].includes(value))),
+    ['Before the video', 'Player', 'After the video'])
+    console.log('The published video stays between paragraphs in the app and signed-out view.')
     const status = text => page.locator('.media-status', { hasText: text }).waitFor({ timeout: 60000 })
     const playing = () => page.waitForFunction(() => document.querySelector('.media-post > video')?.currentTime > 0.5, null, { timeout: 60000 })
     const source = () => page.locator('.media-post > video').getAttribute('src')
@@ -255,8 +272,6 @@ try {
     await reader.close()
   }
 
-  const response = await fetch(origin + '/' + webID)
-  const html = await response.text()
   const preview = /<meta property="og:image" content="([^"]+)"/.exec(html)[1]
   // Set FFMPEG_PATH to check the server's own still for a post without a poster.
   if (!blankPoster || process.env.FFMPEG_PATH) {

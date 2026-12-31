@@ -5,6 +5,7 @@ import { sendAcceptance } from './merge-acceptance.js'
 import { imageMime } from '../../shared/client/ui/image-source.js'
 import { createAndFSMediaClient, describeAndFSFile, isAndFSPlayableMedia } from '../../shared/client/andfs.js'
 import { createVideoPoster } from './video-poster.js'
+import { draftMediaLayout } from './draft-media-layout.js'
 import { apdsAndFS, MAX_MANIFEST } from '../../shared/vendor/andfs/andfs.js'
 import { saveIdentityBackupFile, validateIdentityBackup } from '../../shared/client/core/identity-backup.js'
 import { createArtifactSession } from '../../shared/client/runtime/artifact-session.js'
@@ -508,9 +509,9 @@ export async function acceptGitProposal(hosted, expectedKey, repository, fields)
 
 async function saveAttachments(attachments, store, author) {
   const files = await openLocalFiles()
-  const images = []
+  const references = new Map()
   let playable
-  for (const { file, alt } of attachments) {
+  for (const { id, file, alt } of attachments) {
     let media
     try {
       media = await stageMedia(file, files, store, author)
@@ -518,15 +519,16 @@ async function saveAttachments(attachments, store, author) {
       throw new Error(`Could not save ${file.name}. ${error.message}`)
     }
     if (media.type !== 'image') {
-      playable = media
+      playable = { id, media }
       const poster = media.type === 'video' && await createVideoPoster(file)
-      if (poster) playable = { ...media, poster: (await stageMedia(poster, files, store, author)).media_url }
+      if (poster) playable.media = { ...media, poster: (await stageMedia(poster, files, store, author)).media_url }
+      references.set(id, `[Play ${media.type}](${media.media_url})`)
       continue
     }
     const label = alt.trim().replace(/[&\\[\]]/g, char => '&#' + char.charCodeAt(0) + ';')
-    images.push(`![${label}](${media.media_url})`)
+    references.set(id, `![${label}](${media.media_url})`)
   }
-  return { images: images.join('\n'), playable }
+  return { references, playable }
 }
 
 export async function publishPost(hosted, expectedKey, body, metadata, { editPost, editPolicy, attachments = [], onStaged, profile, fallbackProfile, localReceiptKey } = {}) {
@@ -542,14 +544,25 @@ export async function publishPost(hosted, expectedKey, body, metadata, { editPos
     if (!author) throw new Error('Choose a public key before publishing.')
     if (author !== expectedKey) throw new Error('The identity changed. Reload before publishing.')
     await restorePublishingHead(hosted, author, { apds, session, store })
-    if ((profile?.photo || attachments.length) && (await store.get('outbox'))?.length) {
+    const layout = draftMediaLayout(body, attachments)
+    const activeAttachments = attachments.filter(item => layout.placed.has(item.id) || !item.positioned)
+    if ((profile?.photo || activeAttachments.length) && (await store.get('outbox'))?.length) {
       throw Error('Retry the pending publication before uploading media.')
     }
     if (profile) metadata = await withProfilePhoto({ ...metadata, ...profile.metadata }, profile.photo, store, author)
-    if (attachments.length) {
-      const { images, playable } = await saveAttachments(attachments, store, author)
-      body = [body, images, playable?.media_url].filter(Boolean).join('\n\n')
-      if (playable) metadata = { ...metadata, ...playable }
+    if (activeAttachments.length) {
+      const { references, playable } = await saveAttachments(activeAttachments, store, author)
+      const positioned = layout.parts.map(part => part.attachment
+        ? '\n\n' + references.get(part.attachment.id) + '\n\n'
+        : part.text).join('').trim()
+      const trailing = layout.trailing.map(item => item.id === playable?.id
+        ? playable.media.media_url : references.get(item.id))
+      body = [positioned, trailing.join('\n\n')].filter(Boolean).join('\n\n')
+      if (playable) metadata = { ...metadata, ...playable.media }
+      if (layout.placed.size) metadata = { ...metadata,
+        media_inline: layout.placed.has(playable?.id) ? 'playable' : 'images' }
+    } else {
+      body = layout.parts.map(part => part.text).join('')
     }
     if (localReceiptKey) return session.publish(body, metadata, onStaged, fallbackProfile, localReceiptKey)
     return publishSocial(session, store, author, body, metadata, onStaged, fallbackProfile)

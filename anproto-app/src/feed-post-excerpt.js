@@ -16,7 +16,7 @@ const unitText = unit => unit.br ? ' ' : unit.literal ? unit.text : plainTextEnt
 
 // Truncate the parsed model, never Markdown source. Keep inline wrappers,
 // quote/list hierarchy, and safe link targets for the normal renderer.
-export function feedPostExcerpt(body) {
+export function feedPostExcerpt(body, { preserveMediaOrder = false } = {}) {
   if (!body || body.length <= feedPostLimit) return null
   const blocks = parseMessageBody(body)
   const media = []
@@ -27,6 +27,7 @@ export function feedPostExcerpt(body) {
 
   function clip(block) {
     if (block.images) {
+      if (preserveMediaOrder) return truncated ? null : block
       media.push(block)
       return null
     }

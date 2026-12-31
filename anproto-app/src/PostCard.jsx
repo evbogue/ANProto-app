@@ -269,7 +269,9 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
 function FeedPostBody({ body, attachment }) {
   const id = useId()
   const [expanded, setExpanded] = useState(false)
-  const excerpt = useMemo(() => feedPostExcerpt(attachmentDisplayBody({ ...attachment, body })), [body, attachment])
+  const excerpt = useMemo(() => feedPostExcerpt(attachmentDisplayBody({ ...attachment, body }), {
+    preserveMediaOrder: Boolean(attachment?.media_inline),
+  }), [body, attachment])
   if (!excerpt) return <PostBody body={body} attachment={attachment} />
   return (
     <>

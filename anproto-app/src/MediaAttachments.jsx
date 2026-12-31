@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { insertAttachmentReferences, removeAttachmentReference } from './draft-media-layout'
 import { AudioLines, Film, Paperclip, X } from 'lucide-react'
 import { createImageGallery } from '../../shared/client/ui/image-gallery.js'
 import { DEFAULT_MEDIA_MIME, playableBlob, MAX_MEDIA_BYTES } from '../../shared/client/andfs.js'
@@ -69,7 +71,7 @@ export function MediaPicker({ input, disabled }) {
   )
 }
 
-export function MediaAttachments({ attachments, onChange, input, disabled, showList = true, totalLimit = Infinity, maxFiles = Infinity }) {
+export function MediaAttachments({ attachments, onChange, input, editor, disabled, showList = true, totalLimit = Infinity, maxFiles = Infinity }) {
   const photos = attachments.filter(({ file }) => isPhoto(file))
   const [error, setError] = useState('')
   return (
@@ -96,7 +98,20 @@ export function MediaAttachments({ attachments, onChange, input, disabled, showL
             }
           }
           event.target.value = ''
-          if (added.length) onChange([...attachments, ...added])
+          if (added.length) {
+            const field = editor?.current
+            if (field) {
+              const { body, caret } = insertAttachmentReferences(field.value, field.selectionStart, added)
+              if (field.maxLength >= 0 && body.length > field.maxLength) {
+                problems.push('Shorten the draft to make room for the attachment references.')
+              } else {
+                const next = added.map(item => ({ ...item, positioned: true }))
+                flushSync(() => onChange([...attachments, ...next], body))
+                if (!field.hidden) field.focus({ preventScroll: true })
+                field.setSelectionRange(caret, caret)
+              }
+            } else onChange([...attachments, ...added])
+          }
           setError(problems.join(' '))
         }} />
       {error && <p role="alert" className="break-words text-sm text-destructive">{error}</p>}
@@ -115,7 +130,11 @@ export function MediaAttachments({ attachments, onChange, input, disabled, showL
                       item.id === attachment.id ? { ...item, alt: event.target.value } : item))} />}
                 </div>
                 <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${attachment.file.name}`}
-                  disabled={disabled} onClick={() => onChange(attachments.filter(item => item.id !== attachment.id))}><X /></Button>
+                  disabled={disabled} onClick={() => {
+                    const field = editor?.current
+                    const body = field ? removeAttachmentReference(field.value, attachment.id) : undefined
+                    onChange(attachments.filter(item => item.id !== attachment.id), body)
+                  }}><X /></Button>
               </li>
             )
           })}

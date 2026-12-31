@@ -169,10 +169,45 @@ try {
   try {
     const page = await firstContext.newPage()
     await page.goto(origin + '/app')
+    const prose = 'Opening paragraph\n\nMiddle paragraph\n\nClosing paragraph'
+    const photo = {
+      name: 'first.png', mimeType: 'image/png',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXGQAAAAASUVORK5CYII=', 'base64'),
+    }
+    async function attach(scope, file) {
+      const chooser = page.waitForEvent('filechooser')
+      await scope.getByRole('button', { name: 'Attach media' }).click()
+      await (await chooser).setFiles(file)
+    }
+    const inline = page.getByRole('textbox', { name: 'Message', exact: true })
+    await inline.fill(prose)
+    await inline.evaluate(field => field.setSelectionRange('Opening paragraph'.length, 'Opening paragraph'.length))
+    await attach(page, photo)
+    await page.getByRole('textbox', { name: 'Alt text for photo 1' }).fill('First photo')
+    const firstMarker = (await inline.inputValue()).match(/\[first\.png\]\(attachment:[^)]+\)/)[0]
+    assert.match(await inline.inputValue(), /^Opening paragraph\n+\[first\.png\].*\n+Middle paragraph/s)
     await page.getByRole('button', { name: 'Open distraction-free writing' }).click()
     const writing = page.getByRole('dialog', { name: 'Distraction-free writing' })
-    await writing.getByRole('textbox', { name: 'Message' }).fill('First post from focused writing')
+    const focused = writing.getByRole('textbox', { name: 'Message', exact: true })
+    await focused.evaluate(field => {
+      const at = field.value.indexOf('Closing paragraph')
+      field.setSelectionRange(at, at)
+    })
+    await attach(writing, { ...photo, name: 'second.png' })
+    await writing.getByRole('textbox', { name: 'Alt text for photo 2' }).fill('Second photo')
+    const secondValue = await focused.inputValue()
+    assert.match(secondValue, /Middle paragraph\n+\[second\.png\].*\n+Closing paragraph/s)
+    const secondMarker = secondValue.match(/\[second\.png\]\(attachment:[^)]+\)/)[0]
+    await focused.fill(['Opening paragraph', secondMarker, 'Middle paragraph', firstMarker, 'Closing paragraph'].join('\n\n'))
     await writing.getByRole('button', { name: 'Preview', exact: true }).click()
+    const expected = ['Opening paragraph', 'Second photo', 'Middle paragraph', 'First photo', 'Closing paragraph']
+    async function checkPhotoOrder(scope) {
+      await scope.getByRole('img', { name: 'Second photo', exact: true }).waitFor()
+      const order = await scope.locator('p, img').evaluateAll((nodes, labels) => nodes
+        .map(node => node.tagName === 'IMG' ? node.alt : node.textContent.trim()).filter(text => labels.includes(text)), expected)
+      assert.deepEqual(order, expected)
+    }
+    await checkPhotoOrder(writing.getByRole('region', { name: 'Draft preview' }))
     const publishAction = writing.getByRole('button', { name: 'Publish', exact: true })
     await publishAction.click()
     await writing.getByRole('heading', { name: 'Add a name and profile photo' }).waitFor()
@@ -180,9 +215,17 @@ try {
     await writing.getByRole('button', { name: 'Skip', exact: true }).click()
     const posted = page.waitForResponse(r => new URL(r.url()).pathname === '/api/application' && r.request().method() === 'POST' && r.ok())
     await publishAction.click()
-    const { signature, content } = (await posted).request().postDataJSON()
-    assert.equal((await protocol.verify(signature, content)).parsed.body, 'First post from focused writing')
+    const { signature, content, id } = (await posted).request().postDataJSON()
+    const { parsed } = await protocol.verify(signature, content)
+    assert.match(parsed.body, /^Opening paragraph\n+!\[Second photo\]\(\/#.{43}\)\n+Middle paragraph\n+!\[First photo\]\(\/#.{43}\)\n+Closing paragraph$/)
+    assert.equal(parsed.media_inline, 'images')
     await writing.waitFor({ state: 'hidden' })
+    await page.goto(origin + '/app#' + id)
+    await checkPhotoOrder(page.getByRole('list', { name: 'Thread' }))
+    const staticPage = await firstContext.newPage()
+    await staticPage.goto(origin + '/' + Buffer.from(id, 'base64').toString('base64url'))
+    await checkPhotoOrder(staticPage.locator('article.card'))
+    console.log('Both composers insert at the cursor; moving photo references preserves preview, app and signed-out post order.')
   } finally {
     await firstContext.close()
   }

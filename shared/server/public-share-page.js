@@ -1,7 +1,7 @@
 import { publicationCredits } from '../client/publication-credits.js'
 import { gitCardLinks, gitCardType, gitPushGroups, gitRepositoryDisplayName, gitFeedRows } from '../client/git-feed.js'
 import { activityPanel, activityLabels } from '../client/ui/activity-panel.js'
-import { attachmentDisplayBody, isAndFSPlayableMedia } from '../client/andfs.js'
+import { attachmentDisplayBody, isAndFSPlayableMedia, isInlinePlayableBlock } from '../client/andfs.js'
 import { isMessageHash } from '../client/protocol.js'
 import { anprotoMark } from '../client/ui/anproto-mark.js'
 import { formatBytes, human, reactionPreview } from '../client/ui/format.js'
@@ -194,6 +194,11 @@ function card(post, ctx, depth = null, gitGroup = null) {
   const player = path ? `<div class="playback playback-${tag}"><span class="playback-label">${label}${size}</span><${tag} controls${inline}${posterPath ? ` poster="${escape(posterPath)}"` : ''} preload="${posterPath ? 'none' : 'metadata'}" src="${escape(path)}${tag === 'video' && !posterPath ? '#t=0.1' : ''}" aria-label="${label}"></${tag}></div>`
     : playable ? `<p>${label} (${kind} unavailable)</p>` : ''
   const body = playable ? attachmentDisplayBody(post.parsed) : post.parsed.body
+  const formatted = parseMessageBody(body)
+  const inlineIndex = playable ? formatted.findIndex(block => isInlinePlayableBlock(block, post.parsed)) : -1
+  const renderedBody = inlineIndex >= 0
+    ? markdownHTML(formatted.slice(0, inlineIndex), ctx) + player + markdownHTML(formatted.slice(inlineIndex + 1), ctx)
+    : markdownHTML(formatted, ctx) + (post.parsed.media_inline === 'playable' ? '' : player)
   const avatarPath = avatarPaths?.get(post.id)
   const avatar = avatarPath
     ? `<img src="${escape(avatarPath)}" alt="" loading="lazy">`
@@ -294,7 +299,7 @@ function card(post, ctx, depth = null, gitGroup = null) {
       `<a href="/${webID(credit.author)}">${escape(credit.name)}</a>`).join(', ')}</span>` : ''}</div>
     <span class="card-meta"><a class="date" href="${escape(staticHref)}" aria-label="Posted ${escape(date.toUTCString())}"><time datetime="${date.toISOString()}" title="${date.toISOString()}">${human(post.timestamp)}</time></a>${post.edited ? ' · <span class="edited">Edited</span>' : ''}${post.recipient ? ` · <a class="recipient" href="/${webID(post.recipient.id)}">To ${escape(post.recipient.name)}</a>` : ''}</span></div>
     ${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-header') : ''}
-  </header>${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-below') : ''}<div class="body">${git ? git.body : markdownHTML(parseMessageBody(body), ctx)}${player}${quote}</div>
+  </header>${context && (depth === null || depth > 1 || depth === 0) ? replyContextCard(context, ctx, 'reply-context-below') : ''}<div class="body">${git ? git.body : renderedBody}${quote}</div>
   ${footer}</article>`
 }
 

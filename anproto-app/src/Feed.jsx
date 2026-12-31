@@ -36,6 +36,7 @@ import { DraftAttachmentsPreview, MediaAttachments, MediaPicker } from './MediaA
 import { HelpPopover } from './HelpPopover'
 import { MessageAuthorHeader } from './MessageAuthorHeader'
 import { PostBody } from './PostBody'
+import { draftMediaLayout } from './draft-media-layout.js'
 import { PostCard } from './PostCard'
 import { ReplyContext } from './ReplyContext'
 import { replyExcerpt, parentChangedSinceReply } from './reply-preview.js'
@@ -119,7 +120,7 @@ function useVirtualPage({ target, threadRows, visiblePage, blocked, sentReplies,
   }, [target, threadRows, visiblePage, blocked, sentReplies, searching, byId])
 }
 
-export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setView, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, onPeopleActivityChange, draft, setDraft, postDraftKey, ensurePostDraft, closePostDraft, onShareDraft, composer, onChooseKey, reactionTarget, onReactionClosed, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange, resumeComposition, onResumeComposition }) {
+export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setView, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, onPeopleActivityChange, draft, setDraft, postDraftKey, closePostDraft, onShareDraft, composer, onChooseKey, reactionTarget, onReactionClosed, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange, resumeComposition, onResumeComposition }) {
   const [draftAttachments, setDraftAttachments] = useState([])
   const draftMediaInput = useRef(null)
   const actionMediaInput = useRef(null)
@@ -163,13 +164,12 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     }).catch(() => toast.error('Could not restore draft attachments.'))
     return () => { current = false }
   }, [postDraftKey, identity])
-  function savePostDraft(attachments, writers) {
+  function savePostDraft(attachments, writers, body = draft) {
     const revision = crypto.randomUUID()
     postDraftRevision.current = revision
     setDraftAttachments(attachments)
     setDraftWriters(writers)
-    saveComposerDraft(ensurePostDraft(), { attachments, writers, revision })
-      .catch(() => toast.error('Could not save draft attachments or writers.'))
+    setDraft(body, { attachments, writers, revision })
   }
 
   const [writerPicker, setWriterPicker] = useState(null)
@@ -856,7 +856,11 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     const body = context ? context.body : draft
     const editing = context?.kind === 'edit'
     const attachments = context ? context.attachments : draftAttachments
-    const setAttachments = context ? attachments => updateComposition(context, { attachments }) : attachments => savePostDraft(attachments, draftWriters)
+    const setAttachments = (files, nextBody = body) => context
+      ? updateComposition(context, { attachments: files, body: nextBody })
+      : savePostDraft(files, draftWriters, nextBody)
+    const layout = draftMediaLayout(body, attachments)
+    const hasContent = layout.placed.size > 0 || layout.trailing.length > 0 || layout.parts.some(part => part.text?.trim())
     const mediaInput = context ? actionMediaInput : draftMediaInput
     const sending = busy === (context ? 'inline' : 'post')
     const attachmentsDisabled = Boolean(busy) || context?.loading
@@ -867,7 +871,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     const promptForProfile = reviewing && review.profileInitial && review.profile === undefined
     const writers = (context ? context.writers : draftWriters) || []
     const writerNames = writers.map(key => profiles.get(key)?.name?.value || key.slice(0, 12)).join(', ')
-    const publicationDisabled = !identity || (!body.trim() && !attachments.length) || attachmentsDisabled || pending !== false
+    const publicationDisabled = !identity || !hasContent || attachmentsDisabled || pending !== false
     const recipient = context?.recipient
     const replyContext = context?.kind === 'reply'
       ? getReplyContext(context.post.id, context.replyRevision, context.post) : null
@@ -875,8 +879,12 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
       : replyContext ? (replyContext.author ? 'Replying to ' + replyContext.author : 'Replying to a message') : 'Message'
     const placeholder = context?.kind === 'quote' ? 'Add your thoughts…' : editing ? 'Edit message…' : recipient ? 'Write a public message…'
       : replyContext ? (replyContext.author ? 'Reply to ' + replyContext.author + '…' : 'Write a reply…') : 'Write a post…'
-    const bodyPreview = <PostBody body={body.trim()} attachment={editing ? context.post.parsed : undefined} />
-    const mediaPreview = attachments.length > 0 && <DraftAttachmentsPreview attachments={attachments} />
+    const bodyPreview = editing
+      ? <PostBody body={body.trim()} attachment={context.post.parsed} />
+      : layout.parts.map((part, index) => part.attachment
+        ? <DraftAttachmentsPreview key={index} attachments={[part.attachment]} />
+        : part.text.trim() && <PostBody key={index} body={part.text.trim()} />)
+    const mediaPreview = layout.trailing.length > 0 && <DraftAttachmentsPreview attachments={layout.trailing} />
     const field = context ? actionField : composer
     const textProps = {
       'aria-label': label, value: body, placeholder, maxLength: 16000, readOnly: context?.loading,
@@ -909,7 +917,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
           onSave={(metadata, photo) => setComposerProfile({ metadata, photo })}
           onCancel={() => setComposerProfile(null)} />
       </div>
-    ) : (body.trim() || attachments.length > 0 || editing || focusedNotice) ? <>
+    ) : (hasContent || editing || focusedNotice) ? <>
       {bodyPreview}
       {!editing && writerNames && <p className="break-words text-sm">Writer access: {writerNames}</p>}
       {mediaPreview}
@@ -980,12 +988,12 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
             <Textarea {...textProps} className={popup ? "popup-composer-text" : "bg-muted dark:bg-muted"} ref={field} rows={3} />
             {context?.draftError && <p role="alert" className="text-sm text-destructive">{context.draftError}</p>}
             {!editing && <PopupBody {...(popup ? { className: "popup-composer-attachments" } : {})}>
-              <MediaAttachments key={context?.key || 'draft'} attachments={attachments} onChange={setAttachments} input={mediaInput} disabled={attachmentsDisabled} />
+              <MediaAttachments key={context?.key || 'draft'} attachments={attachments} onChange={setAttachments} input={mediaInput} editor={field} disabled={attachmentsDisabled} />
             </PopupBody>}
           </PopupBody>
           <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
             <FocusedWriting key={context?.key || 'draft'} {...textProps} field={field} disabled={attachmentsDisabled} preview={focusedPreview}
-              media={editing ? undefined : { attachments, onChange: setAttachments, disabled: attachmentsDisabled || focusedProfile }}
+              media={editing ? undefined : { attachments, onChange: setAttachments, positionAtCursor: true, disabled: attachmentsDisabled || focusedProfile }}
               committing={sending} onExitPreview={() => setReview(current => current?.focused ? null : current)}
               action={{ label: sending ? 'Publishing…' : 'Publish', icon: Send,
                 disabled: publicationDisabled || focusedProfile, run: publishFocused }} />

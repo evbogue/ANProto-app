@@ -58,19 +58,19 @@ export async function markComposerDraftPublished(author, id) {
 }
 
 function attachmentManifest(attachments = []) {
-  return attachments.map(({ id, alt, file }) => ({
-    id, alt, name: file.name, type: file.type, count: Math.ceil(file.size / draftPartBytes),
+  return attachments.map(({ id, alt, file, positioned }) => ({
+    id, alt, ...(positioned && { positioned: true }), name: file.name, type: file.type, count: Math.ceil(file.size / draftPartBytes),
   }))
 }
 
 function restoreAttachments(entry, parts, previous) {
-  return (entry.media || []).map(({ id, alt, name, type, count }) => {
+  return (entry.media || []).map(({ id, alt, name, type, count, positioned }) => {
     const saved = previous?.attachments?.find(item => item.id === id)
-    if (saved) return { ...saved, alt }
+    if (saved) return { ...saved, alt, positioned: positioned === true }
     if (!Number.isInteger(count) || count < 1 || count > 16384) throw Error('Invalid draft attachment')
     const data = Array.from({ length: count }, (_, index) => parts[draftPartKey({ id, index })]?.data)
     if (data.some(part => !part)) throw Error('Draft attachment is still syncing')
-    return { id, alt, file: new File(data.map(part => Buffer.from(part, 'base64')), name, { type }) }
+    return { id, alt, positioned: positioned === true, file: new File(data.map(part => Buffer.from(part, 'base64')), name, { type }) }
   })
 }
 

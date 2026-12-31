@@ -148,12 +148,12 @@ export default function App() {
   const postDraftKey = postDraft?.key
   const [resumeComposition, setResumeComposition] = useState(null)
   const [draftList, setDraftList] = useState(null)
-  function setDraft(body) {
+  function setDraft(body, changes = {}) {
     const current = postDraftKey && draftList?.drafts.find(entry => entry.key === postDraftKey)
     const key = (current && current.status !== 'draft' ? null : postDraftKey) || newComposerDraft(identity, 'post')
-    const revision = crypto.randomUUID()
+    const revision = changes.revision || crypto.randomUUID()
     setPostDraft({ key, body, revision })
-    saveComposerDraft(key, { body, revision }).catch(() => toast.error('Could not save draft.'))
+    saveComposerDraft(key, { ...changes, body, revision }).catch(() => toast.error('Could not save draft.'))
   }
   async function closePostDraft(status, link) {
     if (!postDraftKey) return
@@ -668,12 +668,7 @@ export default function App() {
               <Feed key={String(readOnly)} siteApp={siteApp} readOnly={readOnly} waitingForIdentity={remotePreviewFeed && identity === undefined && !identityError}
                 view={feedView} setView={setFeedView}
                 active={!repository && !peers && !about && !privateView} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile} onProfilesChange={setProfiles} onPeopleActivityChange={setLatestActivity}
-                draft={draft} setDraft={setDraft} postDraftKey={postDraftKey} ensurePostDraft={() => {
-                  if (postDraftKey) return postDraftKey
-                  const key = newComposerDraft(identity, 'post')
-                  setPostDraft({ key, body: '' })
-                  return key
-                }} closePostDraft={closePostDraft} composer={composer}
+                draft={draft} setDraft={setDraft} postDraftKey={postDraftKey} closePostDraft={closePostDraft} composer={composer}
                 onShareDraft={() => { setComposerOpen(false); setChoosingPerson('share-draft') }}
                 resumeComposition={resumeComposition} onResumeComposition={setResumeComposition}
                 composerOpen={composerOpen} setComposerOpen={setComposerOpen} composeTrigger={composeTrigger}

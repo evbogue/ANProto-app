@@ -2,7 +2,7 @@ import { lazy, Suspense, useLayoutEffect, useRef } from 'react'
 import { IndexedDBBlobStore } from '../../shared/anproto_blob.js'
 import { renderLegacyMedia } from '../../shared/client/ui/legacy-media.js'
 import { disposeMedia, renderAndFSMedia } from '../../shared/client/ui/media-render.js'
-import { andfsImageMetadata, andfsSource, attachmentDisplayBody, DEFAULT_MEDIA_MIME, isAndFSPlayableMedia } from '../../shared/client/andfs.js'
+import { andfsImageMetadata, andfsSource, attachmentDisplayBody, DEFAULT_MEDIA_MIME, isAndFSPlayableMedia, isInlinePlayableBlock } from '../../shared/client/andfs.js'
 import { isMessageHash } from '../../shared/client/protocol.js'
 import { mediaLibrary } from './media-library.js'
 import { fetchConventionalImage, fetchMediaBlock, fetchPeerMedia, serverMedia } from './peer-media'
@@ -115,8 +115,10 @@ export function PostBody({ body, attachment, blocks, quiet = false }) {
       else void renderLocalBlob(target, localBlob, controller.signal)
       return () => { observer?.disconnect(); controller.abort() }
     }
-    appendFormattedBlocks(fragment, blocks ?? (quiet ? withoutEmbeds(parseMessageBody(body))
-      : parseMessageBody(playable ? attachmentDisplayBody({ ...playable, body }) : body)), {
+    const formatted = blocks ?? (quiet ? withoutEmbeds(parseMessageBody(body))
+      : parseMessageBody(playable ? attachmentDisplayBody({ ...playable, body }) : body))
+    const inlineIndex = playable ? formatted.findIndex(block => isInlinePlayableBlock(block, playable)) : -1
+    const formatOptions = {
       resolveLink: resolvePostLink,
       layout: 'card',
       acceptMarkdownImage: src => !quiet && Boolean(andfsImageMetadata(src) || localBlobURL(src) || isMessageHash(src)),
@@ -124,13 +126,18 @@ export function PostBody({ body, attachment, blocks, quiet = false }) {
       onOpen: slideshow.open,
       showUnavailableAlt: true,
       mediaOptions: { ...mediaOptions, resolveLocalBlob: localBlobURL },
-    })
+    }
+    appendFormattedBlocks(fragment, inlineIndex >= 0 ? formatted.slice(0, inlineIndex) : formatted, formatOptions)
     target.replaceChildren(fragment)
+    if (inlineIndex >= 0) {
+      renderAndFSMedia(playable, target, mediaOptions)
+      appendFormattedBlocks(target, formatted.slice(inlineIndex + 1), formatOptions)
+    }
     if (!playable && attachment?.blob && ['audio', 'video'].includes(attachment.type)) {
       legacyStore ||= new IndexedDBBlobStore('wiredove-shadcn-legacy-media')
       renderLegacyMedia(attachment, target, { store: legacyStore, rootMargin: '0px' })
     }
-    if (playable) renderAndFSMedia(playable, target, mediaOptions)
+    if (playable && playable.media_inline !== 'playable') renderAndFSMedia(playable, target, mediaOptions)
     return () => disposeMedia(target)
   }, [body, attachment, blocks, quiet, slideshow.open])
 
