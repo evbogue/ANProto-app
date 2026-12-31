@@ -21,7 +21,7 @@ const reply = (data, status = 200) => Response.json(data, { status, headers })
 // per Send Group. A log's name is the hash of a secret only its owner has, so
 // nobody else can write to it and no order between logs has to be agreed.
 // `seq` is only a cursor for fetching. Clients never rely on it for meaning.
-export function privateOrder(directory) {
+export function privateOrder(directory, onMessage) {
   let db
   function database() {
     if (db) return db
@@ -60,9 +60,9 @@ export function privateOrder(directory) {
       if (length > 1048576) return reply({}, 413)
       parts.push(chunk)
     }
-    let envelope, welcome
+    let envelope, welcome, notify
     try {
-      ({ envelope, welcome = null } = JSON.parse(Buffer.concat(parts).toString()))
+      ({ envelope, welcome = null, notify } = JSON.parse(Buffer.concat(parts).toString()))
     } catch {
       return reply({}, 400)
     }
@@ -92,6 +92,11 @@ export function privateOrder(directory) {
       else if (!head && sql.prepare('SELECT COUNT(DISTINCT log) n FROM rows WHERE room=?').get(id).n >= maxLogs) status = 429
       else sql.prepare('INSERT INTO rows(room,log,pos,id,envelope,welcome) VALUES(?,?,?,?,?,?)').run(id, log, pos, rowId, envelope, welcome)
       sql.exec('COMMIT')
+      if (status === 200 && !existing && wire[78] === 1 && typeof notify === 'string' && roomId.test(notify) && onMessage) {
+        void Promise.resolve().then(() => onMessage(id, notify)).catch(() => {
+          console.warn('Private message push failed')
+        })
+      }
       return status === 200 ? reply({ pos, id: rowId }) : reply({}, status)
     } catch (error) {
       sql.exec('ROLLBACK')

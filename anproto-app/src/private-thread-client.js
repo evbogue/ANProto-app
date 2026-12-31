@@ -52,7 +52,7 @@ export async function verifyTicket(ticket, recipient) {
 // This device writes only in its own (`t.send`) and reads the rest (`t.logs`).
 // Hosts supply durable storage per identity and serialize calls. `pool` lists
 // KeyPackages this device has offered that no conversation has taken yet.
-export function threadClient({ origin, author, keypair, load, save, client, request = fetch, pool = async () => [], deviceName = async () => undefined }) {
+export function threadClient({ origin, author, keypair, load, save, client, request = fetch, privatePushHints = false, pool = async () => [], deviceName = async () => undefined }) {
   const clientKey = mls.clientKey(client)
 
   async function api(t, method, { log = '', headers = {}, body } = {}) {
@@ -90,6 +90,10 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     const event = { at: tick(t), ...content }
     const id = await put(t, await mls.seal(structuredClone(t.send.group), event))
     t.send.count++
+    if (privatePushHints && content.type === 'message' && t.kind === 'conversation' &&
+        !t.personalDraft && !t.model.draftWorkspace && (t.origin || origin) === origin) {
+      t.out.at(-1).notify = await hash(t.token + '\n' + author)
+    }
     applyEvent(t.model, { author, key: clientKey, trusted: true }, event, t.out.at(-1).shows = await eventId(author, event, id))
   }
   // Two of my devices may both send a message that was waiting. It has one ID.
@@ -97,10 +101,10 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     event.type === 'message' && typeof event.key === 'string' ? hash(who + '\n' + event.key) : id
   async function flush(t) {
     while (t.out.length) {
-      const { log, secret, pos, id, envelope, welcome } = t.out[0]
+      const { log, secret, pos, id, envelope, welcome, notify } = t.out[0]
       const receipt = await api(t, 'POST', {
         log, headers: { 'X-Log-Writer': secret, 'If-Match': String(pos), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ envelope, welcome }),
+        body: JSON.stringify({ envelope, welcome, notify }),
       })
       if (receipt.pos !== pos + 1 || receipt.id !== id) throw Error('Invalid receipt')
       t.out.shift()

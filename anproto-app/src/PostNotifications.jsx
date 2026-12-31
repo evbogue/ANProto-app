@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { privatePushAvailable, privatePushSelected, setPrivatePushSelected, currentPushSubscription } from './private-push.js'
 import { claimFirstPostOffer } from './first-post-notifications.js'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Field, FieldLabel } from '@/components/ui/field'
@@ -42,20 +43,7 @@ async function updatePeriodicSync(registration, enabled) {
       await registration.periodicSync.unregister('anproto-posts')
       return
     }
-    async function toggleCategory(id, checked) {
-    setBusy(true)
-    setMessage('')
-    try {
-      const registration = await navigator.serviceWorker.getRegistration(worker.href)
-      const subscription = await registration?.pushManager.getSubscription()
-      if (!subscription) throw Error('The browser subscription expired. Turn notifications off and back on.')
-      const next = checked ? [...selected, id] : selected.filter(category => category !== id)
-      setSelected(await registerSubscription(subscription, true, next))
-    } catch (error) { setMessage(error.message) }
-    finally { setBusy(false) }
-  }
-
-  const status = await navigator.permissions.query({ name: 'periodic-background-sync' })
+    const status = await navigator.permissions.query({ name: 'periodic-background-sync' })
     if (status.state === 'granted') {
       await registration.periodicSync.register('anproto-posts', { minInterval: 12 * 60 * 60 * 1000 })
     }
@@ -99,7 +87,7 @@ export async function offerFirstPostNotifications() {
   } catch { return }
   toast('Get notified about new posts?', {
     duration: 12000,
-    description: 'You can change this any time in Settings.',
+    description: 'Use the Notifications bell to change this any time.',
     action: {
       label: 'Enable',
       onClick: () => void setPostNotifications(true).then(
@@ -111,10 +99,11 @@ export async function offerFirstPostNotifications() {
   })
 }
 
-export function PostNotifications() {
+export function PostNotifications({ identity }) {
   const supported = supportsPostNotifications()
   const blocked = supported && Notification.permission === 'denied'
   const [enabled, setEnabled] = useState(false)
+  const [privateEnabled, setPrivateEnabled] = useState(() => privatePushSelected(identity))
   const [selected, setSelected] = useState(allCategories)
   const [busy, setBusy] = useState(true)
   const [message, setMessage] = useState('')
@@ -146,6 +135,10 @@ export function PostNotifications() {
     try {
       const saved = await setPostNotifications(next)
       if (saved) setSelected(saved)
+      if (!next) {
+        setPrivatePushSelected(false, identity)
+        setPrivateEnabled(false)
+      }
       setEnabled(next)
     } catch (error) { setMessage(error.message) }
     finally { setBusy(false) }
@@ -164,6 +157,19 @@ export function PostNotifications() {
     finally { setBusy(false) }
   }
 
+  async function togglePrivate(next) {
+    setBusy(true)
+    setMessage('')
+    try {
+      const { configurePrivatePush } = await import('./private-browser.js')
+      const subscription = await currentPushSubscription()
+      if (!subscription) throw Error('Enable browser notifications first.')
+      await configurePrivatePush(identity, subscription, next)
+      setPrivateEnabled(next)
+    } catch (error) { setMessage(error.message) }
+    finally { setBusy(false) }
+  }
+
   const status = !supported ? 'Browser notifications are unavailable here.'
     : blocked ? 'Allow notifications in your browser’s site settings.' : message
   return <>
@@ -178,6 +184,11 @@ export function PostNotifications() {
           onCheckedChange={checked => toggleCategory(id, checked)} disabled={busy || blocked} />
         <FieldLabel htmlFor={`notify-${id}`}>{label}</FieldLabel>
       </Field>)}
+      {identity && privatePushAvailable() && <Field orientation="horizontal">
+        <Switch id="notify-private" checked={privateEnabled}
+          onCheckedChange={togglePrivate} disabled={busy || blocked} />
+        <FieldLabel htmlFor="notify-private">Private messages (prototype)</FieldLabel>
+      </Field>}
     </fieldset>}
     {status && <Alert role="status"><AlertDescription>{status}</AlertDescription></Alert>}
   </>

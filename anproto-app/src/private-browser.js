@@ -1,3 +1,4 @@
+import { currentPushSubscription, privatePushAvailable, privatePushAuthor, savePrivatePush, setPrivatePushSelected } from './private-push.js'
 import { writerLimit } from '../../shared/client/document-revisions.js'
 import { draftPartKey, newerDraft } from './draft-sync-state.js'
 import { activityBatches, activityRoomKind, activitySlot, newerActivityEntry } from './activity-sync-state.js'
@@ -93,6 +94,40 @@ export async function syncPrivateThreads(author) {
     }).catch(() => {}) // One unreachable thread must not hide the others.
   }
 }
+async function privatePushRooms(author) {
+  return withThread(author, async (_api, db, _keys, { client }) => {
+    const rooms = []
+    const legacyDraft = await db.get('local', 'private-drafts')
+    for (const id of await db.keys()) {
+      const t = await db.get('threads', id)
+      if (t?.kind !== 'conversation' || t.personalDraft || id === legacyDraft || t.model.draftWorkspace ||
+          !t.ready || t.left || t.blockedEpoch || !enrolled(t.model, clientKey(client)) ||
+          new URL(t.origin || location.origin).origin !== location.origin) continue
+      rooms.push({ id, token: t.token, member: await sha256(t.token + '\n' + author) })
+    }
+    return rooms
+  })
+}
+
+export async function configurePrivatePush(author, subscription, enabled) {
+  return navigator.locks.request('anproto-private-push', async () => {
+    await savePrivatePush(subscription, enabled ? await privatePushRooms(author) : [])
+    setPrivatePushSelected(enabled, author)
+  })
+}
+
+export async function refreshPrivatePush(author) {
+  if (!privatePushAvailable() || !privatePushAuthor()) return
+  return navigator.locks.request('anproto-private-push', async () => {
+    const optedIn = privatePushAuthor()
+    if (!optedIn) return
+    const subscription = await currentPushSubscription()
+    if (!subscription) return
+    await savePrivatePush(subscription, optedIn === author ? await privatePushRooms(author) : [])
+    if (optedIn !== author) setPrivatePushSelected(false, optedIn)
+  })
+}
+
 export async function privateThreads(author) {
   if (!author) return []
   const db = await store(author)
@@ -139,6 +174,7 @@ export async function withThread(author, action) {
         save: (id, t) => db.put('threads', t, id),
         // Another device can add this one before its invitation has been read.
         pool: async () => (await db.get('local', 'packages')) || [],
+        privatePushHints: privatePushAvailable(),
         deviceName: () => db.get('local', 'deviceName'),
       })
       const inbox = privateInboxClient({ inbox: location.origin, author, keypair })

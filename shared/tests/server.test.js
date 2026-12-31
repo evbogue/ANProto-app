@@ -1,6 +1,7 @@
 import { syncResponse, generation, readAllRecords } from './fixtures/record-sync.mjs'
 import nacl from '../vendor/anproto/lib/nacl-fast-es.js'
 nacl.setPRNG(bytes => crypto.getRandomValues(bytes))
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
@@ -12,6 +13,7 @@ import { once } from 'node:events'
 import { runInNewContext } from 'node:vm'
 import { an } from '../vendor/anproto/an.js'
 import { yaml } from '../vendor/apds/yaml.js'
+import { privateOrder } from '../server/private-order.js'
 import { createNotificationsService } from '../notifications_server.js'
 import { launchAPDS } from './fixtures/apds.mjs'
 import { createAndFS } from '../vendor/andfs/andfs.js'
@@ -404,6 +406,62 @@ test('relay polling retries a missing complete envelope without advancing the cu
   } finally { await f.close() }
 })
 
+test('private push follows a saved message, omits its details and ignores the sender and retries', async () => {
+  const f = await fixture({ withAPDS: false })
+  const sent = []
+  try {
+    const service = await createNotificationsService({
+      dataDir: f.data, subsFile: join(f.data, 'subscriptions.json'), configFile: f.env.VAPID_CONFIG_PATH,
+      privatePush: true, webpush: {
+        generateVAPIDKeys: () => ({ publicKey: 'fixture', privateKey: 'fixture' }), setVapidDetails() {},
+        async sendNotification(sub, payload) { sent.push({ endpoint: sub.endpoint, payload: JSON.parse(payload) }) },
+      },
+    })
+    const digest = secret => createHash('sha256').update(secret).digest('hex')
+    const token = 'a'.repeat(64), id = digest(token), writer = 'b'.repeat(64), log = digest(writer)
+    const sender = 'c'.repeat(64), recipient = 'd'.repeat(64)
+    let delivered
+    const order = privateOrder(f.data, (id, sender) => (delivered = service.confirmPrivateMessage(id, sender)))
+    const registration = (path, value) => service.handleRequest(new Request('https://local/api/notifications/' + path, {
+      method: 'POST', body: JSON.stringify(value),
+    }))
+    for (const [name, member] of [['sender', sender], ['recipient', recipient], ['disabled', null]]) {
+      const endpoint = 'https://example.invalid/' + name
+      await registration('subscribe', { endpoint, categories: [], keys: { auth: name, p256dh: 'fixture' } })
+      const rooms = member ? [{ id, token, member }] : []
+      assert.equal((await registration('private', { endpoint, auth: 'wrong', rooms })).status, 404)
+      assert.equal((await registration('private', { endpoint, auth: name, rooms })).status, 204)
+    }
+
+    const endpoint = 'https://local/api/private-threads/' + id
+    const headers = { Authorization: 'Bearer ' + token }
+    assert.ok((await order(new Request(endpoint, { method: 'PUT', headers }))).ok)
+    const bytes = Buffer.alloc(80)
+    bytes.writeUInt32BE(0x00010002)
+    bytes.writeUInt16BE(0x4040, 4)
+    bytes.write(log, 6)
+    bytes[78] = 1
+    const append = (pos, notify) => order(new Request(endpoint + '/' + log, {
+      method: 'POST', headers: { ...headers, 'X-Log-Writer': writer, 'If-Match': String(pos) },
+      body: JSON.stringify({ envelope: bytes.toString('base64'), notify }),
+    }))
+    assert.equal((await append(1, sender)).status, 409)
+    assert.equal(delivered, undefined)
+    assert.ok((await append(0, sender)).ok)
+    await delivered
+    assert.equal(sent.length, 1)
+    assert.equal(sent[0].endpoint, 'https://example.invalid/recipient')
+    assert.deepEqual(Object.keys(sent[0].payload).sort(), ['expiresAt', 'kind'])
+    assert.equal(sent[0].payload.kind, 'private-message')
+    delivered = undefined
+    assert.ok((await append(0, sender)).ok)
+    assert.equal(delivered, undefined)
+    assert.ok((await append(1)).ok)
+    assert.equal(delivered, undefined)
+    assert.equal(sent.length, 1)
+  } finally { await f.close() }
+})
+
 test('app notification worker shows author avatar and background-syncs verified records', async () => {
   const listeners = new Map(), sent = [], requested = []
   const databases = new Map()
@@ -454,14 +512,18 @@ test('app notification worker shows author avatar and background-syncs verified 
   const expectedIcon = 'data:image/png;base64,' + goodPNG.toString('base64')
   const corruptImagePath = '/media/' + 'f'.repeat(43)
   let decoded = 0
+  let openedWindow
   const workerSelf = {
-    skipWaiting: async () => {}, clients: { claim: async () => {} },
+    skipWaiting: async () => {}, clients: {
+      claim: async () => {}, matchAll: async () => [],
+      openWindow: async url => { openedWindow = url },
+    },
     addEventListener: (name, listener) => listeners.set(name, listener),
-    registration: { showNotification: (title, options) => sent.push({ title, icon: options.icon }) },
+    registration: { scope: 'https://local/', showNotification: (title, options) => sent.push({ title, icon: options.icon }) },
   }
   let recordFetchFails = false
   const workerGlobal = {
-    AbortSignal, Blob, URLSearchParams, TextEncoder, TextDecoder, atob, btoa, crypto, indexedDB,
+    AbortSignal, Blob, URL, URLSearchParams, TextEncoder, TextDecoder, atob, btoa, crypto, indexedDB,
     async createImageBitmap(blob) {
       assert.equal(blob.type, 'image/png')
       if (!Buffer.from(await blob.arrayBuffer()).equals(goodPNG)) throw new Error('Image failed to decode')
@@ -508,6 +570,21 @@ test('app notification worker shows author avatar and background-syncs verified 
   delete workerGlobal.createImageBitmap
   await deliver([legacyPath])
   assert.deepEqual(sent.at(-1), { title: 'Named author', icon: legacyPath })
+  const requestCount = requested.length
+  let privateWork
+  listeners.get('push')({
+    data: { json: () => ({ kind: 'private-message', expiresAt: Date.now() + 10000 }) },
+    waitUntil: promise => { privateWork = promise },
+  })
+  await privateWork
+  assert.deepEqual(sent.at(-1), { title: 'New private message', icon: '/anproto-app-192.png?v=2' })
+  assert.equal(requested.length, requestCount)
+  listeners.get('notificationclick')({
+    notification: { close() {}, data: { privateMessage: true } },
+    waitUntil: promise => { privateWork = promise },
+  })
+  await privateWork
+  assert.equal(openedWindow, 'https://local/#private-messages')
   let periodicWork
   listeners.get('periodicsync')({ tag: 'anproto-posts', waitUntil: promise => { periodicWork = promise } })
   await periodicWork

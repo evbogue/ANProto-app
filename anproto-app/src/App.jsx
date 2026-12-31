@@ -29,6 +29,7 @@ import { adoptGuestFollows } from './hooks/use-follows'
 import { Profile } from './Profile'
 import { ChoosePublicKey } from './ChoosePublicKey'
 import { Settings } from './Settings'
+import { NotificationCenter } from './NotificationCenter'
 import { DeleteRequest } from './DeleteRequest'
 
 const sourceRepo = import.meta.env.ANPROTO_GIT_REPO
@@ -279,6 +280,7 @@ export default function App() {
         await browser.pollPrivateInbox(identity, id => known?.get(id)?.private?.value?.inbox,
           known ? known.get(identity)?.private || null : undefined).catch(() => {}) // Open conversations still sync.
         await browser.syncPrivateThreads(identity)
+        void browser.refreshPrivatePush(identity).catch(() => {})
         if (current) await refresh()
       } catch {} // Offline or relay trouble. The next poll retries.
       finally { polling = false }
@@ -290,6 +292,8 @@ export default function App() {
     const timer = setInterval(visible, 60000)
     window.addEventListener('private-threads-changed',update)
     window.addEventListener('private-threads-list', relist)
+    const openMessages = () => { if (location.hash === '#private-messages') void poll() }
+    window.addEventListener('hashchange', openMessages)
     window.addEventListener('online', poll)
     document.addEventListener('visibilitychange', visible)
     return () => {
@@ -298,6 +302,7 @@ export default function App() {
       window.removeEventListener('private-threads-changed',update)
       window.removeEventListener('private-threads-list', relist)
       window.removeEventListener('online', poll)
+      window.removeEventListener('hashchange', openMessages)
       document.removeEventListener('visibilitychange', visible)
     }
   }, [identity])
@@ -578,6 +583,7 @@ export default function App() {
               )}
               <Settings theme={theme} setTheme={setTheme} identity={identity} name={ownProfile?.name || name.trim()} />
             </div>
+            <NotificationCenter identity={identity} hash={hash} threads={namedThreads} />
             <div className="sm:hidden">
               <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
                 <SheetTrigger asChild>

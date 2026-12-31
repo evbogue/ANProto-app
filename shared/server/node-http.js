@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { createServer as createSecureServer } from 'node:https'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 
@@ -20,8 +21,8 @@ function requestBody(incoming) {
 }
 
 // Backpressure and cancellation stay in the adapter; routes consume Web APIs.
-export function createNodeServer(handler) {
-  return createServer(async (incoming, outgoing) => {
+export function createNodeServer(handler, tls) {
+  async function dispatch(incoming, outgoing) {
     const controller = new AbortController()
     incoming.once('aborted', () => controller.abort())
     incoming.on('error', () => controller.abort())
@@ -29,7 +30,7 @@ export function createNodeServer(handler) {
     try {
       const headers = new Headers()
       for (let i = 0; i < incoming.rawHeaders.length; i += 2) headers.append(incoming.rawHeaders[i], incoming.rawHeaders[i + 1])
-      const request = new Request(new URL(incoming.url, `http://${incoming.headers.host || 'localhost'}`), {
+      const request = new Request(new URL(incoming.url, `${tls ? 'https' : 'http'}://${incoming.headers.host || 'localhost'}`), {
         method: incoming.method, headers, signal: controller.signal,
         ...(!['GET', 'HEAD'].includes(incoming.method) ? { body: requestBody(incoming), duplex: 'half' } : {}),
       })
@@ -45,5 +46,6 @@ export function createNodeServer(handler) {
       if (!outgoing.headersSent) { outgoing.writeHead(500, { 'content-type': 'text/plain' }); outgoing.end('Internal server error') }
       else outgoing.destroy()
     }
-  })
+  }
+  return tls ? createSecureServer(tls, dispatch) : createServer(dispatch)
 }

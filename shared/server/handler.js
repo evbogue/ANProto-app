@@ -145,7 +145,7 @@ export function createWorkspaceGitGateway(value) {
 }
 
 // Both listeners use this exact route graph and on-disk formats.
-export async function createAnprotoAppHandler({ env = processEnv, root = cwd(), notificationsOptions = {}, siteFeedAuthor } = {}) {
+export async function createAnprotoAppHandler({ env = processEnv, root = cwd(), notificationsOptions = {}, siteFeedAuthor, createPrivateThreads } = {}) {
   const application = createApdsRecordStore({ origin: env.APDS_ORIGIN, onSaved })
   const workspaceGit = createWorkspaceGitGateway(env.WORKSPACE_GIT_UPSTREAM)
   root = await fs.realpath(root)
@@ -166,8 +166,11 @@ export async function createAnprotoAppHandler({ env = processEnv, root = cwd(), 
     authorProfileOrigin: env.APDS_ORIGIN,
     authorProfileFallbackOrigin: env.NOTIFICATIONS_PROFILE_FALLBACK_URL ?? 'https://apds.anproto.com',
     readAvatar: (path, signal) => media.handleRequest(new Request('http://localhost' + path, { signal })),
+    privatePush: env.ANPROTO_PRIVATE_PUSH === '1' && Boolean(createPrivateThreads),
     ...notificationsOptions,
   })
+  const privateThreads = createPrivateThreads?.(
+    env.ANPROTO_PRIVATE_PUSH === '1' ? notifications.confirmPrivateMessage : undefined)
   notifications.startRelayPolling()
   function onSaved(record) {
     notifications.confirmPost(record).catch(error => console.warn('Post notification failed', error.message))
@@ -215,6 +218,7 @@ export async function createAnprotoAppHandler({ env = processEnv, root = cwd(), 
     let pathname
     try { pathname = decodeURIComponent(new URL(request.url).pathname) }
     catch { return new Response(null, { status: 400 }) }
+    if (privateThreads && pathname.startsWith('/api/private-threads/')) return privateThreads(request)
     if (pathname === '/vendor/qrcode-generator/qrcode.mjs') {
       if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } })
       const source = request.method === 'HEAD' ? null : await fs.readFile(new URL(import.meta.resolve('qrcode-generator')))

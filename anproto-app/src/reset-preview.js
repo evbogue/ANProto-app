@@ -1,5 +1,6 @@
 import { photoPreviewCache } from '../../shared/client/ui/image-thumbnail.js'
 import { mediaLibraryDatabase } from './media-library.js'
+import { currentPushSubscription, privatePushAuthor, savePrivatePush } from './private-push.js'
 import { configuredIdentityDatabase } from './identity-database.js'
 
 const resetKey = 'wiredove-shadcn:reset-requested'
@@ -82,6 +83,12 @@ async function clearPreview(timeout) {
       const names = new Set([...knownStores, photoPreviewCache, 'wiredove-shadcn-offline-shell-v1', ...(await caches.keys()).filter(ownsStore)])
       await Promise.all([...names].map(name => caches.delete(name)))
     }, timeout, 'Browser caches could not be cleared. Please retry.')
+  }
+  if (privatePushAuthor()) {
+    await bounded(async () => {
+      const subscription = await currentPushSubscription()
+      if (subscription) await savePrivatePush(subscription, [])
+    }, 3000, 'Private push cleanup timed out.').catch(() => {})
   }
   for (const key of Object.keys(localStorage)) {
     if (key.startsWith('wiredove-shadcn:') || key === 'wiredove.perf') localStorage.removeItem(key)

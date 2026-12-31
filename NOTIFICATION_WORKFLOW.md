@@ -11,12 +11,34 @@ The server handles these routes in `shared/notifications_server.js`.
 
 The service worker shows notifications for valid, unexpired push payloads and
 starts a background sync. When a push subscription changes, it registers the new
-subscription with the server. Settings lets each browser choose notifications for new posts, replies, and
+subscription with the server. The navbar bell opens Notifications, where each browser can choose notifications for new posts, replies, and
 Git push announcements. Existing subscriptions receive all three by default.
 The server filters verified posts before sending push notifications. Choices
 follow subscription renewal when the browser supplies the old subscription.
 Turning off browser notifications removes the subscription and its preferences.
 Subscriptions can expire. The server removes endpoints that return HTTP 404 or 410.
+
+## Local private message alerts
+
+Build the preview with `ANPROTO_PREVIEW_FEED_BACKEND= ANPROTO_GIT_REPO= npm run build`
+from `anproto-app` to omit the remote feed and source repo for this test.
+Set `ANPROTO_PRIVATE_PUSH=1` and `ANPROTO_RECORD_SYNC=1` on the standalone Node server. Use an isolated
+`DATA_DIR` and local APDS. For a phone on the same Wi-Fi, bind `HOST` to the
+Mac's LAN address and use HTTPS from a certificate trusted by the phone.
+The standalone server accepts `TLS_CERT_PATH` and `TLS_KEY_PATH` for this.
+
+On iOS, add the HTTPS app to the Home Screen and launch it from there. On the
+receiving device, open the bell, enable browser notifications, then enable
+**Private messages (prototype)**. Use two test identities on that same preview
+origin. Open or accept a private conversation on the receiving device, put the
+app in the background, and send a new message from the other identity. Tapping
+the generic notification opens Workspaces and starts the usual private sync.
+
+The prototype covers established conversations hosted by the preview. It keeps a
+server-side mapping from opted-in browser endpoints to room IDs and room-scoped
+sender markers, which lets the server skip the sender's devices. The push
+contains no sender, room ID, or message text. Message keys stay in the app.
+Invitations, remote rooms, and shared drafts do not trigger these alerts.
 
 The monitor below reads a public ntfy topic. The current app does not post to
 that topic. The topic is public and untrusted.

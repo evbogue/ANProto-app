@@ -1,6 +1,7 @@
 import { readRecordSyncPage } from './vendor/apds/record-sync.js'
 // @ts-types="npm:@types/web-push@3.6.4"
 import defaultWebpush from 'web-push'
+import { createHash } from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import { env } from 'node:process'
 import { serverProtocol as apds } from './server/protocol.js'
@@ -8,6 +9,8 @@ import { andfsImageMetadata } from './client/andfs.js'
 import { gitCardType } from './client/git-feed.js'
 import { mergeAuthorProfile } from './client/author-profiles.js'
 
+const roomValue = /^[a-f0-9]{64}$/
+const validRoomValue = value => typeof value === 'string' && roomValue.test(value)
 const notificationCategories = ['posts', 'replies', 'git']
 const notificationLifetimeMs = 300000
 const maxAvatarBytes = 2 * 1024 * 1024
@@ -266,17 +269,20 @@ export async function createNotificationsService({ webpush = defaultWebpush, ...
     await writeJsonFile(settings.stateFile, state)
   }
 
-  async function sendPayloadToSubscriptions(payload, preview = false, expiresAt = null, category) {
+  async function sendPayloadToSubscriptions(payload, preview = false, expiresAt = null, category, target = () => true) {
     const subs = await loadSubscriptions()
     if (subs.length === 0) {
       return { sent: false, reason: 'no subscriptions' }
     }
 
     const now = new Date().toISOString()
+    const info = expiresAt ? JSON.parse(payload) : null
+    const topic = info?.kind === 'private-message' ? 'private-message'
+      : info?.hash?.replaceAll('+', '-').replaceAll('/', '_').slice(0, 32)
     const nextSubs = []
 
     for (const sub of subs) {
-      if (Boolean(sub.preview) !== preview || (expiresAt && expiresAt <= Date.now()) ||
+      if (!target(sub) || Boolean(sub.preview) !== preview || (expiresAt && expiresAt <= Date.now()) ||
           (category && !(sub.categories ?? notificationCategories).includes(category))) {
         nextSubs.push(sub)
         continue
@@ -291,7 +297,7 @@ export async function createNotificationsService({ webpush = defaultWebpush, ...
           expiresAt ? {
             TTL: Math.max(0, Math.floor((expiresAt - Date.now()) / 1000)),
             urgency: 'high',
-            topic: JSON.parse(payload).hash?.replaceAll('+', '-').replaceAll('/', '_').slice(0, 32),
+            topic,
           } : undefined,
         )
         nextSubs.push({ ...sub, lastNotifiedAt: now })
@@ -306,7 +312,7 @@ export async function createNotificationsService({ webpush = defaultWebpush, ...
       }
     }
 
-    await saveSubscriptions(nextSubs)
+    if (nextSubs.some((sub, index) => sub !== subs[index]) || nextSubs.length !== subs.length) await saveSubscriptions(nextSubs)
     return { sent: true }
   }
 
@@ -352,6 +358,24 @@ export async function createNotificationsService({ webpush = defaultWebpush, ...
       if (preview && categories !== undefined) subscription.categories = [...new Set(categories)]
       await saveSubscriptions([...subs.filter(item => item !== existing && item !== previous), subscription])
       return preview ? Response.json({ categories: subscription.categories ?? notificationCategories }) : new Response('ok')
+    }
+
+    if (settings.privatePush && req.method === 'POST' && url.pathname === '/api/notifications/private') {
+      const { endpoint, auth, rooms } = await req.json().catch(() => ({})) ?? {}
+      if (typeof endpoint !== 'string' || typeof auth !== 'string' || !Array.isArray(rooms) || rooms.length > 256 ||
+          !rooms.every(room => validRoomValue(room?.id) && validRoomValue(room.token) && validRoomValue(room.member) &&
+            createHash('sha256').update(room.token).digest('hex') === room.id)) {
+        return Response.json({ error: 'invalid private watch' }, { status: 400 })
+      }
+      const subs = await loadSubscriptions()
+      const sub = subs.find(item => item.preview && item.endpoint === endpoint && item.keys.auth === auth)
+      if (!sub) return Response.json({ error: 'subscription not found' }, { status: 404 })
+      const privateRooms = Object.fromEntries(rooms.map(({ id, member }) => [id, member]))
+      if (JSON.stringify(sub.privateRooms ?? {}) !== JSON.stringify(privateRooms)) {
+        sub.privateRooms = privateRooms
+        await saveSubscriptions(subs)
+      }
+      return new Response(null, { status: 204 })
     }
 
     if (req.method === 'POST' && ['/unsubscribe', '/api/notifications/unsubscribe'].includes(url.pathname)) {
@@ -571,8 +595,16 @@ export async function createNotificationsService({ webpush = defaultWebpush, ...
     return stopRelayPolling
   }
 
+  function confirmPrivateMessage(room, sender) {
+    const expiresAt = Date.now() + notificationLifetimeMs
+    return serialize(() => sendPayloadToSubscriptions(
+      JSON.stringify({ kind: 'private-message', expiresAt }), true, expiresAt, undefined,
+      sub => Boolean(sub.privateRooms?.[room] && sub.privateRooms[room] !== sender),
+    ))
+  }
+
   return {
-    config, confirmPost, pollRelayOnce, startRelayPolling, stopRelayPolling,
+    config, confirmPost, confirmPrivateMessage, pollRelayOnce, startRelayPolling, stopRelayPolling,
     handleRequest(request) {
       if (request.method !== 'POST') return handleRequest(request)
       return serialize(() => handleRequest(request))

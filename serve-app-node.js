@@ -1,4 +1,5 @@
 import { privateOrder } from './shared/server/private-order.js'
+import { readFile } from 'node:fs/promises'
 import { privateInbox } from './shared/server/private-inbox.js'
 import { releaseFrontend } from './shared/server/release-frontend.js'
 import { resolve } from 'node:path'
@@ -11,11 +12,13 @@ const project = fileURLToPath(new URL('.', import.meta.url))
 const root = resolve(project, 'anproto-app/dist')
 const {
   DATA_DIR, HOST = '127.0.0.1', PORT = '8793', SITE_TITLE, APDS_RELAY_URL, APDS_ALTERNATE_RELAY_URL, APDS_BROWSER_DATABASE,
-  VAPID_CONFIG_PATH, SITE_FEED_AUTHOR,
+  VAPID_CONFIG_PATH, SITE_FEED_AUTHOR, TLS_CERT_PATH, TLS_KEY_PATH,
   PUBLIC_SHARE_ORIGIN = process.env.WIREDOVE_PUBLIC_SHARE_ORIGIN,
   PUBLIC_SHARE_APP_ORIGIN = process.env.WIREDOVE_PUBLIC_SHARE_APP_ORIGIN,
 } = process.env
 
+if (Boolean(TLS_CERT_PATH) !== Boolean(TLS_KEY_PATH)) throw Error('Set both TLS_CERT_PATH and TLS_KEY_PATH.')
+const tls = TLS_CERT_PATH ? { cert: await readFile(TLS_CERT_PATH), key: await readFile(TLS_KEY_PATH) } : undefined
 if (!DATA_DIR) throw new Error('Set DATA_DIR to a dedicated ANProto App state directory')
 const escapeHtml = value => value.replace(/[&<>"]/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;',
@@ -33,6 +36,7 @@ if (bootstrapAuthor && !/^[A-Za-z0-9+/]{43}=$/.test(bootstrapAuthor)) {
 }
 const siteMetadata = [
   ['anproto-bootstrap-author', bootstrapAuthor],
+  ['anproto-private-push', process.env.ANPROTO_PRIVATE_PUSH === '1' ? '1' : ''],
   ['anproto-record-sync', ['1', 'heads'].includes(process.env.ANPROTO_RECORD_SYNC) ? process.env.ANPROTO_RECORD_SYNC : ''],
   ['apds-relay', APDS_RELAY_URL], ['apds-alternate-relay', APDS_ALTERNATE_RELAY_URL],
   ['apds-browser-database', APDS_BROWSER_DATABASE],
@@ -64,6 +68,7 @@ const frontend = await releaseFrontend(project, shell => {
 const backend = await createAnprotoAppHandler({
   root,
   siteFeedAuthor: SITE_FEED_AUTHOR,
+  createPrivateThreads: onMessage => privateOrder(resolve(DATA_DIR, 'private-workspaces'), onMessage),
   env: { ...process.env, DATA_DIR: resolve(DATA_DIR), VAPID_CONFIG_PATH: VAPID_CONFIG_PATH ? resolve(VAPID_CONFIG_PATH) : resolve(DATA_DIR, 'vapid.json') },
 })
 const shareAssets = createStaticHandler({ root: resolve(project, 'shared') })
@@ -77,7 +82,7 @@ const shareAssetPaths = new Set([
   '/vendor/material-symbols/outlined-v382.ttf',
 ])
 const apiPaths = new Set(['/api/application', '/records/sync', '/gossip/heads/v2', '/api/media', '/api/share'])
-const notificationWrites = new Set(['/api/notifications/subscribe', '/api/notifications/unsubscribe'])
+const notificationWrites = new Set(['/api/notifications/subscribe', '/api/notifications/unsubscribe', '/api/notifications/private'])
 const previewFiles = new Set(['/post-notifications.js', '/manifest.webmanifest', '/dove512x512.png',
   '/anproto-icon.svg', '/anproto-icon-16.png', '/anproto-apple-touch.png', '/anproto-app-192.png', '/anproto-app-512.png',
 ])
@@ -107,11 +112,10 @@ if (process.env.ANPROTO_GIT_REPOSITORIES) {
 // override that reader for repositories served by a dedicated upstream.
 const defaultGitGateway = workspaceGateway || sourceGateway || repositoryGateways.values().next().value
 
-const orderPrivate = privateOrder(resolve(DATA_DIR, 'private-workspaces'))
 const inboxPrivate = privateInbox(resolve(DATA_DIR, 'private-workspaces'))
 const server = createNodeServer(async request => {
   const { pathname, search } = new URL(request.url)
-  if (pathname.startsWith('/api/private-threads/')) return orderPrivate(request)
+  if (pathname.startsWith('/api/private-threads/')) return backend(request)
   if (pathname.startsWith('/api/private-inbox/')) return inboxPrivate(request)
   const read = request.method === 'GET' || request.method === 'HEAD'
   const returning = (request.headers.get('cookie') || '').split(';').some(part => part.trim() === 'anproto-app=1')
@@ -157,7 +161,7 @@ const server = createNodeServer(async request => {
     return backend(request)
   }
   return new Response(null, { status: 404 })
-})
+}, tls)
 
 server.listen(Number(PORT), HOST, () => {
   console.log(`ANProto App listening on ${HOST}:${server.address().port}`)

@@ -277,6 +277,12 @@ async function backgroundSync(limit, firstId) {
 self.addEventListener('push', event => {
   let post
   try { post = event.data?.json() } catch { return }
+  if (post?.kind === 'private-message' && post.expiresAt > Date.now()) {
+    event.waitUntil(self.registration.showNotification('New private message', {
+      icon: fallbackNotificationIcon, tag: 'private-message', data: { privateMessage: true },
+    }))
+    return
+  }
   if (!hashPattern.test(post?.hash) || !(post.expiresAt > Date.now())) return
   event.waitUntil((async () => {
     const icon = await notificationIcon(post.avatarPaths)
@@ -324,7 +330,7 @@ self.addEventListener('pushsubscriptionchange', event => {
 self.addEventListener('notificationclick', event => {
   event.notification.close()
   const url = new URL(self.registration.scope)
-  url.hash = event.notification.data.hash
+  url.hash = event.notification.data.privateMessage ? 'private-messages' : event.notification.data.hash
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
     const tab = windows.find(client => client.url === url.href) || windows[0]

@@ -1,4 +1,3 @@
-import { PostNotifications } from './PostNotifications'
 import { useState } from 'react'
 import { Settings as SettingsIcon } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -55,7 +54,6 @@ export function Settings({ theme, setTheme, identity, name, open, onOpenChange, 
             <option value="monokai">Soft Monokai</option>
           </select>
         </Field>
-        <PostNotifications />
         {identity && <PrivateMessagesSetting key={identity} author={identity} name={name} />}
         <div className="space-y-3 border-t pt-4">
           <div className="flex items-center gap-1">
