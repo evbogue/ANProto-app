@@ -121,7 +121,7 @@ function useVirtualPage({ target, threadRows, visiblePage, blocked, sentReplies,
   }, [target, threadRows, visiblePage, blocked, sentReplies, searching, byId])
 }
 
-export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setView, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, onPeopleActivityChange, draft, setDraft, postDraftKey, closePostDraft, onShareDraft, composer, onChooseKey, reactionTarget, onReactionClosed, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange, resumeComposition, onResumeComposition }) {
+export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setView, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, onPeopleActivityChange, draft, setDraft, postDraftKey, closePostDraft, onShareDraft, composer, onChooseKey, reactionTarget, onReactionClosed, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange, deletedDraftKey, resumeComposition, onResumeComposition }) {
   const [draftAttachments, setDraftAttachments] = useState([])
   const draftMediaInput = useRef(null)
   const actionMediaInput = useRef(null)
@@ -178,6 +178,9 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
   const reviewHeading = useRef(null)
   const [openComposition, setComposition] = useState(null)
   const composition = openComposition?.identity === identity ? openComposition : null
+  useEffect(() => {
+    if (deletedDraftKey && composition?.key === deletedDraftKey) setComposition(null)
+  }, [deletedDraftKey, composition?.key])
   useEffect(() => {
     onInlineComposingChange?.(Boolean(composition))
     return () => onInlineComposingChange?.(false)

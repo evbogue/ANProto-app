@@ -6,7 +6,7 @@ import { AuthorAvatar } from './AuthorAvatar'
 import { ShareQr } from './ShareQr'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, ArrowLeft, FolderGit2, Info, Lock, Mail, Menu, MessagesSquare, MonitorSmartphone, QrCode, Radio, Users, Search, Settings as SettingsIcon, SquarePen } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeft, FolderGit2, Info, Lock, Mail, Menu, MessagesSquare, MonitorSmartphone, QrCode, Radio, Users, Search, Settings as SettingsIcon, SquarePen, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -39,7 +39,7 @@ const Peers = lazy(() => import('./Peers'))
 const Repository = lazy(() => import('./Workspace').then(module => ({ default: module.Repository })))
 
 const PrivateWorkspace = lazy(() => import('./PrivateWorkspace'))
-function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, startDraft, showMessageQr, archiveThread, current, publicDrafts, resumeDraft, viewArchivedDraft, draftRequests }) {
+function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, startDraft, showMessageQr, archiveThread, current, publicDrafts, deleteDraft, resumeDraft, viewArchivedDraft, draftRequests }) {
   const { setOpenMobile } = useSidebar()
   const closeDrawer = () => setOpenMobile(false)
   const archived = [...threads, ...publicDrafts].filter(thread => thread.archived).sort((a, b) => b.active - a.active)
@@ -49,8 +49,8 @@ function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, 
   const row = thread => {
     const participants = thread.others?.length ? thread.others : thread.peer ? [thread.peer] : []
     if (thread.key) {
-      return <SidebarMenuItem key={thread.key}>
-        <SidebarMenuButton className="h-auto min-h-9" disabled={thread.status === 'publishing'} onClick={() => {
+      return <SidebarMenuItem key={thread.key} className="flex items-center gap-1">
+        <SidebarMenuButton className="h-auto min-h-9 min-w-0 flex-1" disabled={thread.status === 'publishing'} onClick={() => {
           closeDrawer()
           if (thread.archived) viewArchivedDraft(thread)
           else resumeDraft(thread)
@@ -62,6 +62,10 @@ function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, 
               {!thread.archived && thread.destination && ' · ' + thread.destination}</span>
           </span>
         </SidebarMenuButton>
+        {thread.status === 'draft' && <Button variant="ghost" size="icon-sm"
+          className="shrink-0 text-muted-foreground hover:text-destructive"
+          aria-label={'Delete draft: ' + thread.title} title="Delete draft"
+          onClick={() => deleteDraft(thread)}><Trash2 /></Button>}
       </SidebarMenuItem>
     }
     return <SidebarMenuItem key={thread.id} className="flex items-center gap-1">
@@ -381,6 +385,20 @@ export default function App() {
   })
   const sidebarDrafts = draftItems.filter(entry => entry.kind !== 'private' || entry.archived ||
     !namedThreads.some(thread => thread.id === entry.target && !thread.archived))
+  const [deletedDraftKey, setDeletedDraftKey] = useState(null)
+  async function deleteDraft(entry) {
+    try {
+      if (!await clearComposerDraft(entry.key, entry.revision)) {
+        toast.error('This draft changed. Check the latest version before deleting it.')
+        return
+      }
+      setDeletedDraftKey(entry.key)
+      setPostDraft(current => current?.key === entry.key ? null : current)
+      setResumeComposition(current => current?.key === entry.key ? null : current)
+    } catch {
+      toast.error('Could not delete this draft.')
+    }
+  }
   function resumeDraft(entry) {
     if (entry.archived || entry.status === 'publishing') return
     if (entry.kind === 'private') location.hash = 'private/' + entry.target
@@ -666,7 +684,7 @@ export default function App() {
               {archivedDraft.link && <Button asChild><a href={socialHref(archivedDraft.link)} onClick={() => setArchivedDraft(null)}>View published post</a></Button>}
             </DialogContent>}
           </Dialog>
-          <WorkspaceSidebar showMessageQr={identity ? () => setMessageQrOpen(true) : undefined} profile={profile} profiles={profiles} startPrivate={choosePerson} startDraft={startDraft} archiveThread={archiveThread} current={privateView ? hash.slice(8) : ''} threads={namedThreads} publicDrafts={readOnly ? [] : sidebarDrafts} resumeDraft={resumeDraft} viewArchivedDraft={setArchivedDraft}
+          <WorkspaceSidebar showMessageQr={identity ? () => setMessageQrOpen(true) : undefined} profile={profile} profiles={profiles} startPrivate={choosePerson} startDraft={startDraft} archiveThread={archiveThread} current={privateView ? hash.slice(8) : ''} threads={namedThreads} publicDrafts={readOnly ? [] : sidebarDrafts} deleteDraft={deleteDraft} resumeDraft={resumeDraft} viewArchivedDraft={setArchivedDraft}
             requests={threadList?.identity === identity ? threadList?.requests?.length || 0 : 0}
             draftRequests={threadList?.identity === identity ? threadList?.requests?.filter(request => request.draft) || [] : []} />
           <SidebarInset className="min-w-0">
@@ -677,7 +695,7 @@ export default function App() {
                 active={!repository && !peers && !about && !privateView} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile} onProfilesChange={setProfiles} onPeopleActivityChange={setLatestActivity}
                 draft={draft} setDraft={setDraft} postDraftKey={postDraftKey} closePostDraft={closePostDraft} composer={composer}
                 onShareDraft={() => { setComposerOpen(false); setChoosingPerson('share-draft') }}
-                resumeComposition={resumeComposition} onResumeComposition={setResumeComposition}
+                deletedDraftKey={deletedDraftKey} resumeComposition={resumeComposition} onResumeComposition={setResumeComposition}
                 composerOpen={composerOpen} setComposerOpen={setComposerOpen} composeTrigger={composeTrigger}
                 onInlineComposingChange={setInlineComposing}
                 reactionTarget={interaction?.action === 'react' ? interaction.id : null}

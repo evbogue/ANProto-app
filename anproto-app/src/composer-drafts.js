@@ -45,10 +45,11 @@ export function saveComposerDraft(key, draft) {
 export function clearComposerDraft(key, revision, status = 'deleted', link) {
   return navigator.locks.request(key, async () => {
     const previous = await drafts.get(key)
-    if (!previous || (previous.status !== 'draft' && previous.status !== 'publishing') || previous.revision !== revision) return
+    if (!previous || (previous.status !== 'draft' && previous.status !== 'publishing') || previous.revision !== revision) return false
     await drafts.set(key, { ...previous, status, link, pending: true, revision: crypto.randomUUID(),
       active: Math.max(Date.now(), previous.active + 1) })
     notify()
+    return true
   })
 }
 
