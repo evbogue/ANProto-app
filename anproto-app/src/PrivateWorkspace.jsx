@@ -27,7 +27,7 @@ import { permalinkHref, shortPublicKey } from './messages'
 import { peopleNames } from './private-names'
 import { PrivateMembers, PrivateNotice } from './PrivateMembers'
 import { PrivateBadge, PrivateMessage } from './PrivateMessage'
-import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, leaveThread, parseGroupJoin, requestRejoin, renamePrivateDevice, reviewRejoin, approveRejoin, rejoinWithTicket, isGroup, othersIn, startOf, pendingDevices, authorizeDevice } from './private-browser'
+import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, leaveThread, parseGroupJoin, requestRejoin, renamePrivateDevice, reviewRejoin, approveRejoin, rejoinWithTicket, isGroup, othersIn, startOf, pendingDevices, authorizeDevice, ownDevices, syncActivityRoom } from './private-browser'
 import { devicesOf, privateMessageLimit, queuedIn, privateDocument, privateWriters } from './private-events'
 
 const field = 'w-full rounded-md border bg-background p-2'
@@ -95,8 +95,10 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   const [rejoinReview, setRejoinReview] = useState(null)
   const lock = useRef(false)
   const requesting = id === 'requests'
+  const devicing = id === 'devices'
   const [requests, setRequests] = useState([])
   const [newDevices, setNewDevices] = useState([])
+  const [devices, setDevices] = useState(null)
   const nameOf = (key) => key === author ? 'You' : thread?.peerName && key === thread?.peer ? thread.peerName : key.slice(0, 8) + '…'
   const [sending, setSending] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(null)
@@ -293,7 +295,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
     }
   }
   const refresh = useCallback(async () => {
-    if (!author || requesting) return
+    if (!author || requesting || devicing) return
     await withThread(author, async (api, db) => {
       const cached = await db.get('threads', id)
       if (cached) setThread(cached)
@@ -315,7 +317,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
       if (!document.hidden && followingLatest.current && t.seen !== t.model.count) await markThreadRead(author, id)
       window.dispatchEvent(new Event('private-threads-list'))
     })
-  }, [author, id, requesting])
+  }, [author, id, requesting, devicing])
   useEffect(() => {
     let fetching = false
     async function update() {
@@ -347,6 +349,21 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
     })()
     return () => { current = false }
   }, [author, requesting])
+  const loadDevices = useCallback(async () => {
+    await pollPrivateInbox(author).catch(() => null)
+    await syncActivityRoom(author, []).catch(() => null)
+    setDevices(await ownDevices(author))
+  }, [author])
+  useEffect(() => {
+    if (!author || !devicing) return
+    let current = true
+    ;(async () => {
+      await pollPrivateInbox(author).catch(() => null)
+      await syncActivityRoom(author, []).catch(() => null)
+      if (current) setDevices(await ownDevices(author))
+    })()
+    return () => { current = false }
+  }, [author, devicing])
   const inboxOf = (key) => profiles?.get(key)?.private?.value?.inbox
   const uninvited = Boolean(start && !start.ticket)
   async function run(action, locked = true) {
@@ -428,10 +445,12 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
           <AuthorAvatar name={publicName(thread.peer)} image={profileOf(thread.peer)?.image?.value} />
         </a>}
         <h1 className="text-xl font-semibold">
-          {requesting ? 'Message requests' : heading || 'Private conversation'}
+          {devicing ? 'Devices' : requesting ? 'Message requests' : heading || 'Private conversation'}
         </h1>
         {personal ? <span className="text-sm text-muted-foreground"><Lock className="mr-1 inline size-3" />Only you</span> : <PrivateBadge />}
-        {requesting ? <HelpPopover label="About message requests">
+        {devicing ? <HelpPopover label="About devices">
+          These are the devices signed in with your identity. A device sees new private messages once it is added, but earlier history is shared with it only after you authorize it from another device.
+        </HelpPopover> : requesting ? <HelpPopover label="About message requests">
           Accepting opens the conversation on this device. Declining sends no reply.
         </HelpPopover> : <HelpPopover label="About private messages">
           <p>Private messages are end-to-end encrypted. Members receive messages sent while they have access. Earlier messages stay on the devices that received them.</p>
@@ -590,6 +609,61 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
       )}
       {!author ? (
         <Button onClick={choose}>Choose identity</Button>
+      ) : devicing ? (
+        <div className="space-y-3">
+          {devices === null ? <p className="text-sm text-muted-foreground">Checking your devices…</p>
+            : !devices.length ? <p>No devices yet. Open Workspaces on another device signed in with your identity and it will show up here.</p>
+            : devices.map((device) => {
+              const label = device.name || (device.fingerprint ? 'Device ' + device.fingerprint : 'Device ' + device.id.slice(0, 8) + '…')
+              const when = (at) => at ? new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : ''
+              const sync = device.state === 'this'
+                ? device.historyReceived
+                  ? `History received on this device for ${device.historyReceived.conversations} conversation${device.historyReceived.conversations === 1 ? '' : 's'} · ${when(device.historyReceived.at)}`
+                  : 'This device sends history to your authorized devices.'
+                : device.state === 'pending'
+                  ? 'Waiting for authorization. It sees new messages, but no earlier history yet.'
+                  : device.state === 'declined'
+                    ? 'Turned away. No history is shared with it.'
+                    : device.historySent
+                      ? `History sent from this device for ${device.historySent.conversations} conversation${device.historySent.conversations === 1 ? '' : 's'} · ${when(device.historySent.at)}`
+                      : 'Authorized. History will be sent from this device when both are open.'
+              return (
+                <div key={device.id} className={section}>
+                  <p><strong>{label}</strong>
+                    {device.state === 'this' && <span className="text-sm text-muted-foreground"> · This device</span>}
+                    {device.state === 'pending' && <span className="text-sm text-muted-foreground"> · Waiting for authorization</span>}
+                    {device.state === 'authorized' && <span className="text-sm text-muted-foreground"> · Authorized{device.decidedAt ? ' ' + when(device.decidedAt) : ''}</span>}
+                    {device.state === 'declined' && <span className="text-sm text-muted-foreground"> · Not mine</span>}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {device.conversations} private conversation{device.conversations === 1 ? '' : 's'}
+                    {device.lastSeen ? ` · Last seen ${when(device.lastSeen)}` : ''}
+                  </p>
+                  <p className="text-sm text-muted-foreground">{sync}</p>
+                  {device.state === 'pending' && (
+                    <div className="flex gap-2">
+                      <Button disabled={busy} onClick={async () => {
+                        setBusy(true); setError('')
+                        try {
+                          await authorizeDevice(author, device.id, true)
+                          await loadDevices()
+                          window.dispatchEvent(new Event('private-threads-changed'))
+                        } catch (e) { setError(e.message) } finally { setBusy(false) }
+                      }}>That’s my device</Button>
+                      <Button variant="outline" disabled={busy} onClick={async () => {
+                        setBusy(true); setError('')
+                        try {
+                          await authorizeDevice(author, device.id, false)
+                          await loadDevices()
+                        } catch (e) { setError(e.message) } finally { setBusy(false) }
+                      }}>Not mine</Button>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          {error && <p role="alert">{error}</p>}
+        </div>
       ) : requesting ? (
         <div className="space-y-3">
           {newDevices.map((device) => (

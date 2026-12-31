@@ -6,7 +6,7 @@ import { AuthorAvatar } from './AuthorAvatar'
 import { ShareQr } from './ShareQr'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Archive, ArchiveRestore, ArrowLeft, FolderGit2, Info, Lock, Mail, Menu, MessagesSquare, QrCode, Radio, Users, Search, Settings as SettingsIcon, SquarePen } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeft, FolderGit2, Info, Lock, Mail, Menu, MessagesSquare, MonitorSmartphone, QrCode, Radio, Users, Search, Settings as SettingsIcon, SquarePen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -116,6 +116,7 @@ function WorkspaceSidebar({ profile, profiles, threads, requests, startPrivate, 
               </a></SidebarMenuButton>
             </SidebarMenuItem>)}
             {requests > 0 && <SidebarMenuItem><SidebarMenuButton asChild><a href="#private/requests" onClick={closeDrawer}><Mail /> Requests ({requests})</a></SidebarMenuButton></SidebarMenuItem>}
+            <SidebarMenuItem><SidebarMenuButton asChild isActive={current === 'devices'}><a href="#private/devices" onClick={closeDrawer}><MonitorSmartphone aria-hidden="true" /> Devices</a></SidebarMenuButton></SidebarMenuItem>
             {!archiveOpen && entries.map(row)}
             <SidebarMenuItem><SidebarMenuButton aria-expanded={archiveOpen} onClick={() => setArchiveOpen(!archiveOpen)}>
               <Archive /> {archiveOpen ? 'Back to recent' : `Archived (${archived.length})`}

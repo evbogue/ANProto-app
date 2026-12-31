@@ -900,6 +900,9 @@ async function syncIdentityRoom(author, pending, drafts, partsFor) {
         if (mergeHistory(target.model, entry)) {
           target.seen = Math.max(0, target.model.count - unread)
           await db.put('threads', target, threadId)
+          const received = (await db.get('local', 'history-received')) || {}
+          received[threadId] = Date.now()
+          await db.put('local', received, 'history-received')
         }
       }
       delete thread.model.history[threadId]
@@ -909,9 +912,12 @@ async function syncIdentityRoom(author, pending, drafts, partsFor) {
     const self = await deviceId(client)
     // Bring siblings into the room promptly, so an authorization decision
     // made on any device can reach the others. A turned-away device stays out.
+    // Siblings come from conversation membership too, not only the relay's
+    // KeyPackage list: a device already added to a conversation may have no
+    // packages left in the pool, and it still needs the room to receive history.
     const known = new Set()
     for (const key of Object.keys(thread.model.devices)) known.add(await sha256(key))
-    const unknown = ((await db.get('local', 'siblings')) || [])
+    const unknown = [...await ownDeviceIds(db, author)]
       .filter((device) => device !== self && !known.has(device) && thread.model.authorized?.[device]?.on !== false)
     if (unknown.length) {
       await shareWithDevices(api, db, id, author, host, unknown)
@@ -942,17 +948,84 @@ async function syncIdentityRoom(author, pending, drafts, partsFor) {
   })
 }
 
+// Every device of this identity this device knows about. The relay list
+// ('siblings') only names devices with KeyPackages still in the pool, so a
+// device already added to conversations can be missing from it; membership
+// in those conversations is proof it exists, so it counts too.
+async function ownDeviceRows(db, author) {
+  const rows = new Map()
+  const row = (id) => {
+    if (!rows.has(id)) rows.set(id, { id, name: '', fingerprint: '', conversations: 0, lastSeen: 0 })
+    return rows.get(id)
+  }
+  for (const id of (await db.get('local', 'siblings')) || []) row(id)
+  const room = (await db.get('local', 'activity-registration'))?.room
+  const authorized = (room && (await db.get('threads', room))?.model.authorized) || {}
+  for (const id of Object.keys(authorized)) row(id)
+  const queued = (await db.get('local', 'device-auth-pending')) || {}
+  for (const id of Object.keys(queued)) row(id)
+  for (const threadId of await db.keys()) {
+    const t = await db.get('threads', threadId)
+    if (!t?.model?.devices) continue
+    for (const [key, device] of Object.entries(t.model.devices)) {
+      if (device.author !== author || !enrolled(t.model, key)) continue
+      const entry = row(await sha256(key))
+      entry.fingerprint ||= key.slice(0, 6)
+      if (device.name && (device.named || 0) >= (entry.named || 0)) {
+        entry.name = device.name
+        entry.named = device.named || 0
+      }
+      entry.lastSeen = Math.max(entry.lastSeen, device.fresh || 0, device.at || 0)
+      if (threadId !== room) entry.conversations++
+    }
+  }
+  return { rows, authorized, queued }
+}
+const ownDeviceIds = async (db, author) => new Set((await ownDeviceRows(db, author)).rows.keys())
+
 // Devices signed in with this identity that nobody has authorized yet.
 // History is shared with a device only after its owner says it is theirs.
 export async function pendingDevices(author) {
   if (!author) return []
   return withThread(author, async (_api, db, _keys, { client }) => {
     const self = await deviceId(client)
-    const room = (await db.get('local', 'activity-registration'))?.room
-    const authorized = (room && (await db.get('threads', room))?.model.authorized) || {}
-    const queued = (await db.get('local', 'device-auth-pending')) || {}
-    const siblings = (await db.get('local', 'siblings')) || []
-    return siblings.filter((device) => device !== self && !authorized[device] && !(device in queued))
+    const { rows, authorized, queued } = await ownDeviceRows(db, author)
+    return [...rows.keys()].filter((device) => device !== self && !authorized[device] && !(device in queued))
+  }).catch(() => [])
+}
+
+// This person's devices and how history sync stands between them, for the
+// Devices view: authorization state, and which way history has moved.
+export async function ownDevices(author) {
+  if (!author) return []
+  return withThread(author, async (_api, db, _keys, { client }) => {
+    const self = await deviceId(client)
+    const { rows, authorized, queued } = await ownDeviceRows(db, author)
+    const mine = rows.get(self) || { id: self, name: '', fingerprint: clientKey(client).slice(0, 6), conversations: 0, lastSeen: 0 }
+    mine.name ||= (await db.get('local', 'deviceName')) || ''
+    rows.set(self, mine)
+    const sent = {}
+    for (const key of await db.localKeys()) {
+      const match = /^history:([a-f0-9]{64}):/.exec(key)
+      if (!match) continue
+      const entry = sent[match[1]] ||= { conversations: 0, at: 0 }
+      entry.conversations++
+      entry.at = Math.max(entry.at, (await db.get('local', key)) || 0)
+    }
+    const received = Object.values((await db.get('local', 'history-received')) || {})
+    const order = { pending: 0, authorized: 1, declined: 2 }
+    return [...rows.values()].map((row) => {
+      const { named: _named, ...entry } = row
+      const decision = authorized[entry.id] || (entry.id in queued ? { on: queued[entry.id], at: 0 } : null)
+      const state = entry.id === self ? 'this' : !decision ? 'pending' : decision.on ? 'authorized' : 'declined'
+      return {
+        ...entry, state, decidedAt: decision?.at || 0,
+        historySent: sent[entry.id] || null,
+        ...(entry.id === self && received.length
+          ? { historyReceived: { conversations: received.length, at: Math.max(...received) } } : {}),
+      }
+    }).sort((a, b) => (a.state === 'this' ? -1 : b.state === 'this' ? 1 : order[a.state] - order[b.state]) ||
+      b.lastSeen - a.lastSeen || a.id.localeCompare(b.id))
   }).catch(() => [])
 }
 export async function authorizeDevice(author, device, on = true) {
