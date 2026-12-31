@@ -532,6 +532,44 @@ test('my conversations reach my other device, whoever started them', async (t) =
   assert.equal((await look(laptop, id)).seq, seq)
 })
 
+test('a new device gets private history only after its owner authorizes it', async (t) => {
+  relay(t)
+  const [alice, bob] = await people(2), phone = await device(bob.keypair), tablet = await device(bob.keypair)
+  const { id } = await start(alice, bob)
+  await acceptOnly(bob)
+  await send(alice, id, 'before the phone')
+  await send(bob, id, 'draft words')
+  // The phone signs in and is added for new messages, but history waits.
+  await check(phone, bob, alice, phone, bob)
+  await send(alice, id, 'after the phone')
+  await check(phone, bob)
+  assert.deepEqual(await read(phone, id), ['after the phone'])
+  assert.ok(![...phone.rows.values()].some((row) => inspect(row, { depth: null, maxStringLength: null }).includes('before the phone')))
+  // Syncing the device room alone does not share history either.
+  await as(phone, (author) => app.syncActivityRoom(author, []))
+  await as(bob, (author) => app.syncActivityRoom(author, []))
+  await as(phone, (author) => app.syncActivityRoom(author, []))
+  assert.deepEqual(await read(phone, id), ['after the phone'])
+  const pending = await as(bob, (author) => app.pendingDevices(author))
+  assert.equal(pending.length, 1)
+  // "That's my device": now the earlier messages arrive on the phone.
+  await as(bob, (author) => app.authorizeDevice(author, pending[0], true))
+  for (const who of [phone, bob, phone, bob, phone])
+    await as(who, (author) => app.syncActivityRoom(author, []))
+  assert.deepEqual(await read(phone, id), ['before the phone', 'draft words', 'after the phone'])
+  assert.deepEqual(await as(bob, (author) => app.pendingDevices(author)), [])
+  // A device the owner turns away gets no history.
+  await check(tablet, bob, alice, tablet, bob)
+  await as(tablet, (author) => app.syncActivityRoom(author, []))
+  await as(bob, (author) => app.syncActivityRoom(author, []))
+  const [stranger] = await as(bob, (author) => app.pendingDevices(author))
+  assert.ok(stranger)
+  await as(bob, (author) => app.authorizeDevice(author, stranger, false))
+  await as(bob, (author) => app.syncActivityRoom(author, []))
+  await as(tablet, (author) => app.syncActivityRoom(author, []))
+  assert.ok(!(await read(tablet, id)).includes('before the phone'))
+})
+
 const queued = async (who, id) => Object.values((await look(who, id)).model.queued).sort((a, b) => a.at - b.at).map((item) => item.text)
 const cancel = async (who, id, text) => {
   const [key] = Object.entries((await look(who, id)).model.queued).find(([, item]) => item.text === text)

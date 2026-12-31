@@ -27,7 +27,7 @@ import { permalinkHref, shortPublicKey } from './messages'
 import { peopleNames } from './private-names'
 import { PrivateMembers, PrivateNotice } from './PrivateMembers'
 import { PrivateBadge, PrivateMessage } from './PrivateMessage'
-import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, leaveThread, parseGroupJoin, requestRejoin, renamePrivateDevice, reviewRejoin, approveRejoin, rejoinWithTicket, isGroup, othersIn, startOf } from './private-browser'
+import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, leaveThread, parseGroupJoin, requestRejoin, renamePrivateDevice, reviewRejoin, approveRejoin, rejoinWithTicket, isGroup, othersIn, startOf, pendingDevices, authorizeDevice } from './private-browser'
 import { devicesOf, privateMessageLimit, queuedIn, privateDocument, privateWriters } from './private-events'
 
 const field = 'w-full rounded-md border bg-background p-2'
@@ -96,6 +96,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   const lock = useRef(false)
   const requesting = id === 'requests'
   const [requests, setRequests] = useState([])
+  const [newDevices, setNewDevices] = useState([])
   const nameOf = (key) => key === author ? 'You' : thread?.peerName && key === thread?.peer ? thread.peerName : key.slice(0, 8) + '…'
   const [sending, setSending] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(null)
@@ -342,6 +343,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
       } catch {
         if (current) setRequests(await privateRequests(author))
       }
+      if (current) setNewDevices(await pendingDevices(author))
     })()
     return () => { current = false }
   }, [author, requesting])
@@ -590,7 +592,30 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
         <Button onClick={choose}>Choose identity</Button>
       ) : requesting ? (
         <div className="space-y-3">
-          {!requests.length && <p>No requests.</p>}
+          {newDevices.map((device) => (
+            <div key={device} className={section}>
+              <p><strong>A new device</strong> <small className="text-muted-foreground">{device.slice(0, 8)}…</small> signed in with your identity.</p>
+              <p className="text-sm text-muted-foreground">If this is your device, authorize it and your private message history will be shared with it. Until then it only sees new messages.</p>
+              <div className="flex gap-2">
+                <Button disabled={busy} onClick={async () => {
+                  setBusy(true); setError('')
+                  try {
+                    await authorizeDevice(author, device, true)
+                    setNewDevices(await pendingDevices(author))
+                    window.dispatchEvent(new Event('private-threads-changed'))
+                  } catch (e) { setError(e.message) } finally { setBusy(false) }
+                }}>That’s my device</Button>
+                <Button variant="outline" disabled={busy} onClick={async () => {
+                  setBusy(true); setError('')
+                  try {
+                    await authorizeDevice(author, device, false)
+                    setNewDevices(await pendingDevices(author))
+                  } catch (e) { setError(e.message) } finally { setBusy(false) }
+                }}>Not mine</Button>
+              </div>
+            </div>
+          ))}
+          {!requests.length && !newDevices.length && <p>No requests.</p>}
           {requests.map((request) => {
             // The name in the invitation is only a claim. Use their signed profile and show the key.
             const shortKey = request.owner.slice(0, 8) + '…'

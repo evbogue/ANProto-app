@@ -5,7 +5,7 @@ import { publicationReview } from './private-publication.js'
 import { openDB } from 'idb'
 import { openIdentity, hostedPreview, publishPost, queuePrivateAdvertisement, readLocalPublicationReceipt } from './social'
 import { newClient, newPackage, packageExpires, checkOffer, clientKey, readOffer } from './private-mls'
-import { enrolled, refused, queuedIn, privateDocument, privateWriters, publicKey, deviceLabel, validDeviceName } from './private-events'
+import { enrolled, refused, queuedIn, privateDocument, privateWriters, publicKey, deviceLabel, validDeviceName, mergeHistory, historyBatches } from './private-events'
 import { threadClient, verifyTicket, hash as sha256, lost } from './private-thread-client'
 import { privateInboxClient, claimPackage, depositTicket } from '../../shared/client/private-inbox.js'
 
@@ -868,6 +868,14 @@ async function syncIdentityRoom(author, pending, drafts, partsFor) {
     }
 
     thread = await api.sync(id)
+    // Device decisions made before this room was ready go out now.
+    const queuedAuth = await db.get('local', 'device-auth-pending')
+    if (queuedAuth) {
+      for (const [device, on] of Object.entries(queuedAuth))
+        if (thread.model.authorized?.[device]?.on !== on)
+          thread = await api.send(id, { type: 'device-auth', device, on })
+      await db.delete('local', 'device-auth-pending')
+    }
     const unsent = pending.filter(entry => newerActivityEntry(entry, thread.model.activity[activitySlot(entry)]))
     for (const entries of activityBatches(unsent)) {
       thread = await api.send(id, { type: 'activity', entries })
@@ -881,8 +889,86 @@ async function syncIdentityRoom(author, pending, drafts, partsFor) {
       }
       thread = await api.send(id, { type: 'draft', entry })
     }
+    // History arrives here, in the device-only room, after its owner
+    // authorized this device. Fold it into each conversation it belongs to.
+    let roomChanged = false
+    for (const [threadId, entry] of Object.entries(thread.model.history || {})) {
+      const target = await db.get('threads', threadId)
+      if (!target || target.kind === activityRoomKind) continue // Not joined here yet; keep it waiting.
+      if (!target.left && !target.blockedEpoch) {
+        const unread = target.model.messages.filter((m) => m.n > (target.seen || 0) && m.author !== author).length
+        if (mergeHistory(target.model, entry)) {
+          target.seen = Math.max(0, target.model.count - unread)
+          await db.put('threads', target, threadId)
+        }
+      }
+      delete thread.model.history[threadId]
+      roomChanged = true
+    }
+    if (roomChanged) await db.put('threads', thread, id)
+    const self = await deviceId(client)
+    // Bring siblings into the room promptly, so an authorization decision
+    // made on any device can reach the others. A turned-away device stays out.
+    const known = new Set()
+    for (const key of Object.keys(thread.model.devices)) known.add(await sha256(key))
+    const unknown = ((await db.get('local', 'siblings')) || [])
+      .filter((device) => device !== self && !known.has(device) && thread.model.authorized?.[device]?.on !== false)
+    if (unknown.length) {
+      await shareWithDevices(api, db, id, author, host, unknown)
+      thread = await api.sync(id)
+    }
+    // Send each authorized sibling the history it missed, once per
+    // conversation. Nothing goes to a device nobody authorized.
+    const roomDevices = new Map()
+    for (const key of Object.keys(thread.model.devices))
+      if (enrolled(thread.model, key)) roomDevices.set(await sha256(key), key)
+    for (const [device, decision] of Object.entries(thread.model.authorized || {})) {
+      const key = roomDevices.get(device)
+      if (!decision.on || device === self || !key) continue
+      for (const threadId of await db.keys()) {
+        if (threadId === id) continue
+        const marker = 'history:' + device + ':' + threadId
+        if (await db.get('local', marker)) continue
+        const target = await db.get('threads', threadId)
+        if (!target?.ready || target.blockedEpoch || target.kind === activityRoomKind) continue
+        if (target.model.devices[key] && !enrolled(target.model, key)) continue // Removed there; do not refill it.
+        const batches = historyBatches(target.model)
+        if (!batches.length) continue
+        for (const batch of batches) thread = await api.send(id, { type: 'history', thread: threadId, ...batch })
+        await db.put('local', Date.now(), marker)
+      }
+    }
     return { activity: thread.model.activity, drafts: thread.model.drafts || {}, parts: thread.model.draftParts || {} }
   })
+}
+
+// Devices signed in with this identity that nobody has authorized yet.
+// History is shared with a device only after its owner says it is theirs.
+export async function pendingDevices(author) {
+  if (!author) return []
+  return withThread(author, async (_api, db, _keys, { client }) => {
+    const self = await deviceId(client)
+    const room = (await db.get('local', 'activity-registration'))?.room
+    const authorized = (room && (await db.get('threads', room))?.model.authorized) || {}
+    const queued = (await db.get('local', 'device-auth-pending')) || {}
+    const siblings = (await db.get('local', 'siblings')) || []
+    return siblings.filter((device) => device !== self && !authorized[device] && !(device in queued))
+  }).catch(() => [])
+}
+export async function authorizeDevice(author, device, on = true) {
+  await syncActivityRoom(author, []).catch(() => null)
+  await withThread(author, async (api, db) => {
+    const room = (await db.get('local', 'activity-registration'))?.room
+    const thread = room && await db.get('threads', room)
+    if (thread?.ready && !thread.blockedEpoch) await api.send(room, { type: 'device-auth', device, on })
+    else {
+      // The device room has not reached this device yet. The decision is
+      // saved here and sent when it does.
+      const queued = (await db.get('local', 'device-auth-pending')) || {}
+      await db.put('local', { ...queued, [device]: on }, 'device-auth-pending')
+    }
+  })
+  if (on) await syncIdentityRoom(author, [], [], () => []).catch(() => null)
 }
 
 async function listRequests(db, author) {

@@ -395,7 +395,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       const at = tick(t)
       content = { type: 'state', people: { [author]: { on: false, left: true, at, off: at } } }
     } else if (content.type === 'reaction' && !t.model.messages.some((message) => message.id === content.target)) throw denied()
-    else if (!['message', 'message-revision', 'reaction', 'joined', 'queue', 'unqueue', 'device-name', 'activity', 'draft', 'draft-part', ...privatePublicationTypes].includes(content.type) ||
+    else if (!['message', 'message-revision', 'reaction', 'joined', 'queue', 'unqueue', 'device-name', 'activity', 'draft', 'draft-part', 'device-auth', 'history', ...privatePublicationTypes].includes(content.type) ||
         (privatePublicationTypes.includes(content.type) && !canSendPrivatePublication(t.model, { author, key: clientKey }, content)) ||
         !canSendPrivateRevision(t.model, author, content) ||
         !applyEvent(structuredClone(t.model), { author, key: clientKey, trusted: true }, { at: Date.now(), ...content }, 'preview')) throw denied()

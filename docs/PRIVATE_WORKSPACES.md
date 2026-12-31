@@ -31,7 +31,7 @@ Devices signed in with the same ANProto identity on the same site share conversa
 - Each device learns of the others from the relay's signed `poll`, and claims one of their packages with a signed `claim-own`. Only the identity itself can do either. Devices not seen for 30 days are skipped.
 - Any device already in a conversation adds its siblings. The device that started it does not have to be around.
 - A device joins without asking only when the invitation is signed by its own identity. Everything else stays a request.
-- A new device can write at once. It reads each person from when their app next checks in. Earlier messages stay on the devices that received them.
+- A new device can write at once. It reads each person from when their app next checks in. Earlier messages are shared with it only after the owner authorizes the device: it shows up under **Workspaces → Requests** on an existing device, and choosing **That's my device** sends the private history to it through the device-only room. Choosing **Not mine** shares nothing. The decision syncs between the owner's devices, so it is made once per device. History never travels inside the conversation itself, so other members gain nothing from before they joined.
 - A device removed on purpose is not added again by itself. When a person is removed and later invited again, their devices follow.
 - Turning new conversations off does not stop this. The relay keeps refusing claims from other people.
 - Devices using different sites do not find each other yet. Each checks only the inbox of the site it is on.

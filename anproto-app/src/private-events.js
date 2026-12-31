@@ -38,7 +38,8 @@ function updateDeviceName(device, name, at) {
 
 export function newThread(owner, kind) {
   return {
-    owner, ...(kind === activityRoomKind && { activity: {}, drafts: {} }), people: { [owner]: { on: true, at: 0, off: 0 } }, devices: {}, roles: {},
+    owner, ...(kind === activityRoomKind && { activity: {}, drafts: {}, authorized: {}, history: {} }),
+    people: { [owner]: { on: true, at: 0, off: 0 } }, devices: {}, roles: {},
     messages: [], revisions: {}, reactions: [], unreacted: {}, notices: [], joined: {}, count: 0, queued: {}, unqueued: {},
   }
 }
@@ -202,6 +203,113 @@ function unqueue(thread, key) {
   delete thread.queued[key]
 }
 
+// History shared with a newly authorized device of the same person. It travels
+// only in the device-only room, never in the conversation itself, so nobody
+// else gains messages from before they joined. Batches stay small enough for
+// one envelope; receiving the same batch twice changes nothing.
+const deviceHash = /^[a-f0-9]{64}$/
+const noticeTypes = ['added', 'left', 'removed', 'joined', 'title', 'here', 'returned', 'device']
+function validHistoryMessage(m) {
+  return m && isPrivateRevisionId(m.id) && publicKey.test(m.author) && validTime(m.at) &&
+    (m.media === undefined ? validMessage(m.text)
+      : typeof m.text === 'string' && m.text.length <= privateMessageLimit && validPrivateMedia(m.media)) &&
+    (m.reply === null || m.reply === undefined || isPrivateRevisionId(m.reply)) &&
+    (m.writers === undefined || validWriters(m.writers, m.author)) &&
+    (m.draftBaseline === undefined || isPrivateRevisionId(m.draftBaseline)) &&
+    (m.draftContributors === undefined || validWriters(m.draftContributors, m.author))
+}
+const cleanHistoryMessage = (m) => ({
+  id: m.id, author: m.author, text: m.text, at: m.at, reply: m.reply || null,
+  ...(m.media && { media: m.media }), ...(m.writers?.length && { writers: m.writers }),
+  ...(m.draftBaseline && { draftBaseline: m.draftBaseline, draftContributors: m.draftContributors || [] }),
+})
+function validHistoryRevision(r) {
+  return r && isPrivateRevisionId(r.id) && isPrivateRevisionId(r.target) && isPrivateRevisionId(r.editBase) &&
+    publicKey.test(r.author) && validTime(r.at) && validMessage(r.text) &&
+    (r.writerGrant === undefined || isPrivateRevisionId(r.writerGrant)) &&
+    (r.writers === undefined || validWriters(r.writers, r.author))
+}
+const cleanHistoryRevision = (r) => ({
+  id: r.id, author: r.author, at: r.at, target: r.target, editBase: r.editBase, text: r.text,
+  ...(r.writerGrant && { writerGrant: r.writerGrant }), ...(r.writers && { writers: r.writers }),
+})
+export function mergeHistory(thread, entry) {
+  let changed = false
+  const known = new Set(thread.messages.map((m) => m.id))
+  for (const m of entry.messages || []) if (validHistoryMessage(m) && !known.has(m.id)) {
+    thread.messages.push(cleanHistoryMessage(m))
+    known.add(m.id)
+    changed = true
+  }
+  for (const [target, rows] of Object.entries(entry.revisions || {})) {
+    if (!isPrivateRevisionId(target) || !Array.isArray(rows)) continue
+    const revisions = ((thread.revisions ||= {})[target] ||= [])
+    for (const r of rows) if (validHistoryRevision(r) && r.target === target && !revisions.some((row) => row.id === r.id)) {
+      revisions.push(cleanHistoryRevision(r))
+      changed = true
+    }
+  }
+  for (const r of entry.reactions || []) {
+    if (!r || !isPrivateRevisionId(r.id) || !isPrivateRevisionId(r.target) || !publicKey.test(r.author) ||
+        !validTime(r.at) || !validEmoji(r.emoji)) continue
+    if (!thread.reactions.some((row) => row.id === r.id)) {
+      thread.reactions.push({ id: r.id, target: r.target, author: r.author, emoji: r.emoji, at: r.at })
+      changed = true
+    }
+  }
+  for (const n of entry.notices || []) {
+    if (!n || typeof n.id !== 'string' || n.id.length > 80 || !noticeTypes.includes(n.type) ||
+        !publicKey.test(n.author) || !validTime(n.at)) continue
+    if (!thread.notices.some((row) => row.id === n.id && row.type === n.type)) {
+      thread.notices.push({ id: n.id, type: n.type, author: n.author, at: n.at,
+        ...(typeof n.text === 'string' && n.text.length <= 80 && { text: n.text }) })
+      changed = true
+    }
+  }
+  if (changed) {
+    thread.messages.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
+    thread.messages.forEach((m, index) => { m.n = index + 1 })
+    thread.count = thread.messages.length
+    thread.reactions.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
+    thread.notices.sort((a, b) => a.at - b.at)
+  }
+  return changed
+}
+export function historyBatches(thread) {
+  const items = [
+    ...thread.messages.map((m) => ({ messages: [cleanHistoryMessage(m)] })),
+    ...Object.entries(thread.revisions || {}).flatMap(([target, rows]) =>
+      rows.map((r) => ({ revisions: { [target]: [cleanHistoryRevision(r)] } }))),
+    ...thread.reactions.map((r) => ({ reactions: [{ id: r.id, target: r.target, author: r.author, emoji: r.emoji, at: r.at }] })),
+    ...thread.notices.map((n) => ({ notices: [n] })),
+  ]
+  const batches = []
+  let batch = { messages: [], revisions: {}, reactions: [], notices: [] }, size = 0
+  for (const item of items) {
+    const bytes = JSON.stringify(item).length
+    if (size && size + bytes > 49152) {
+      batches.push(batch)
+      batch = { messages: [], revisions: {}, reactions: [], notices: [] }
+      size = 0
+    }
+    size += bytes
+    if (item.messages) batch.messages.push(...item.messages)
+    if (item.reactions) batch.reactions.push(...item.reactions)
+    if (item.notices) batch.notices.push(...item.notices)
+    for (const [target, rows] of Object.entries(item.revisions || {}))
+      (batch.revisions[target] ||= []).push(...rows)
+  }
+  if (size) batches.push(batch)
+  return batches
+}
+function mergeAuthorized(thread, authorized) {
+  thread.authorized ??= {}
+  for (const [device, next] of Object.entries(authorized || {})) {
+    if (!deviceHash.test(device) || !next || typeof next.on !== 'boolean' || !validTime(next.at)) continue
+    if (next.at > (thread.authorized[device]?.at || 0)) thread.authorized[device] = { on: next.on, at: next.at }
+  }
+}
+
 // `from` is { author, key, trusted, first }. The sender is whoever owns the Send Group.
 export function applyEvent(thread, from, event, id) {
   const { author } = from
@@ -228,6 +336,21 @@ export function applyEvent(thread, from, event, id) {
       mergeActivityEntries(thread.activity, event.entries)
       return true
     }
+    if (event.type === 'device-auth') {
+      if (!enrolled(thread, from.key) || !deviceHash.test(event.device) || typeof event.on !== 'boolean') return false
+      mergeAuthorized(thread, { [event.device]: { on: event.on, at } })
+      return true
+    }
+    if (event.type === 'history') {
+      if (!enrolled(thread, from.key) || !deviceHash.test(event.thread)) return false
+      if ((event.messages?.length || 0) > 200 || (event.reactions?.length || 0) > 200 ||
+          (event.notices?.length || 0) > 200 ||
+          Object.values(event.revisions || {}).some((rows) => !Array.isArray(rows) || rows.length > 200)) return false
+      thread.history ??= {}
+      const entry = (thread.history[event.thread] ||= { messages: [], revisions: {}, reactions: [], notices: [] })
+      mergeHistory(entry, event)
+      return true
+    }
     if (!['state', 'update', 'device-name', 'joined'].includes(event.type)) return false
     if (event.type === 'state' && (
       Object.keys(event.people || {}).some(key => key !== author) ||
@@ -249,6 +372,7 @@ export function applyEvent(thread, from, event, id) {
     return true
   }
   if (event.type === 'state') {
+    if (thread.activity && from.trusted) mergeAuthorized(thread, event.authorized)
     if (event.people && typeof event.people === 'object') mergePeople(thread, author, event.people, from.trusted, from.first ? null : id)
     if (event.devices && typeof event.devices === 'object') mergeDevices(thread, author, event.devices, from.trusted)
     if (event.draftWorkspace === true && author === thread.owner) {
@@ -343,10 +467,13 @@ export function applyEvent(thread, from, event, id) {
   return true
 }
 
-// Everything a newly added device needs to know, and nothing said before it came.
+// Everything a newly added device needs to know. Conversation history is
+// shared separately, only with a device its owner authorized, and only
+// through the device-only room.
 export function snapshot(thread) {
   return {
     type: 'state',
+    ...(thread.activity && { authorized: thread.authorized || {} }),
     ...(thread.draftWorkspace && { draftWorkspace: true, draftClosed: Boolean(thread.draftClosed) }), people: thread.people,
     devices: Object.fromEntries(Object.entries(thread.devices).map(([key, { offer, ...device }]) =>
       [key, enrolled(thread, key) ? { ...device, offer } : device])),
