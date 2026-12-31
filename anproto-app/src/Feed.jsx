@@ -1,3 +1,4 @@
+import { revisionMedia } from '../../shared/client/andfs.js'
 import { canEditDocument, writerLimit } from '../../shared/client/document-revisions.js'
 import { useActivity } from './hooks/use-activity'
 import { recordEmoji } from './emoji-history'
@@ -753,7 +754,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     try {
       const post = context?.post
       const editing = context?.kind === 'edit'
-      if (context?.kind === 'quote' && attachments.some(({ file }) => !file.type?.startsWith('image/'))) throw Error('Quotes support images only.')
+      if ((context?.kind === 'quote' || (editing && post.parsed.type === 'quote')) && attachments.some(({ file }) => !file.type?.startsWith('image/'))) throw Error('Quotes support images only.')
       const policy = editing ? messages.documents.get(post.id)?.policy : undefined
       if (!retry && editing && !canEditDocument(post, policy, identity)) throw Error('Your writer access has changed.')
       const edit = editing ? {
@@ -879,11 +880,13 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
       : replyContext ? (replyContext.author ? 'Replying to ' + replyContext.author : 'Replying to a message') : 'Message'
     const placeholder = context?.kind === 'quote' ? 'Add your thoughts…' : editing ? 'Edit message…' : recipient ? 'Write a public message…'
       : replyContext ? (replyContext.author ? 'Reply to ' + replyContext.author + '…' : 'Write a reply…') : 'Write a post…'
-    const bodyPreview = editing
-      ? <PostBody body={body.trim()} attachment={context.post.parsed} />
-      : layout.parts.map((part, index) => part.attachment
+    const existingMedia = editing ? revisionMedia(context.post, messages.edits.get(context.post.id)) : undefined
+    const playerIndex = existingMedia?.media_inline === 'playable'
+      ? layout.parts.findIndex(part => part.text?.includes(existingMedia.media_url))
+      : layout.parts.findLastIndex(part => part.text?.trim())
+    const bodyPreview = layout.parts.map((part, index) => part.attachment
         ? <DraftAttachmentsPreview key={index} attachments={[part.attachment]} />
-        : part.text.trim() && <PostBody key={index} body={part.text.trim()} />)
+        : part.text.trim() && <PostBody key={index} body={part.text.trim()} attachment={index === playerIndex ? existingMedia : undefined} />)
     const mediaPreview = layout.trailing.length > 0 && <DraftAttachmentsPreview attachments={layout.trailing} />
     const field = context ? actionField : composer
     const textProps = {
@@ -987,17 +990,17 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
           <PopupBody {...(popup ? { className: "popup-composer-editor" } : {})}>
             <Textarea {...textProps} className={popup ? "popup-composer-text" : "bg-muted dark:bg-muted"} ref={field} rows={3} />
             {context?.draftError && <p role="alert" className="text-sm text-destructive">{context.draftError}</p>}
-            {!editing && <PopupBody {...(popup ? { className: "popup-composer-attachments" } : {})}>
+            <PopupBody {...(popup ? { className: "popup-composer-attachments" } : {})}>
               <MediaAttachments key={context?.key || 'draft'} attachments={attachments} onChange={setAttachments} input={mediaInput} editor={field} disabled={attachmentsDisabled} />
-            </PopupBody>}
+            </PopupBody>
           </PopupBody>
           <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
             <FocusedWriting key={context?.key || 'draft'} {...textProps} field={field} disabled={attachmentsDisabled} preview={focusedPreview}
-              media={editing ? undefined : { attachments, onChange: setAttachments, positionAtCursor: true, disabled: attachmentsDisabled || focusedProfile }}
+              media={{ attachments, onChange: setAttachments, positionAtCursor: true, disabled: attachmentsDisabled || focusedProfile }}
               committing={sending} onExitPreview={() => setReview(current => current?.focused ? null : current)}
               action={{ label: sending ? 'Publishing…' : 'Publish', icon: Send,
                 disabled: publicationDisabled || focusedProfile, run: publishFocused }} />
-            {!editing && <MediaPicker input={mediaInput} disabled={attachmentsDisabled} />}
+            <MediaPicker input={mediaInput} disabled={attachmentsDisabled} />
             {!editing && identity && <ComposerAction icon={UserPlus} label="Add writers"
               disabled={attachmentsDisabled || (!context && (!draft.trim() || attachments.length > 0))}
               className={writers.length ? 'text-primary' : undefined}

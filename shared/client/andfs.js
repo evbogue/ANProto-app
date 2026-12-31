@@ -49,6 +49,22 @@ export function isAndFSPlayableMedia(meta) {
     && typeof meta.mime === 'string' && meta.mime.startsWith(meta.type + '/') && DEFAULT_MEDIA_MIME.has(meta.mime);
 }
 
+// Follow the selected branch through text edits and permission changes.
+// Only inherit player fields, never the editing writer's profile or permissions.
+export function revisionMedia(post, versions = []) {
+  let row = versions[0]
+  if (!row || post.parsed.type === 'quote') return post.parsed
+  const byId = new Map(versions.map(version => [version.id, version]))
+  while (row && byId.delete(row.id)) {
+    if (isAndFSPlayableMedia(row.parsed)) {
+      const { type, andfs, mime, media_name, media_size, media_url, media_inline, poster } = row.parsed
+      return { ...post.parsed, type, andfs, mime, media_name, media_size, media_url, media_inline, poster }
+    }
+    row = byId.get(row.parsed.editBase)
+  }
+  return post.parsed
+}
+
 // Creates the exact signed upload metadata shared with evbogue.com's Timeline.
 export function createAndFSMediaClient(
   {

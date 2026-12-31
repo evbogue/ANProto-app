@@ -141,9 +141,19 @@ try {
       assert.equal(await page.getByRole('menuitem', { name: 'Manage writers' }).count(), 0)
       await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
       await page.getByRole('textbox', { name: 'Edit message' }).fill('Saved by the invited writer')
+      const chooser = page.waitForEvent('filechooser')
+      await page.getByRole('button', { name: 'Attach media' }).click()
+      await (await chooser).setFiles(photo)
+      await page.getByRole('textbox', { name: 'Alt text for photo 1' }).fill('Edit photo')
       await page.getByRole('button', { name: 'Preview', exact: true }).click()
+      await page.getByRole('img', { name: 'Edit photo' }).waitFor()
       const save = await expectPublish(page, page.getByRole('region', { name: 'Preview · Edit message' })
         .getByRole('button', { name: 'Publish', exact: true }), writer)
+      assert.match(save.parsed.body, /^Saved by the invited writer\s+!\[Edit photo\]\(\/#.{43}\)$/)
+      await card.getByRole('img', { name: 'Edit photo' }).waitFor()
+      const publicPage = await writerContext.newPage()
+      await publicPage.goto(origin + '/' + Buffer.from(shared, 'base64').toString('base64url'))
+      await publicPage.getByRole('img', { name: 'Edit photo' }).first().waitFor()
       assert.equal(save.parsed.writerGrant, grant.id)
       assert.equal(save.parsed.editBase, grant.id)
       assert.equal(save.parsed.edit, shared)
@@ -160,20 +170,20 @@ try {
     const removal = await expectPublish(ownerPage, manage.getByRole('button', { name: 'Publish', exact: true }), owner)
     assert.deepEqual(removal.parsed.writers, [])
     assert.equal(removal.parsed.writerGrant, grant.id)
-    assert.equal(removal.parsed.body.trim(), 'Saved by the invited writer')
+    assert.match(removal.parsed.body, /Saved by the invited writer\s+!\[Edit photo\]/)
     await ownerContext.close()
     console.log('The people picker grants writers on published posts, and writers save at the original URLs.')
   }
   browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined })
+    const photo = {
+      name: 'first.png', mimeType: 'image/png',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXGQAAAAASUVORK5CYII=', 'base64'),
+    }
   const firstContext = await signedInContext(await an.gen())
   try {
     const page = await firstContext.newPage()
     await page.goto(origin + '/app')
     const prose = 'Opening paragraph\n\nMiddle paragraph\n\nClosing paragraph'
-    const photo = {
-      name: 'first.png', mimeType: 'image/png',
-      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXGQAAAAASUVORK5CYII=', 'base64'),
-    }
     async function attach(scope, file) {
       const chooser = page.waitForEvent('filechooser')
       await scope.getByRole('button', { name: 'Attach media' }).click()

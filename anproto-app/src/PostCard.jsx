@@ -20,7 +20,7 @@ import { AuthorAvatar } from './AuthorAvatar'
 import { directVideoHref, PostBody } from './PostBody'
 import { ReplyContext } from './ReplyContext'
 import { feedPostExcerpt } from './feed-post-excerpt'
-import { attachmentDisplayBody } from '../../shared/client/andfs.js'
+import { attachmentDisplayBody, revisionMedia } from '../../shared/client/andfs.js'
 import { SocialActions } from './SocialActions'
 
 const actionClass = 'max-sm:px-1.5 text-muted-foreground hover:bg-accent focus-visible:bg-accent dark:hover:bg-accent'
@@ -63,6 +63,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
   }
   const author = profile?.name?.value || authorName(post)
   const latest = versions[0] || post
+  const media = useMemo(() => revisionMedia(post, versions), [post, versions])
   const originalDate = new Date(post.timestamp)
   const git = gitCardType(post.parsed)
   const gitLinks = gitCardLinks(git ? post : latest)
@@ -253,8 +254,8 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
         {concealed
           ? (blocked ? 'Author blocked.' : muted ? 'Author muted.' : 'Message hidden.')
           : gitLinks ? <GitCardBody key={post.id + ':' + (gitLinks.commit || '')} post={displayGitPost} links={displayGitPost === post ? gitLinks : gitCardLinks(displayGitPost) || gitLinks} destination={!push && destination} />
-            : collapseBody ? <FeedPostBody body={latest.parsed.body} attachment={post.parsed} />
-              : <PostBody body={latest.parsed.body} attachment={post.parsed} />}
+            : collapseBody ? <FeedPostBody body={latest.parsed.body} attachment={media} />
+              : <PostBody body={latest.parsed.body} attachment={media} />}
         {!concealed && post.parsed.type === 'quote' && <a className="mt-2 block rounded-lg border p-3 text-sm hover:bg-muted" href={permalinkHref(post.parsed.target)}>
           {quoted ? <><strong>{authorName(quoted)}</strong><span className="line-clamp-3 whitespace-pre-wrap break-words">{quoted.parsed.body}</span></> : 'View original post'}
         </a>}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mediaMime } from '../client/ui/hash-media.js';
-import { andfsSource, andfsImageMetadata, attachmentDisplayBody, readAndFSMedia } from '../client/andfs.js';
+import { andfsSource, andfsImageMetadata, attachmentDisplayBody, revisionMedia, readAndFSMedia } from '../client/andfs.js';
 import { createAndFS, SIZE } from '../vendor/andfs/andfs.js';
 import { memoryStore } from '../vendor/andfs/stores.js';
 const bytes = text => Uint8Array.from(text, char => char.charCodeAt(0));
@@ -84,4 +84,21 @@ test('portable references select the consuming media service while historical UR
   assert.equal(andfsSource(historical, 'https://new.test'), 'https://old.test');
   assert.equal(andfsImageMetadata('!/#' + hash), null);
   assert.equal(andfsImageMetadata('/#short'), null);
+});
+
+test('text edits inherit playback from their own branch without changing attribution', () => {
+  const original = { parsed: { name: 'Owner', body: 'Original' } };
+  for (const type of ['audio', 'video']) {
+    const player = { id: 'player', parsed: {
+      name: 'Writer', type, mime: type === 'audio' ? 'audio/mpeg' : 'video/mp4',
+      andfs: 'a'.repeat(43), media_inline: 'playable', media_url: '/#' + 'a'.repeat(43),
+    } };
+    const conflict = { id: 'other', parsed: { ...player.parsed, andfs: 'b'.repeat(43) } };
+    const text = { id: 'text', parsed: { editBase: player.id } };
+    const media = revisionMedia(original, [text, conflict, player]);
+    assert.equal(media.andfs, player.parsed.andfs);
+    assert.equal(media.name, 'Owner');
+    assert.equal(media.media_inline, 'playable');
+    assert.equal(revisionMedia(original, [text, conflict]), original.parsed);
+  }
 });

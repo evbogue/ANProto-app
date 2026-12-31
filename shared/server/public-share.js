@@ -4,7 +4,7 @@ import { indexInteraction, isOperation, summarize, validInteraction } from '../c
 import { createHash, createPublicKey, verify } from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import { join } from 'node:path'
-import { andfsImageMetadata, isAndFSPlayableMedia } from '../client/andfs.js'
+import { andfsImageMetadata, isAndFSPlayableMedia, revisionMedia } from '../client/andfs.js'
 import { parseMessageBody } from '../client/ui/body.js'
 import { createProtocol, isMessageHash } from '../client/protocol.js'
 import { an } from '../vendor/anproto/an.js'
@@ -420,7 +420,7 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
       return {
         ...item,
         gitRepoName: gitRecords.get(gitRepositoryId(item))?.parsed?.name,
-        parsed: edit ? { ...item.parsed, body: edit.parsed.body } : item.parsed,
+        parsed: edit ? { ...revisionMedia(item, versions), body: edit.parsed.body } : item.parsed,
         edited: Boolean(documentOf(item).textRevision),
         versions,
         originalBody: item.parsed.body,
