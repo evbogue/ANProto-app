@@ -459,6 +459,9 @@ try {
     }
     await sent(phone, earlier).waitFor({ timeout: 15000 })
     await laptop.getByText('This device confirmed receipt for 1 conversation', { exact: false }).waitFor({ timeout: 25000 })
+    const times = laptop.locator('time[datetime][title]')
+    assert.ok(await times.count() >= 3)
+    for (const value of await times.allTextContents()) assert.match(value, /^(now|[0-9]+(s|m|h|d|w|mo|y))$/)
     await phone.goto(here + '/#private/devices')
     await phone.getByText('History received on this device for 1 conversation', { exact: false }).waitFor()
 

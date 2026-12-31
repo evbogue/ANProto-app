@@ -26,7 +26,7 @@ import { recordEmoji } from './emoji-history'
 import { permalinkHref, shortPublicKey } from './messages'
 import { peopleNames } from './private-names'
 import { PrivateMembers, PrivateNotice } from './PrivateMembers'
-import { PrivateBadge, PrivateMessage } from './PrivateMessage'
+import { PrivateBadge, PrivateMessage, PrivateTime } from './PrivateMessage'
 import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, leaveThread, parseGroupJoin, requestRejoin, renamePrivateDevice, reviewRejoin, approveRejoin, rejoinWithTicket, isGroup, othersIn, startOf, pendingDevices, authorizeDevice, requestDeviceReview, ownDevices, syncActivityRoom } from './private-browser'
 import { devicesOf, privateMessageLimit, queuedIn, privateDocument, privateWriters } from './private-events'
 
@@ -632,7 +632,6 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
             : !devices.length ? <p>No devices yet. Open Workspaces on another device signed in with your identity and it will show up here.</p>
             : devices.map((device) => {
               const label = device.name || (device.fingerprint ? 'Device ' + device.fingerprint : 'Device ' + device.id.slice(0, 8) + '…')
-              const when = (at) => at ? new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : ''
               const mine = device.state === 'this'
               const reviewing = device.requested && device.state === 'pending'
               let sync
@@ -640,14 +639,14 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
               else if (mine && device.restricted) sync = 'Private sync is paused. Request another review if this was a mistake.'
               else if (mine && device.awaitingRoom) sync = 'Waiting for device sync. If this device was previously denied, request another review.'
               else if (mine) sync = device.historyReceived
-                ? `History received on this device for ${device.historyReceived.conversations} conversation${device.historyReceived.conversations === 1 ? '' : 's'} · ${when(device.historyReceived.at)}`
+                ? <>History received on this device for {device.historyReceived.conversations} conversation{device.historyReceived.conversations === 1 ? '' : 's'} · <PrivateTime at={device.historyReceived.at} /></>
                 : 'This device sends history to your authorized devices.'
               else if (reviewing) sync = 'This device requested access again. Compare its ID before sharing your history.'
               else if (device.state === 'pending') sync = 'Waiting for authorization. It can see new messages.'
               else if (device.state === 'declined') sync = 'Private delivery stops as devices sync. Remove hides this device until it requests approval again.'
               else if (device.state === 'suspended') sync = 'Private delivery is paused. Resuming also shares messages sent while paused.'
               else sync = device.historyConfirmed
-                ? `This device confirmed receipt for ${device.historyConfirmed.conversations} conversation${device.historyConfirmed.conversations === 1 ? '' : 's'} · ${when(device.historyConfirmed.at)}`
+                ? <>This device confirmed receipt for {device.historyConfirmed.conversations} conversation{device.historyConfirmed.conversations === 1 ? '' : 's'} · <PrivateTime at={device.historyConfirmed.at} /></>
                 : 'Authorized. Waiting for this device to confirm receipt.'
               const controls = mine ? (device.restricted || device.awaitingRoom) && !device.requested ? [['Request review', 'request']] : []
                 : devices[0].restricted ? []
@@ -660,13 +659,13 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
                   <p><strong>{label}</strong>
                     {device.state === 'this' && <span className="text-sm text-muted-foreground"> · This device</span>}
                     {device.state === 'pending' && <span className="text-sm text-muted-foreground"> · {reviewing ? 'Review requested' : 'Waiting for authorization'}</span>}
-                    {device.state === 'authorized' && <span className="text-sm text-muted-foreground"> · Authorized{device.decidedAt ? ' ' + when(device.decidedAt) : ''}</span>}
+                    {device.state === 'authorized' && <span className="text-sm text-muted-foreground"> · Authorized{device.decidedAt > 0 && <> <PrivateTime at={device.decidedAt} /></>}</span>}
                     {(device.state === 'suspended' || (mine && device.restricted === 'suspended')) && <span className="text-sm text-muted-foreground"> · Suspended</span>}
                     {device.state === 'declined' && <span className="text-sm text-muted-foreground"> · Not mine</span>}
                   </p>
                   <p className="text-sm text-muted-foreground">
                     {device.conversations} private conversation{device.conversations === 1 ? '' : 's'}
-                    {device.lastSeen ? ` · Last seen ${when(device.lastSeen)}` : ''}
+                    {device.lastSeen > 0 && <> · Last seen <PrivateTime at={device.lastSeen} /></>}
                   </p>
                   <p className="text-sm text-muted-foreground">{sync}</p>
                   <p className="text-xs text-muted-foreground">Device ID <code>{device.id.slice(0, 12)}</code></p>
