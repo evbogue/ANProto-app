@@ -17,6 +17,7 @@ export const DEFAULT_MEDIA_MIME = new Set([
   "video/webm",
   "video/quicktime",
 ]);
+export const OPAQUE_MEDIA_MIME = "application/octet-stream";
 export const MAX_MEDIA_BYTES = SIZE * MAX_CHUNKS;
 // Small files travel in one request. Larger ones upload chunk by chunk.
 const wholeUploadBytes = 2 * 1024 * 1024;

@@ -4,7 +4,7 @@ import { an } from './vendor/anproto/an.js'
 import { createAndFS, hash as blockHash, MAX_CHUNKS, MAX_MANIFEST, parseManifest, SIZE, validHash } from './vendor/andfs/andfs.js'
 import { diskStore, memoryStore } from './vendor/andfs/stores.js'
 
-import { DEFAULT_MEDIA_MIME as PUBLIC_MIME } from './client/andfs.js'
+import { DEFAULT_MEDIA_MIME as PUBLIC_MIME, OPAQUE_MEDIA_MIME } from './client/andfs.js'
 
 class APDSMediaError extends Error {}
 class UploadError extends Error {
@@ -141,7 +141,7 @@ export async function createAndFsMediaService({
     try {
       const row = JSON.parse(await fs.readFile(`${mediaDir}/${entry.name}`, 'utf8'))
       if (
-        validHash(row.andfs) && PUBLIC_MIME.has(row.mime) &&
+        validHash(row.andfs) && (PUBLIC_MIME.has(row.mime) || row.mime === OPAQUE_MEDIA_MIME) &&
         Number.isSafeInteger(row.media_size) && row.media_size > 0 &&
         SIGNATURE_HASH.test(row.author || '')
       ) {
@@ -160,8 +160,15 @@ export async function createAndFsMediaService({
     return { meta: media.get(id), source: historicalFiles }
   }
 
+  const storedUploads = async () => {
+    if (!apdsOrigin) return [...media.values()]
+    const shared = await (await requestAPDS('/andfs/media')).json()
+    return [...shared, ...[...media.values()].filter(row => row.mime === OPAQUE_MEDIA_MIME)]
+  }
+
   const writeMetadata = async (row) => {
-    if (apdsOrigin) {
+    // Keep opaque upload accounting local. APDS only receives the AndFS blocks.
+    if (apdsOrigin && row.mime !== OPAQUE_MEDIA_MIME) {
       const response = await requestAPDS('/andfs/media/' + row.andfs, {
         method: 'PUT', body: JSON.stringify(row)
       })
@@ -203,9 +210,11 @@ export async function createAndFsMediaService({
     } catch {
       throw new Error('Invalid upload authorization JSON')
     }
+    const opaque = action === 'andfs-chunks-v1' && meta?.mime === OPAQUE_MEDIA_MIME &&
+      meta.reply === undefined && meta.replyto === undefined
     if (
-      meta.action !== action || !validHash(meta.andfs) ||
-      !PUBLIC_MIME.has(meta.mime) || !Number.isSafeInteger(meta.media_size) ||
+      !meta || meta.action !== action || !validHash(meta.andfs) ||
+      (!PUBLIC_MIME.has(meta.mime) && !opaque) || !Number.isSafeInteger(meta.media_size) ||
       meta.media_size < 1 || meta.media_size > limit ||
       (meta.reply !== undefined && !SIGNATURE_HASH.test(meta.reply)) ||
       (meta.replyto !== undefined && !SIGNATURE_HASH.test(meta.replyto)) ||
@@ -242,7 +251,7 @@ export async function createAndFsMediaService({
     if (await blockHash(manifestBytes) !== meta.andfs) throw new Error('Manifest does not match its signed hash')
     const manifest = parseManifest(manifestBytes)
     if (manifest.size !== meta.media_size) throw new Error('Manifest size does not match its authorization')
-    const current = apdsOrigin ? await (await requestAPDS('/andfs/media')).json() : [...media.values()]
+    const current = await storedUploads()
     committedBytes = current.reduce((sum, item) => sum + item.media_size, 0)
     const previous = current.find(row => row.andfs === meta.andfs)
     if (previous && (previous.media_size !== meta.media_size || previous.mime !== meta.mime)) {
@@ -324,7 +333,7 @@ export async function createAndFsMediaService({
   const upload = async (request) => {
     try {
       const { author, meta } = await authorize(request)
-      const current = apdsOrigin ? await (await requestAPDS('/andfs/media')).json() : [...media.values()]
+      const current = await storedUploads()
       const previous = current.find(row => row.andfs === meta.andfs)
       if (previous) {
         if (previous.media_size !== meta.media_size || previous.mime !== meta.mime) throw new Error('Manifest metadata does not match the existing upload')
@@ -448,7 +457,7 @@ export async function createAndFsMediaService({
     if (!validHash(id)) return json({ error: 'Invalid AndFS hash' }, 400)
     try {
       const { meta, source } = await readMetadata(id)
-      if (!meta) return new Response(null, { status: 404, headers: unavailableHeaders })
+      if (!meta || meta.mime === OPAQUE_MEDIA_MIME) return new Response(null, { status: 404, headers: unavailableHeaders })
       const manifest = await source.manifest(id)
       if (manifest.size !== meta.media_size) throw new Error('Stored media size does not match its manifest')
       let range

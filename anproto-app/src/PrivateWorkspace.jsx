@@ -3,7 +3,8 @@ import { FocusedWriting } from './FocusedWriting'
 import { PostBody } from './PostBody'
 import { DraftAttachmentsPreview, MediaAttachments, MediaPicker } from './MediaAttachments'
 import { PrivateAttachments } from './PrivateAttachments'
-import { packPrivateMedia, privateMediaBytes, privateMediaCount } from './private-media'
+import { privateMediaBytes, privateMediaCount } from './private-media'
+import { uploadPrivateMedia } from './private-media-transfer'
 import { ComposerAction } from './ComposerAction'
 import { PrivatePublicationDialog } from './PrivatePublicationDialog'
 import { publicationReview } from './private-publication'
@@ -48,6 +49,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   const [busy, setBusy] = useState(false)
   const draftKey = useRef(draftEntry?.key)
   const localRevision = useRef(draftEntry?.revision)
+  const focusedDraftOpen = useRef(false)
   const [draftSaveFailed, setDraftSaveFailed] = useState(false)
   const [message, setMessage] = useState(draftEntry?.body || '')
   const [attachments, setAttachments] = useState(draftEntry?.attachments || [])
@@ -62,7 +64,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   const [reply, setReply] = useState(draftEntry?.reply || null)
   useEffect(() => {
     if (!draftEntry || draftEntry.revision === localRevision.current ||
-        (localRevision.current && document.activeElement === composer.current)) return
+        (localRevision.current && (focusedDraftOpen.current || document.activeElement === composer.current))) return
     draftKey.current = draftEntry.key
     localRevision.current = draftEntry.revision
     setMessage(draftEntry.body)
@@ -96,6 +98,9 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   const [requests, setRequests] = useState([])
   const nameOf = (key) => key === author ? 'You' : thread?.peerName && key === thread?.peer ? thread.peerName : key.slice(0, 8) + '…'
   const [sending, setSending] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState(null)
+  const upload = useRef(null)
+  useEffect(() => () => upload.current?.abort(), [])
   const composer = useRef(null)
   const composerCard = useRef(null)
   const focusedComposer = useRef(false)
@@ -103,6 +108,9 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   const canAttach = Boolean(thread?.ready && !thread.model.draftWorkspace && !(start && !start.ticket))
   const hasDraft = Boolean(message.trim() || attachments.length)
   const sendDisabled = sending || !canCompose || !hasDraft || (attachments.length > 0 && !canAttach)
+  const uploadStatus = uploadProgress !== null && <p role="status" className="text-sm text-muted-foreground">
+    Uploading encrypted attachments… {Math.floor(uploadProgress * 100)}%
+  </p>
   const mediaProps = {
     attachments, disabled: !canCompose || sending, totalLimit: privateMediaBytes, maxFiles: privateMediaCount,
     onChange: files => {
@@ -216,8 +224,14 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
     }
     setSending(true)
     setError('')
+    const controller = new AbortController()
+    upload.current = controller
     try {
-      const media = attachments.length ? await packPrivateMedia(attachments) : undefined
+      const media = attachments.length ? await uploadPrivateMedia(author, attachments, {
+        signal: controller.signal, onProgress: setUploadProgress,
+      }) : undefined
+      controller.signal.throwIfAborted()
+      setUploadProgress(null)
       setThread(await sendMessage(author, id, {
         type: 'message', text: message, reply: reply?.id,
         ...(chosenWriters.length && { writers: chosenWriters }),
@@ -230,7 +244,11 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
       setDraftWriters([])
       setReply(null)
       return true
-    } catch (e) { setError(e.message) } finally {
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e.message)
+    } finally {
+      upload.current = null
+      setUploadProgress(null)
       setSending(false)
       requestAnimationFrame(() => composer.current?.focus())
     }
@@ -659,6 +677,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
                 </Button>}
                 <Card size="sm" className="gap-2">
                   <CardContent className="space-y-2">
+                    {uploadStatus}
                     {draftSaveFailed && <p role="alert" className="text-sm text-destructive">Could not save this draft.</p>}
                     {hasDraft && <div className="flex items-center justify-between gap-2">
                       <p className="text-xs text-muted-foreground">Only you until you send</p>
@@ -687,11 +706,13 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="shrink-0 text-muted-foreground" title="Encrypted"><Lock aria-hidden="true" className="size-3.5" /><span className="sr-only">Encrypted</span></span>
                       <FocusedWriting {...messageTextProps} field={composer} disabled={!canCompose || sending} committing={sending}
+                        onOpenChange={open => { focusedDraftOpen.current = open }}
                         media={canAttach || attachments.length > 0 ? { ...mediaProps, pickerDisabled: !canAttach } : undefined}
                         action={{ label: 'Send message', icon: Send, disabled: sendDisabled, run: submit }}
                         preview={(error || attachments.length > 0) && <>
                           <PostBody body={message.trim()} quiet />
                           {attachments.length > 0 && <DraftAttachmentsPreview attachments={attachments} />}
+                          {uploadStatus}
                           {error && <p role="alert" className="text-destructive">{error}</p>}
                         </>} />
                       {canAttach && <MediaPicker input={mediaInput} disabled={mediaProps.disabled} />}

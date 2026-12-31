@@ -7,7 +7,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ComposerAction } from './ComposerAction'
 import { MediaAttachments, MediaPicker } from './MediaAttachments'
 
-export function FocusedWriting({ field, disabled, preview, action, committing, media, onExitPreview, ...textProps }) {
+export function FocusedWriting({ field, disabled, preview, action, committing, media, onOpenChange, onExitPreview, ...textProps }) {
   const { pickerDisabled, ...attachmentProps } = media || {}
   const [open, setOpen] = useState(false)
   const [previewing, setPreviewing] = useState(false)
@@ -26,6 +26,7 @@ export function FocusedWriting({ field, disabled, preview, action, committing, m
       selection.current = [field.selectionStart, field.selectionEnd, field.selectionDirection]
     }
     if (!nextOpen) onExitPreview?.()
+    onOpenChange?.(nextOpen)
     setOpen(nextOpen)
   }
 
@@ -33,7 +34,7 @@ export function FocusedWriting({ field, disabled, preview, action, committing, m
     <Dialog open={open} onOpenChange={changeOpen}>
       <ComposerAction label="Open distraction-free writing" icon={Maximize2} disabled={disabled} onClick={() => {
         setPreviewing(false)
-        setOpen(true)
+        changeOpen(true)
       }} />
       <DialogContent data-focused-writing showCloseButton={false} aria-describedby={undefined}
         onOpenAutoFocus={event => {

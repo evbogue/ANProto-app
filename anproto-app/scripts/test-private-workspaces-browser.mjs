@@ -12,16 +12,44 @@ import { privateInbox } from '../../shared/server/private-inbox.js'
 import { seedBrowserIdentity } from '../../shared/tests/fixtures/browser-identity.cjs'
 import { privateOrder } from '../../shared/server/private-order.js'
 import { createNodeServer } from '../../shared/server/node-http.js'
+import { createAndFsMediaService } from '../../shared/andfs_media_server.js'
 
 const dir = await mkdtemp(join(tmpdir(), 'private-workspace-ui-'))
 const order = privateOrder(dir)
 const inbox = privateInbox(dir)
 const posts = []
+const blocks = new Map()
+const uploadManifests = []
+let rejectChunk = false
+const mediaService = await createAndFsMediaService({
+  dataDir: join(dir, 'media'), minFreeBytes: 0, apdsOrigin: 'http://relay.test',
+  async fetchImpl(url, options) {
+    if (url.pathname === '/andfs/media' && !options.method) return Response.json([])
+    if (!url.pathname.startsWith('/andfs/blocks/')) return new Response(null, { status: 404 })
+    const id = url.pathname.split('/').at(-1)
+    if (options.method === 'PUT') {
+      blocks.set(id, options.body)
+      return new Response(null, { status: 204 })
+    }
+    const bytes = blocks.get(id)
+    return new Response(bytes ?? null, { status: bytes ? 200 : 404 })
+  },
+})
 const protocol = createProtocol({ an, yaml })
 const server = createNodeServer(async (req) => {
   const { pathname } = new URL(req.url)
   if (pathname.startsWith('/api/private-inbox/')) return inbox(req)
   if (pathname.startsWith('/api/private-threads/')) return order(req)
+  if (pathname.startsWith('/api/media') || pathname.startsWith('/blobs/')) {
+    if (pathname === '/api/media/chunks' && req.method === 'POST') {
+      uploadManifests.push(JSON.parse(req.headers.get('X-ANProto-Content')))
+    }
+    if (rejectChunk && req.method === 'PUT') {
+      rejectChunk = false
+      return Response.json({ error: 'Fixture interrupted the upload' }, { status: 507 })
+    }
+    return (await mediaService.handleRequest(req)) ?? new Response(null, { status: 404 })
+  }
   if (pathname === '/api/application' && req.method === 'POST') {
     const post = await req.json()
     posts.push(post)
@@ -231,7 +259,7 @@ try {
 
       if (width === 1200) {
         const photo = {
-          name: 'private-fixture.png', mimeType: 'image/png', buffer: Buffer.alloc(384 * 1024),
+          name: 'private-fixture.png', mimeType: 'image/png', buffer: Buffer.alloc(3 * 1024 * 1024),
         }
         Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXGQAAAAASUVORK5CYII=', 'base64').copy(photo.buffer)
         await page.getByRole('button', { name: 'Open distraction-free writing' }).click()
@@ -246,13 +274,26 @@ try {
         await page.getByRole('button', { name: 'Open distraction-free writing' }).click()
         await attachmentWriting.getByRole('button', { name: 'Preview', exact: true }).click()
         await attachmentWriting.getByRole('img', { name: 'Private fixture photo' }).waitFor()
+        rejectChunk = true
+        const sendAttachment = attachmentWriting.getByRole('button', { name: 'Send message' })
+        await sendAttachment.click()
+        await attachmentWriting.getByRole('alert').getByText('Fixture interrupted the upload').waitFor()
         const relayWrite = page.waitForRequest(req => req.method() === 'POST' &&
-          new URL(req.url()).pathname.startsWith('/api/private-threads/'), { timeout: 8000 })
-        await attachmentWriting.getByRole('button', { name: 'Send message' }).click()
+          new URL(req.url()).pathname.startsWith('/api/private-threads/') &&
+          req.postData()?.includes('"envelope"') && req.postData().length < 8000, { timeout: 15000 })
+        await sendAttachment.click()
         const payload = (await relayWrite).postData()
-        assert.ok(payload.includes('"envelope"'))
-        assert.ok(!payload.includes(photo.name) && !payload.includes(photo.buffer.toString('base64')))
+        assert.ok(!payload.includes(photo.name))
         await attachmentWriting.waitFor({ state: 'hidden' })
+        assert.ok(uploadManifests.length >= 2)
+        assert.equal(new Set(uploadManifests.map(row => row.andfs)).size, 1)
+        const authorization = uploadManifests[0]
+        assert.equal(authorization.mime, 'application/octet-stream')
+        assert.ok(authorization.media_size > photo.buffer.length)
+        assert.deepEqual(Object.keys(authorization).sort(), ['action', 'andfs', 'media_size', 'mime'])
+        const manifest = JSON.parse(Buffer.from(blocks.get(authorization.andfs)).toString())
+        assert.ok(manifest.chunks.length > 1)
+        assert.notDeepEqual(Buffer.from(blocks.get(manifest.chunks[0])).subarray(0, 32), photo.buffer.subarray(0, 32))
         const received = guestPage.getByRole('button', { name: photo.name, exact: true })
         await received.waitFor()
         const download = guestPage.waitForEvent('download')
