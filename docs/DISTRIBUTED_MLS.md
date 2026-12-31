@@ -6,6 +6,12 @@ Private conversations use Distributed MLS: every device owns one MLS group, its 
 
 M. Xue, J. W. Lukefahr and B. Hale, *Distributed MLS*, [draft-xue-distributed-mls-02](https://www.ietf.org/archive/id/draft-xue-distributed-mls-02.html) (October 2025). Section numbers refer to it. Ev chose it as the source document, starting from [-00](https://www.ietf.org/archive/id/draft-xue-distributed-mls-00.html). It is an individual Internet-Draft that expired on 23 April 2026, not a standard. **Our choices** below fill what it leaves open. They have had no outside review.
 
+## Related design from Germ Network
+
+Germ's [Sending groups](https://github.com/germ-network/mls-sessions/blob/e6a21915e69b4cf52c057541ebf51f52548371f8/docs/03-sending-groups.md) shares the one-writer MLS group model and uses PSK injection across groups. It also binds each sending group to a bundle and an owner seat. The [closed-roster extension](https://github.com/germ-network/mls-sessions/blob/e6a21915e69b4cf52c057541ebf51f52548371f8/docs/03a-closed-roster.md) fixes the seats at creation and allows the roster to shrink. ANProto App's membership model allows new people and devices to join an existing conversation.
+
+The [independent review handoff](DMLS_REVIEW_HANDOFF.md) asks how Germ's leaf copying compares with our KeyPackage replacement and Welcome flow. Wire-format adoption is deferred.
+
 ## How the draft maps to the app
 
 | Draft | App |
