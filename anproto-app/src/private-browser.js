@@ -5,7 +5,7 @@ import { publicationReview } from './private-publication.js'
 import { openDB } from 'idb'
 import { openIdentity, hostedPreview, publishPost, queuePrivateAdvertisement, readLocalPublicationReceipt } from './social'
 import { newClient, newPackage, packageExpires, checkOffer, clientKey, readOffer } from './private-mls'
-import { enrolled, refused, queuedIn, privateDocument, privateWriters, publicKey, deviceLabel, validDeviceName, mergeHistory, historyBatches } from './private-events'
+import { enrolled, refused, queuedIn, privateDocument, privateWriters, publicKey, deviceLabel, validDeviceName, mergeHistory, historyBatches, historyRoomKind } from './private-events'
 import { threadClient, verifyTicket, hash as sha256, lost } from './private-thread-client'
 import { privateInboxClient, claimPackage, depositTicket } from '../../shared/client/private-inbox.js'
 
@@ -82,7 +82,7 @@ export async function syncPrivateThreads(author) {
     // One lock per thread, so sending is never held up behind a long sweep.
     await withThread(author, async (api, db, _keys, host) => {
       const before = await db.get('threads', id)
-      if (!before || before.kind === activityRoomKind || (before.blockedEpoch && !before.out.length)) return
+      if (!before || before.kind !== 'conversation' || (before.blockedEpoch && !before.out.length)) return
       const t = await api.sync(id)
       if (t.archived && unreadIn(t, author)) {
         delete t.archived
@@ -101,7 +101,7 @@ export async function privateThreads(author) {
     const legacyDraft = await db.get('local', 'private-drafts')
     for (const id of await db.keys()) {
       const t = await db.get('threads', id)
-      if (!t || t.kind === activityRoomKind || t.personalDraft || id === legacyDraft) continue
+      if (!t || t.kind !== 'conversation' || t.personalDraft || id === legacyDraft) continue
       const others = othersIn(t, author)
       const root = t.model.draftWorkspace && t.model.messages.find(message => message.author === t.model.owner)
       const draftTitle = root && (privateDocument(t.model, root).current?.parsed.body || root.text).trim().split('\n')[0]
@@ -746,7 +746,7 @@ export const leaveThread = (author, id) => withThread(author, (api) => api.send(
 const announce = (api, id) => api.send(id, { type: 'joined' }).catch(() => {})
 export async function joinWithTicket(author, ticket, owner) {
   return withThread(author, async (api, db, keys) => {
-    if ((await verifyTicket(ticket, author)).kind === activityRoomKind) throw Error('This invitation is for Activity sync.')
+    if ((await verifyTicket(ticket, author)).kind) throw Error('This invitation is for device sync.')
     const { id } = await api.join(ticket, await keys(), owner)
     await db.delete('local', 'joining')
     await announce(api, id)
@@ -783,6 +783,10 @@ export async function pollPrivateInbox(author, inboxOf, own) {
           // Two of their devices may both have invited us.
           if (joined && !joined.blockedEpoch) {
             await api.join(deposit.ticket, keys, data.owner)
+            await dropPackage(db, keys.offer)
+          } else if (data.kind === historyRoomKind) {
+            if (data.origin !== location.origin) continue
+            await api.join(deposit.ticket, keys, author)
             await dropPackage(db, keys.offer)
           } else await joinAsDevice(api, db, author, deposit.ticket, data, keys)
         } catch (error) {
@@ -889,26 +893,11 @@ async function syncIdentityRoom(author, pending, drafts, partsFor) {
       }
       thread = await api.send(id, { type: 'draft', entry })
     }
-    // History arrives here, in the device-only room, after its owner
-    // authorized this device. Fold it into each conversation it belongs to.
-    let roomChanged = false
-    for (const [threadId, entry] of Object.entries(thread.model.history || {})) {
-      const target = await db.get('threads', threadId)
-      if (!target || target.kind === activityRoomKind) continue // Not joined here yet; keep it waiting.
-      if (!target.left && !target.blockedEpoch) {
-        const unread = target.model.messages.filter((m) => m.n > (target.seen || 0) && m.author !== author).length
-        if (mergeHistory(target.model, entry)) {
-          target.seen = Math.max(0, target.model.count - unread)
-          await db.put('threads', target, threadId)
-          const received = (await db.get('local', 'history-received')) || {}
-          received[threadId] = Date.now()
-          await db.put('local', received, 'history-received')
-        }
-      }
-      delete thread.model.history[threadId]
-      roomChanged = true
+    // Old releases stored broadcast history here. Discard it without importing it.
+    if ('history' in thread.model) {
+      delete thread.model.history
+      await db.put('threads', thread, id)
     }
-    if (roomChanged) await db.put('threads', thread, id)
     const self = await deviceId(client)
     // Bring siblings into the room promptly, so an authorization decision
     // made on any device can reach the others. A turned-away device stays out.
@@ -923,29 +912,88 @@ async function syncIdentityRoom(author, pending, drafts, partsFor) {
       await shareWithDevices(api, db, id, author, host, unknown)
       thread = await api.sync(id)
     }
-    // Send each authorized sibling the history it missed, once per
-    // conversation. Nothing goes to a device nobody authorized.
-    const roomDevices = new Map()
-    for (const key of Object.keys(thread.model.devices))
-      if (enrolled(thread.model, key)) roomDevices.set(await sha256(key), key)
-    for (const [device, decision] of Object.entries(thread.model.authorized || {})) {
-      const key = roomDevices.get(device)
-      if (!decision.on || device === self || !key) continue
-      for (const threadId of await db.keys()) {
-        if (threadId === id) continue
-        const marker = 'history:' + device + ':' + threadId
-        if (await db.get('local', marker)) continue
-        const target = await db.get('threads', threadId)
-        if (!target?.ready || target.blockedEpoch || target.kind === activityRoomKind) continue
-        if (target.model.devices[key] && !enrolled(target.model, key)) continue // Removed there; do not refill it.
-        const batches = historyBatches(target.model)
-        if (!batches.length) continue
-        for (const batch of batches) thread = await api.send(id, { type: 'history', thread: threadId, ...batch })
-        await db.put('local', Date.now(), marker)
-      }
-    }
+    await syncDeviceHistory(api, db, author, host, thread, self)
     return { activity: thread.model.activity, drafts: thread.model.drafts || {}, parts: thread.model.draftParts || {} }
   })
+}
+
+const historyRetryMs = 60_000
+const maxHistoryRetryMs = 3600_000
+const historyWelcomeLifetime = 30 * 86400_000
+
+async function receiveDeviceHistory(api, db, room, author) {
+  for (const [batch, entry] of Object.entries(room.model.historyInbox)) {
+    const target = await db.get('threads', entry.thread)
+    if (!target?.ready || target.kind !== 'conversation' || target.left || target.blockedEpoch) continue
+    const unread = unreadIn(target, author)
+    if (mergeHistory(target.model, entry)) {
+      target.seen = Math.max(0, target.model.count - unread)
+      await db.put('threads', target, entry.thread)
+    }
+    const received = (await db.get('local', 'history-received')) || {}
+    if (!received[entry.thread]) {
+      received[entry.thread] = Date.now()
+      await db.put('local', received, 'history-received')
+    }
+    // Save the merge before acknowledging it. Both the merge and the receipt can be retried.
+    room = await api.send(room.id, { type: 'history-ack', batch })
+    delete room.model.historyInbox[batch]
+    await db.put('threads', room, room.id)
+  }
+}
+
+async function sendDeviceHistory(api, db, room, conversations, device) {
+  for (const target of conversations) {
+    if (!target.ready || target.left || target.blockedEpoch || !enrolled(target.model, room.historyPeer)) continue
+    const marker = 'history-confirmed:' + device + ':' + target.id
+    if (await db.get('local', marker)) continue
+    const batches = historyBatches(target.model)
+    if (!batches.length) continue
+    let confirmed = true
+    for (const contents of batches) {
+      const batch = await sha256(JSON.stringify([target.id, contents]))
+      if (room.model.historyAcks[batch]) continue
+      confirmed = false
+      const previous = room.historyAttempts?.[batch]
+      if (room.out.length || previous?.next > Date.now()) continue
+      room = await api.send(room.id, { type: 'history-batch', batch, thread: target.id, ...contents })
+      const delay = Math.min(previous ? previous.delay * 2 : historyRetryMs, maxHistoryRetryMs)
+      room.historyAttempts ??= {}
+      room.historyAttempts[batch] = { delay, next: Date.now() + delay }
+      await db.put('threads', room, room.id)
+    }
+    if (confirmed) await db.put('local', Date.now(), marker)
+  }
+}
+
+async function syncDeviceHistory(api, db, author, host, activity, self) {
+  const conversations = [], outgoing = new Map()
+  for (const id of await db.keys()) {
+    const thread = await db.get('threads', id)
+    if (thread?.kind === 'conversation') conversations.push(thread)
+    if (thread?.kind !== historyRoomKind) continue
+    if (thread.historyOutgoing) {
+      const key = thread.historyPeer
+      if (!outgoing.has(key) || outgoing.get(key).historyCreated < thread.historyCreated) outgoing.set(key, thread)
+    } else if (!thread.blockedEpoch) {
+      await receiveDeviceHistory(api, db, await api.sync(id), author)
+    }
+  }
+  for (const [key, info] of Object.entries(activity.model.devices)) {
+    if (info.author !== author || !enrolled(activity.model, key)) continue
+    const device = await sha256(key)
+    if (device === self || activity.model.authorized?.[device]?.on !== true ||
+        !conversations.some(t => t.ready && !t.left && !t.blockedEpoch && enrolled(t.model, key) && t.model.messages.length)) continue
+    let room = outgoing.get(key)
+    if (room) room = await api.sync(room.id)
+    const replied = room && Object.values(room.logs).some(log => log.key === key)
+    if (!room || room.blockedEpoch || (!replied && Date.now() - room.historyCreated >= historyWelcomeLifetime)) {
+      room = await api.create({ kind: historyRoomKind, historyPeer: key, historyOutgoing: true, historyCreated: Date.now() })
+    }
+    await shareWithDevices(api, db, room.id, author, host, [device])
+    room = await db.get('threads', room.id)
+    if (enrolled(room.model, key)) await sendDeviceHistory(api, db, room, conversations, device)
+  }
 }
 
 // Every device of this identity this device knows about. The relay list
@@ -966,7 +1014,7 @@ async function ownDeviceRows(db, author) {
   for (const id of Object.keys(queued)) row(id)
   for (const threadId of await db.keys()) {
     const t = await db.get('threads', threadId)
-    if (!t?.model?.devices) continue
+    if (!t?.model?.devices || t.kind === historyRoomKind) continue
     for (const [key, device] of Object.entries(t.model.devices)) {
       if (device.author !== author || !enrolled(t.model, key)) continue
       const entry = row(await sha256(key))
@@ -976,7 +1024,7 @@ async function ownDeviceRows(db, author) {
         entry.named = device.named || 0
       }
       entry.lastSeen = Math.max(entry.lastSeen, device.fresh || 0, device.at || 0)
-      if (threadId !== room) entry.conversations++
+      if (t.kind === 'conversation') entry.conversations++
     }
   }
   return { rows, authorized, queued }
@@ -1004,11 +1052,11 @@ export async function ownDevices(author) {
     const mine = rows.get(self) || { id: self, name: '', fingerprint: clientKey(client).slice(0, 6), conversations: 0, lastSeen: 0 }
     mine.name ||= (await db.get('local', 'deviceName')) || ''
     rows.set(self, mine)
-    const sent = {}
+    const confirmed = {}
     for (const key of await db.localKeys()) {
-      const match = /^history:([a-f0-9]{64}):/.exec(key)
+      const match = /^history-confirmed:([a-f0-9]{64}):/.exec(key)
       if (!match) continue
-      const entry = sent[match[1]] ||= { conversations: 0, at: 0 }
+      const entry = confirmed[match[1]] ||= { conversations: 0, at: 0 }
       entry.conversations++
       entry.at = Math.max(entry.at, (await db.get('local', key)) || 0)
     }
@@ -1020,7 +1068,7 @@ export async function ownDevices(author) {
       const state = entry.id === self ? 'this' : !decision ? 'pending' : decision.on ? 'authorized' : 'declined'
       return {
         ...entry, state, decidedAt: decision?.at || 0,
-        historySent: sent[entry.id] || null,
+        historyConfirmed: confirmed[entry.id] || null,
         ...(entry.id === self && received.length
           ? { historyReceived: { conversations: received.length, at: Math.max(...received) } } : {}),
       }

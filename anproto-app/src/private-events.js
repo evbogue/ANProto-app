@@ -36,9 +36,12 @@ function updateDeviceName(device, name, at) {
   }
 }
 
+export const historyRoomKind = 'device-history'
+
 export function newThread(owner, kind) {
   return {
-    owner, ...(kind === activityRoomKind && { activity: {}, drafts: {}, authorized: {}, history: {} }),
+    owner, ...(kind === activityRoomKind && { activity: {}, drafts: {}, authorized: {} }),
+    ...(kind === historyRoomKind && { historyInbox: {}, historyAcks: {} }),
     people: { [owner]: { on: true, at: 0, off: 0 } }, devices: {}, roles: {},
     messages: [], revisions: {}, reactions: [], unreacted: {}, notices: [], joined: {}, count: 0, queued: {}, unqueued: {},
   }
@@ -284,15 +287,17 @@ export function historyBatches(thread) {
     ...thread.notices.map((n) => ({ notices: [n] })),
   ]
   const batches = []
-  let batch = { messages: [], revisions: {}, reactions: [], notices: [] }, size = 0
+  let batch = { messages: [], revisions: {}, reactions: [], notices: [] }, size = 0, count = 0
   for (const item of items) {
     const bytes = JSON.stringify(item).length
-    if (size && size + bytes > 49152) {
+    if (size && (size + bytes > 49152 || count === 200)) {
       batches.push(batch)
       batch = { messages: [], revisions: {}, reactions: [], notices: [] }
       size = 0
+      count = 0
     }
     size += bytes
+    count++
     if (item.messages) batch.messages.push(...item.messages)
     if (item.reactions) batch.reactions.push(...item.reactions)
     if (item.notices) batch.notices.push(...item.notices)
@@ -316,6 +321,22 @@ export function applyEvent(thread, from, event, id) {
   if (!event || typeof event !== 'object' || !validTime(event.at)) return false
   if (!thread.people[author]?.on && !from.first) return false
   const { at } = event
+  if (thread.historyInbox) {
+    if (!from.trusted || author !== thread.owner) return false
+    if (event.type === 'history-batch' || event.type === 'history-ack') {
+      if (!enrolled(thread, from.key) || !deviceHash.test(event.batch)) return false
+      if (event.type === 'history-batch' &&
+          (!deviceHash.test(event.thread) ||
+           ![event.messages, event.reactions, event.notices, ...Object.values(event.revisions || {})]
+             .every(rows => Array.isArray(rows) && rows.length <= 200))) return false
+      if (from.historyPeer === from.key) {
+        if (event.type === 'history-batch') thread.historyInbox[event.batch] = event
+        else thread.historyAcks[event.batch] = at
+      }
+      return true
+    }
+    if (!['state', 'update', 'device-name'].includes(event.type)) return false
+  }
   if (thread.activity) {
     if (!from.trusted || author !== thread.owner) return false
     if (event.type === 'draft-part') {
@@ -339,16 +360,6 @@ export function applyEvent(thread, from, event, id) {
     if (event.type === 'device-auth') {
       if (!enrolled(thread, from.key) || !deviceHash.test(event.device) || typeof event.on !== 'boolean') return false
       mergeAuthorized(thread, { [event.device]: { on: event.on, at } })
-      return true
-    }
-    if (event.type === 'history') {
-      if (!enrolled(thread, from.key) || !deviceHash.test(event.thread)) return false
-      if ((event.messages?.length || 0) > 200 || (event.reactions?.length || 0) > 200 ||
-          (event.notices?.length || 0) > 200 ||
-          Object.values(event.revisions || {}).some((rows) => !Array.isArray(rows) || rows.length > 200)) return false
-      thread.history ??= {}
-      const entry = (thread.history[event.thread] ||= { messages: [], revisions: {}, reactions: [], notices: [] })
-      mergeHistory(entry, event)
       return true
     }
     if (!['state', 'update', 'device-name', 'joined'].includes(event.type)) return false
@@ -469,7 +480,7 @@ export function applyEvent(thread, from, event, id) {
 
 // Everything a newly added device needs to know. Conversation history is
 // shared separately, only with a device its owner authorized, and only
-// through the device-only room.
+// through a room restricted to the sending device and the approved device.
 export function snapshot(thread) {
   return {
     type: 'state',

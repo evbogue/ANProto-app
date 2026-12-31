@@ -357,12 +357,17 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   useEffect(() => {
     if (!author || !devicing) return
     let current = true
-    ;(async () => {
+    const refresh = async () => {
+      const rows = await ownDevices(author)
+      if (current) setDevices(rows)
+    }
+    void (async () => {
       await pollPrivateInbox(author).catch(() => null)
       await syncActivityRoom(author, []).catch(() => null)
-      if (current) setDevices(await ownDevices(author))
+      await refresh()
     })()
-    return () => { current = false }
+    const timer = setInterval(refresh, 5000)
+    return () => { current = false; clearInterval(timer) }
   }, [author, devicing])
   const inboxOf = (key) => profiles?.get(key)?.private?.value?.inbox
   const uninvited = Boolean(start && !start.ticket)
@@ -621,12 +626,12 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
                   ? `History received on this device for ${device.historyReceived.conversations} conversation${device.historyReceived.conversations === 1 ? '' : 's'} · ${when(device.historyReceived.at)}`
                   : 'This device sends history to your authorized devices.'
                 : device.state === 'pending'
-                  ? 'Waiting for authorization. It sees new messages, but no earlier history yet.'
+                  ? 'Waiting for authorization. It can see new messages.'
                   : device.state === 'declined'
                     ? 'Turned away. No history is shared with it.'
-                    : device.historySent
-                      ? `History sent from this device for ${device.historySent.conversations} conversation${device.historySent.conversations === 1 ? '' : 's'} · ${when(device.historySent.at)}`
-                      : 'Authorized. History will be sent from this device when both are open.'
+                    : device.historyConfirmed
+                      ? `This device confirmed receipt for ${device.historyConfirmed.conversations} conversation${device.historyConfirmed.conversations === 1 ? '' : 's'} · ${when(device.historyConfirmed.at)}`
+                      : 'Authorized. Waiting for this device to confirm receipt.'
               return (
                 <div key={device.id} className={section}>
                   <p><strong>{label}</strong>

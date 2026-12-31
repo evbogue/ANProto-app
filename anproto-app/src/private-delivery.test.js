@@ -532,57 +532,100 @@ test('my conversations reach my other device, whoever started them', async (t) =
   assert.equal((await look(laptop, id)).seq, seq)
 })
 
-test('a new device gets private history only after its owner authorizes it', async (t) => {
-  relay(t)
-  const [alice, bob] = await people(2), phone = await device(bob.keypair), tablet = await device(bob.keypair)
-  const { id } = await start(alice, bob)
-  await acceptOnly(bob)
-  await send(alice, id, 'before the phone')
-  await send(bob, id, 'draft words')
-  // The phone signs in and is added for new messages, but history waits.
-  await check(phone, bob, alice, phone, bob)
-  await send(alice, id, 'after the phone')
-  await check(phone, bob)
-  assert.deepEqual(await read(phone, id), ['after the phone'])
-  assert.ok(![...phone.rows.values()].some((row) => inspect(row, { depth: null, maxStringLength: null }).includes('before the phone')))
-  // Syncing the device room alone does not share history either.
-  await as(phone, (author) => app.syncActivityRoom(author, []))
-  await as(bob, (author) => app.syncActivityRoom(author, []))
-  await as(phone, (author) => app.syncActivityRoom(author, []))
-  assert.deepEqual(await read(phone, id), ['after the phone'])
-  // Even when the relay device list omits the phone (no KeyPackages left in
-  // the pool), conversation membership still surfaces it as pending.
-  bob.rows.set('local|' + JSON.stringify([bob.author, 'siblings']), [])
-  const pending = await as(bob, (author) => app.pendingDevices(author))
-  assert.equal(pending.length, 1)
-  const listed = await as(bob, (author) => app.ownDevices(author))
-  assert.equal(listed[0].state, 'this')
-  assert.deepEqual(listed.filter((row) => row.state === 'pending').map((row) => row.id), pending)
-  assert.ok(listed.find((row) => row.id === pending[0]).conversations >= 1)
-  // "That's my device": now the earlier messages arrive on the phone.
-  await as(bob, (author) => app.authorizeDevice(author, pending[0], true))
-  for (const who of [phone, bob, phone, bob, phone])
-    await as(who, (author) => app.syncActivityRoom(author, []))
-  assert.deepEqual(await read(phone, id), ['before the phone', 'draft words', 'after the phone'])
-  assert.deepEqual(await as(bob, (author) => app.pendingDevices(author)), [])
-  const sent = (await as(bob, (author) => app.ownDevices(author))).find((row) => row.id === pending[0])
-  assert.equal(sent.state, 'authorized')
-  assert.ok(sent.historySent.conversations >= 1)
-  const received = (await as(phone, (author) => app.ownDevices(author))).find((row) => row.state === 'this')
-  assert.ok(received.historyReceived.conversations >= 1)
-  // A device the owner turns away gets no history.
-  await check(tablet, bob, alice, tablet, bob)
-  await as(tablet, (author) => app.syncActivityRoom(author, []))
-  await as(bob, (author) => app.syncActivityRoom(author, []))
-  const [stranger] = await as(bob, (author) => app.pendingDevices(author))
-  assert.ok(stranger)
-  await as(bob, (author) => app.authorizeDevice(author, stranger, false))
-  await as(bob, (author) => app.syncActivityRoom(author, []))
-  await as(tablet, (author) => app.syncActivityRoom(author, []))
-  assert.ok(!(await read(tablet, id)).includes('before the phone'))
-  const declined = (await as(bob, (author) => app.ownDevices(author))).find((row) => row.id === stranger)
+test('history is confined to the approved device and confirmed after a late draft join', async (t) => {
+  const state = relay(t)
+  const [laptop, writer] = await people(2)
+  const phone = await device(laptop.keypair), tablet = await device(laptop.keypair)
+  const sync = (who) => as(who, (author) => app.syncActivityRoom(author, []))
+  const save = (type, id, content = {}) => as(laptop, (author) =>
+    app.withThread(author, (api) => api.send(id, { type, ...content })))
+  const rows = (who) => [...who.rows.values()]
+  const devices = () => as(laptop, app.ownDevices)
+  const pending = () => as(laptop, app.pendingDevices)
+  const approve = (id, on) => as(laptop, (author) => app.authorizeDevice(author, id, on))
+
+  const { id } = await group(laptop, [], 'Shared draft')
+  await save('draft-workspace', id, { title: 'Shared draft' })
+  await send(laptop, id, 'Original private draft')
+  await add(laptop, id, [inboxed(writer, 'Writer')])
+  await save('draft-close', id)
+  await poll(phone)
+  await sync(phone)
+  await check(laptop)
+  await sync(laptop)
+
+  // The phone has a conversation invitation, but cannot fetch the conversation yet.
+  state.drop = (path) => globalThis.device === phone && path.startsWith('/api/private-threads/' + id) && 'before'
+  await poll(phone)
+  await sync(phone)
+  assert.ok(!rows(phone).some(row => row.id === id && row.ready))
+  const [phoneId] = await pending()
+  assert.ok(phoneId)
+  assert.ok(!rows(phone).some(row => inspect(row, { depth: null }).includes('Original private draft')))
+
+  // The tablet is already in both shared rooms when we approve only the phone.
+  await poll(tablet)
+  await sync(laptop)
+  await sync(tablet)
+  await check(laptop, tablet)
+  await sync(laptop)
+  await sync(tablet)
+  const tabletId = (await pending()).find(device => device !== phoneId)
+  assert.ok(tabletId)
+  assert.ok(rows(tablet).some(row => row.kind === 'activity' && row.ready))
+  assert.ok(rows(tablet).some(row => row.id === id && row.ready))
+
+  // Discover the phone from conversation membership even if it has no relay packages listed.
+  laptop.rows.set('local|' + JSON.stringify([laptop.author, 'siblings']), [])
+  assert.ok((await pending()).includes(phoneId))
+  // An older version marked history as sent without a receipt. That marker must not suppress delivery.
+  laptop.rows.set('local|' + JSON.stringify([laptop.author, 'history:' + phoneId + ':' + id]), Date.now())
+  await approve(phoneId, true)
+  await sync(tablet)
+  assert.ok(!rows(tablet).some(row => inspect(row, { depth: null }).includes('Original private draft')))
+  assert.equal((await devices()).find(row => row.id === phoneId).historyConfirmed, null)
+
+  const room = rows(laptop).find(row => row.kind === 'device-history')
+  assert.ok(room)
+  assert.deepEqual(Object.keys(room.send.leaves), [room.historyPeer])
+  await poll(phone)
+  await sync(phone)
+  const waiting = rows(phone).find(row => row.id === room.id)
+  assert.ok(Object.values(waiting.model.historyInbox).some(batch => batch.thread === id))
+  assert.equal((await devices()).find(row => row.id === phoneId).historyConfirmed, null)
+
+  // Retry an unconfirmed batch after the retry interval. The tablet still has no copy.
+  state.later(0.001)
+  await sync(laptop)
+  assert.ok(rows(laptop).find(row => row.id === room.id).send.pos > room.send.pos)
+  await sync(tablet)
+  assert.ok(!rows(tablet).some(row => inspect(row, { depth: null }).includes('Original private draft')))
+
+  // The draft reaches the phone. Interrupt its receipt and let the saved outbox retry it.
+  state.drop = (path, options) => globalThis.device === phone &&
+    path.startsWith('/api/private-threads/' + room.id) && options.method === 'POST' && 'before'
+  await check(phone)
+  await sync(phone).catch(() => null)
+  assert.deepEqual(await read(phone, id), ['Original private draft'])
+  assert.equal((await devices()).find(row => row.id === phoneId).historyConfirmed, null)
+  state.drop = null
+  await sync(phone)
+  await sync(laptop)
+  assert.deepEqual(await read(phone, id), ['Original private draft'])
+  assert.equal((await threadsOf(phone)).find(thread => thread.id === id).archived, true)
+  assert.equal((await devices()).find(row => row.id === phoneId).historyConfirmed.conversations, 1)
+  assert.equal((await as(phone, app.ownDevices))[0].historyReceived.conversations, 1)
+
+  const sent = rows(laptop).find(row => row.id === room.id).send.pos
+  state.later(0.002)
+  await sync(laptop)
+  assert.equal(rows(laptop).find(row => row.id === room.id).send.pos, sent)
+  await approve(tabletId, false)
+  await sync(tablet)
+  assert.ok(!rows(tablet).some(row => inspect(row, { depth: null }).includes('Original private draft')))
+  const declined = (await devices()).find(row => row.id === tabletId)
   assert.equal(declined.state, 'declined')
-  assert.equal(declined.historySent, null)
+  assert.equal(declined.historyConfirmed, null)
 })
 
 const queued = async (who, id) => Object.values((await look(who, id)).model.queued).sort((a, b) => a.at - b.at).map((item) => item.text)

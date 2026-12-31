@@ -2,7 +2,7 @@ import { activityBatches, activityRoomKind } from './activity-sync-state.js'
 import { canSendPrivatePublication } from './private-publication.js'
 import { an } from '../../shared/vendor/anproto/an.js'
 import * as mls from './private-mls.js'
-import { newThread, applyEvent, enrolled, devicesOf, notice, snapshot, queuedIn, canSendPrivateRevision, privatePublicationTypes } from './private-events.js'
+import { newThread, applyEvent, enrolled, devicesOf, notice, snapshot, queuedIn, canSendPrivateRevision, privatePublicationTypes, historyRoomKind } from './private-events.js'
 
 const day = 86400000
 const renewAfter = day // A sender renews its keys before writing if they are older than this,
@@ -33,8 +33,9 @@ export async function verifyTicket(ticket, recipient) {
     data.sender !== proof.slice(0, 44) ||
     data.recipient !== recipient ||
     (data.sender !== data.owner && data.sender !== recipient) ||
-    (data.kind !== undefined && (data.kind !== activityRoomKind || data.owner !== recipient ||
+    (data.kind !== undefined && (![activityRoomKind, historyRoomKind].includes(data.kind) || data.owner !== recipient ||
       data.sender !== recipient || !Array.isArray(data.members) || data.members.length)) ||
+    (data.kind === historyRoomKind && (!/^[A-Za-z0-9+/]{43}=$/.test(data.historySender) || data.historySender === data.key)) ||
     !Number.isSafeInteger(data.after) || data.after < 0 ||
     (await an.open(proof)).slice(13) !== (await an.hash(welcomePayload(data))) ||
     (await hash(data.token)) !== data.id
@@ -263,13 +264,18 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
   async function accept(t, log, event, id) {
     const first = !t.ready
     if (first && event.type !== 'state') return
-    if (event.type === 'state') event = { ...event, devices: await provenDevices(t.model, event.devices) }
+    if (t.kind === historyRoomKind && log.key !== t.historyPeer) return
+    if (event.type === 'state') {
+      if (t.kind === historyRoomKind && (Object.keys(event.devices || {}).some(key => key !== clientKey && key !== t.historyPeer) ||
+          Object.keys(event.people || {}).some(key => key !== author))) return
+      event = { ...event, devices: await provenDevices(t.model, event.devices) }
+    }
     if (event.type === 'update') {
       const offer = await mls.readOffer(event.offer).catch(() => null)
       if (offer?.key !== log.key) return
     }
     const before = t.model.messages.length
-    if (!applyEvent(t.model, { author: log.author, key: log.key, trusted: log.author === author, first }, event, await eventId(log.author, event, id))) return
+    if (!applyEvent(t.model, { author: log.author, key: log.key, trusted: log.author === author, first, historyPeer: t.historyPeer }, event, await eventId(log.author, event, id))) return
     t.clock = Math.max(t.clock || 0, event.at)
     if (t.model.messages.length > before) {
       t.active = Date.now()
@@ -395,7 +401,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       const at = tick(t)
       content = { type: 'state', people: { [author]: { on: false, left: true, at, off: at } } }
     } else if (content.type === 'reaction' && !t.model.messages.some((message) => message.id === content.target)) throw denied()
-    else if (!['message', 'message-revision', 'reaction', 'joined', 'queue', 'unqueue', 'device-name', 'activity', 'draft', 'draft-part', 'device-auth', 'history', ...privatePublicationTypes].includes(content.type) ||
+    else if (!['message', 'message-revision', 'reaction', 'joined', 'queue', 'unqueue', 'device-name', 'activity', 'draft', 'draft-part', 'device-auth', 'history-batch', 'history-ack', ...privatePublicationTypes].includes(content.type) ||
         (privatePublicationTypes.includes(content.type) && !canSendPrivatePublication(t.model, { author, key: clientKey }, content)) ||
         !canSendPrivateRevision(t.model, author, content) ||
         !applyEvent(structuredClone(t.model), { author, key: clientKey, trusted: true }, { at: Date.now(), ...content }, 'preview')) throw denied()
@@ -433,6 +439,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     if (!t.ready || t.blockedEpoch || (!t.manager && recipient !== author)) throw Error('Only the owner can invite clients')
     if (t.kind === activityRoomKind && recipient !== author) throw Error('Activity uses this identity’s devices only')
     const { author: whose, key, usable } = await mls.readOffer(offer)
+    if (t.kind === historyRoomKind && (!t.historyOutgoing || recipient !== author || key !== t.historyPeer)) throw Error('History invitation is for a different device')
     if (whose !== recipient) throw Error('Key package belongs to a different identity')
     if (!usable) throw Error('This key package has expired')
     const { people, devices } = t.model
@@ -465,7 +472,8 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     if (!invited || !enrolled(t.model, key)) throw Error('Invitation unavailable')
     const data = {
       v: 2, id: t.id, token: t.token, origin: t.origin || origin, owner: t.model.owner, sender: author, ownerName: t.ownerName,
-      members: Object.keys(t.model.roles), ...(t.model.draftWorkspace && { draft: true }), ...(t.kind === activityRoomKind && { kind: t.kind }), ...invited,
+      members: Object.keys(t.model.roles), ...(t.model.draftWorkspace && { draft: true }), ...([activityRoomKind, historyRoomKind].includes(t.kind) && { kind: t.kind }),
+      ...(t.kind === historyRoomKind && { historySender: clientKey }), ...invited,
     }
     return JSON.stringify({ data, proof: await an.sign(await an.hash(welcomePayload(data)), keypair) })
   }
@@ -473,6 +481,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     const data = await verifyTicket(ticket, author)
     if (data.owner !== expectedOwner) throw Error('Invalid owner invitation')
     if (!keys || (await hash(keys.offer)) !== data.offerHash) throw Error('This invitation was for a different key package.')
+    if (data.kind === historyRoomKind && data.key !== clientKey) throw Error('History invitation is for a different device')
     const former = await load(data.id)
     const ownerRejoin = data.ownerRejoin === true && data.sender === expectedOwner
     const recovery = former?.ready && (ownerRejoin || data.sender === author) && data.key === clientKey &&
@@ -489,6 +498,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       return t
     }
     const t = blank({ id: data.id, token: data.token, origin: data.origin, owner: data.owner, kind: data.kind, seq: data.after, peer: data.owner, inviter: data.sender })
+    if (data.kind === historyRoomKind) t.historyPeer = data.historySender
     t.packages = [keys]
     t.joining = former ? 'returned' : data.sender === author ? 'device' : 'here'
     if (ownerRejoin) t.rejoinPending = true
