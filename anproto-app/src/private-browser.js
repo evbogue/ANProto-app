@@ -4,7 +4,7 @@ import { activityBatches, activityRoomKind, activitySlot, newerActivityEntry } f
 import { publicationReview } from './private-publication.js'
 import { openDB } from 'idb'
 import { openIdentity, hostedPreview, publishPost, queuePrivateAdvertisement, readLocalPublicationReceipt } from './social'
-import { newClient, newPackage, packageExpires, checkOffer, clientKey, readOffer } from './private-mls'
+import { deviceAccess, newClient, newPackage, packageExpires, checkOffer, clientKey, readOffer } from './private-mls'
 import { enrolled, refused, queuedIn, privateDocument, privateWriters, publicKey, deviceLabel, validDeviceName, mergeHistory, historyBatches, historyRoomKind } from './private-events'
 import { threadClient, verifyTicket, hash as sha256, lost } from './private-thread-client'
 import { privateInboxClient, claimPackage, depositTicket } from '../../shared/client/private-inbox.js'
@@ -344,6 +344,12 @@ async function shareWithDevices(api, db, id, author, { client, inbox }, targets)
   let t = await db.get('threads', id)
   if (!t?.ready || t.blockedEpoch) return
   const siblings = targets ?? (await db.get('local', 'siblings')) ?? []
+  const room = (await db.get('local', 'activity-registration'))?.room
+  const activity = t.kind === activityRoomKind ? t : room && await db.get('threads', room)
+  const decisions = activity?.model.authorized || {}
+  const access = await db.get('local', 'device-access') || {}
+  const self = await deviceId(client)
+  if (decisions[self]?.on === false || (access[self] && access[self].state !== 'authorized')) return
   const slots = { ...t.siblings }
   const save = async (target, slot) => {
     t = await db.get('threads', id)
@@ -353,14 +359,24 @@ async function shareWithDevices(api, db, id, author, { client, inbox }, targets)
   }
   const known = new Map()
   for (const [key, device] of Object.entries(t.model.devices)) if (device.author === author) known.set(await sha256(key), key)
+  // A normal conversation removal remains in force even after global resume.
+  for (const [target, key] of known) {
+    if (target === self || decisions[target]?.on !== false) continue
+    if (slots[target]) { await save(target); delete slots[target] }
+    if (enrolled(t.model, key)) t = await api.remove(id, author, key, 'suspend')
+  }
   for (const target of new Set([...siblings, ...Object.keys(slots)])) {
+    if (target === self || decisions[target]?.on === false || (access[target] && access[target].state !== 'authorized')) continue
     let slot = slots[target]
     const key = known.get(target)
-    if (!slot && key && (enrolled(t.model, key) || refused(t.model, key))) continue
+    const unavailable = () => key && (enrolled(t.model, key) ||
+      (refused(t.model, key) && !(t.model.devices[key].suspended && decisions[target]?.on)))
+    if (!slot && unavailable()) continue
     try {
       if (!slot) {
         const { offer } = await inbox.claimOwn(await deviceId(client), target)
-        if (!(await checkOffer(offer, author))) continue
+        const candidate = await readOffer(offer)
+        if (!candidate.usable || candidate.author !== author || await sha256(candidate.key) !== target) continue
         await save(target, slot = { offer })
       }
       if (!slot.ticket) {
@@ -369,7 +385,7 @@ async function shareWithDevices(api, db, id, author, { client, inbox }, targets)
         const invited = () => Object.values(t.invites).find((invite) => invite.offerHash === offerHash && enrolled(t.model, invite.key))
         if (!invited()) {
           // Another of our devices may have been faster.
-          if (key && (enrolled(t.model, key) || refused(t.model, key))) { await save(target); continue }
+          if (unavailable()) { await save(target); continue }
           await api.invite(id, slot.offer, author, true)
           t = await db.get('threads', id)
         }
@@ -766,7 +782,8 @@ export async function joinWithTicket(author, ticket, owner) {
 export async function pollPrivateInbox(author, inboxOf, own) {
   return withThread(author, async (api, db, _keys, { client, inbox }) => {
     for (const id of await db.keys()) if (unfinished(await db.get('threads', id))) await resumeAll(api, db, id, inboxOf)
-    const { deposits, available, closed, devices = [] } = await inbox.poll(await deviceId(client))
+    const { deposits, available, closed, devices = [], access = [] } = await inbox.poll(await deviceId(client))
+    await db.put('local', Object.fromEntries(access.map(row => [row.device, row])), 'device-access')
     await db.put('local', devices, 'siblings')
     const choice = await db.get('local', 'accepting')
     const on = isAccepting(closed, choice, own)
@@ -879,13 +896,28 @@ async function syncIdentityRoom(author, pending, drafts, partsFor) {
     }
 
     thread = await api.sync(id)
-    // Device decisions made before this room was ready go out now.
+    if (thread.blockedEpoch) return null
+    const access = await db.get('local', 'device-access')
+    if (thread.model.authorized?.[device]?.on === false || (access?.[device] && access[device].state !== 'authorized')) return null
+    // After a lost reply, only finish a decision this client actually made
+    // and the inbox still records. Older clients queued plain booleans.
     const queuedAuth = await db.get('local', 'device-auth-pending')
-    if (queuedAuth) {
-      for (const [device, on] of Object.entries(queuedAuth))
-        if (thread.model.authorized?.[device]?.on !== on)
-          thread = await api.send(id, { type: 'device-auth', device, on })
+    if (queuedAuth && Object.keys(queuedAuth).length) {
+      const latest = (await inbox.poll(device)).access || []
+      for (const [target, decision] of Object.entries(queuedAuth)) {
+        const current = latest.find(row => row.device === target)
+        const legacy = typeof decision === 'boolean'
+        if (legacy ? current : current?.at !== decision.at || current.state !== decision.state) continue
+        const on = legacy ? decision : decision.state === 'authorized'
+        if (thread.model.authorized?.[target]?.on !== on)
+          thread = await api.send(id, { type: 'device-auth', device: target, on })
+      }
       await db.delete('local', 'device-auth-pending')
+    }
+    const paused = Object.keys(thread.model.authorized || {}).filter(key => !thread.model.authorized[key].on)
+    if (paused.length) {
+      await shareWithDevices(api, db, id, author, host, [])
+      thread = await db.get('threads', id)
     }
     const unsent = pending.filter(entry => newerActivityEntry(entry, thread.model.activity[activitySlot(entry)]))
     for (const entries of activityBatches(unsent)) {
@@ -912,7 +944,9 @@ async function syncIdentityRoom(author, pending, drafts, partsFor) {
     // KeyPackage list: a device already added to a conversation may have no
     // packages left in the pool, and it still needs the room to receive history.
     const known = new Set()
-    for (const key of Object.keys(thread.model.devices)) known.add(await sha256(key))
+    for (const [key, info] of Object.entries(thread.model.devices)) {
+      if (!info.suspended) known.add(await sha256(key))
+    }
     const unknown = [...await ownDeviceIds(db, author)]
       .filter((device) => device !== self && !known.has(device) && thread.model.authorized?.[device]?.on !== false)
     if (unknown.length) {
@@ -979,6 +1013,11 @@ async function syncDeviceHistory(api, db, author, host, activity, self) {
     const thread = await db.get('threads', id)
     if (thread?.kind === 'conversation') conversations.push(thread)
     if (thread?.kind !== historyRoomKind) continue
+    if (activity.model.authorized?.[await sha256(thread.historyPeer)]?.on === false) {
+      if (!thread.blockedEpoch && enrolled(thread.model, thread.historyPeer))
+        await api.remove(id, author, thread.historyPeer, 'suspend')
+      continue
+    }
     if (thread.historyOutgoing) {
       const key = thread.historyPeer
       if (!outgoing.has(key) || outgoing.get(key).historyCreated < thread.historyCreated) outgoing.set(key, thread)
@@ -994,7 +1033,7 @@ async function syncDeviceHistory(api, db, author, host, activity, self) {
     let room = outgoing.get(key)
     if (room) room = await api.sync(room.id)
     const replied = room && Object.values(room.logs).some(log => log.key === key)
-    if (!room || room.blockedEpoch || (!replied && Date.now() - room.historyCreated >= historyWelcomeLifetime)) {
+    if (!room || room.blockedEpoch || room.model.devices[room.historyPeer]?.suspended || (!replied && Date.now() - room.historyCreated >= historyWelcomeLifetime)) {
       room = await api.create({ kind: historyRoomKind, historyPeer: key, historyOutgoing: true, historyCreated: Date.now() })
     }
     await shareWithDevices(api, db, room.id, author, host, [device])
@@ -1023,7 +1062,7 @@ async function ownDeviceRows(db, author) {
     const t = await db.get('threads', threadId)
     if (!t?.model?.devices || t.kind === historyRoomKind) continue
     for (const [key, device] of Object.entries(t.model.devices)) {
-      if (device.author !== author || !enrolled(t.model, key)) continue
+      if (device.author !== author || (!device.suspended && !enrolled(t.model, key))) continue
       const entry = row(await sha256(key))
       entry.fingerprint ||= key.slice(0, 6)
       if (device.name && (device.named || 0) >= (entry.named || 0)) {
@@ -1031,10 +1070,12 @@ async function ownDeviceRows(db, author) {
         entry.named = device.named || 0
       }
       entry.lastSeen = Math.max(entry.lastSeen, device.fresh || 0, device.at || 0)
-      if (t.kind === 'conversation') entry.conversations++
+      if (t.kind === 'conversation' && enrolled(t.model, key)) entry.conversations++
     }
   }
-  return { rows, authorized, queued }
+  const access = await db.get('local', 'device-access') || {}
+  for (const id of Object.keys(access)) row(id)
+  return { rows, authorized, queued, access }
 }
 const ownDeviceIds = async (db, author) => new Set((await ownDeviceRows(db, author)).rows.keys())
 
@@ -1044,8 +1085,8 @@ export async function pendingDevices(author) {
   if (!author) return []
   return withThread(author, async (_api, db, _keys, { client }) => {
     const self = await deviceId(client)
-    const { rows, authorized, queued } = await ownDeviceRows(db, author)
-    return [...rows.keys()].filter((device) => device !== self && !authorized[device] && !(device in queued))
+    const { rows, authorized, queued, access } = await ownDeviceRows(db, author)
+    return [...rows.keys()].filter((device) => device !== self && (access[device]?.requested || (!access[device] && !authorized[device] && !(device in queued))))
   }).catch(() => [])
 }
 
@@ -1055,7 +1096,8 @@ export async function ownDevices(author) {
   if (!author) return []
   return withThread(author, async (_api, db, _keys, { client }) => {
     const self = await deviceId(client)
-    const { rows, authorized, queued } = await ownDeviceRows(db, author)
+    const { rows, authorized, queued, access } = await ownDeviceRows(db, author)
+    const registration = await db.get('local', 'activity-registration')
     const mine = rows.get(self) || { id: self, name: '', fingerprint: clientKey(client).slice(0, 6), conversations: 0, lastSeen: 0 }
     mine.name ||= (await db.get('local', 'deviceName')) || ''
     rows.set(self, mine)
@@ -1068,35 +1110,62 @@ export async function ownDevices(author) {
       entry.at = Math.max(entry.at, (await db.get('local', key)) || 0)
     }
     const received = Object.values((await db.get('local', 'history-received')) || {})
-    const order = { pending: 0, authorized: 1, declined: 2 }
+    const order = { pending: 0, authorized: 1, suspended: 2, declined: 3 }
     return [...rows.values()].map((row) => {
       const { named: _named, ...entry } = row
-      const decision = authorized[entry.id] || (entry.id in queued ? { on: queued[entry.id], at: 0 } : null)
-      const state = entry.id === self ? 'this' : !decision ? 'pending' : decision.on ? 'authorized' : 'declined'
+      const decision = authorized[entry.id] || (typeof queued[entry.id] === 'boolean' ? { on: queued[entry.id], at: 0 } : null)
+      const status = access[entry.id]
+      const restricted = status && status.state !== 'authorized' ? status.state : decision?.on === false ? 'declined' : null
+      const state = entry.id === self ? 'this' : status?.requested ? 'pending' : restricted || (decision?.on ? 'authorized' : 'pending')
       return {
-        ...entry, state, decidedAt: decision?.at || 0,
+        ...entry, state, restricted, awaitingRoom: entry.id === self && !registration && rows.size > 1,
+        requested: Boolean(status?.requested), decidedAt: decision?.at || 0,
         historyConfirmed: confirmed[entry.id] || null,
         ...(entry.id === self && received.length
           ? { historyReceived: { conversations: received.length, at: Math.max(...received) } } : {}),
       }
-    }).sort((a, b) => (a.state === 'this' ? -1 : b.state === 'this' ? 1 : order[a.state] - order[b.state]) ||
+    }).filter(row => row.state !== 'removed').sort((a, b) => (a.state === 'this' ? -1 : b.state === 'this' ? 1 : order[a.state] - order[b.state]) ||
       b.lastSeen - a.lastSeen || a.id.localeCompare(b.id))
   }).catch(() => [])
 }
+export async function requestDeviceReview(author) {
+  return withThread(author, async (_api, _db, _keys, { client, inbox }) => {
+    const self = await deviceId(client)
+    await inbox.deviceAccess(await deviceAccess(client, author, self, 'request'))
+  })
+}
+
 export async function authorizeDevice(author, device, on = true) {
+  const state = on === true ? 'authorized' : on === false ? 'declined' : on
+  if (!['authorized', 'declined', 'removed', 'suspended'].includes(state)) throw Error('Unknown device action.')
+  on = state === 'authorized'
   await syncActivityRoom(author, []).catch(() => null)
-  await withThread(author, async (api, db) => {
+  await withThread(author, async (api, db, _keys, host) => {
+    const { client, inbox } = host
+    const self = await deviceId(client)
     const room = (await db.get('local', 'activity-registration'))?.room
     const thread = room && await db.get('threads', room)
-    if (thread?.ready && !thread.blockedEpoch) await api.send(room, { type: 'device-auth', device, on })
-    else {
-      // The device room has not reached this device yet. The decision is
-      // saved here and sent when it does.
-      const queued = (await db.get('local', 'device-auth-pending')) || {}
-      await db.put('local', { ...queued, [device]: on }, 'device-auth-pending')
+    if (self === device || thread?.blockedEpoch || thread?.model.authorized?.[self]?.on === false)
+      throw Error('Use another active device to review access.')
+    const action = await deviceAccess(client, author, device, state)
+    // Persist intent before either transport, including the case where the
+    // inbox accepted it but the response never reached this device.
+    const queued = (await db.get('local', 'device-auth-pending')) || {}
+    await db.put('local', { ...queued, [device]: { state, at: action.at } }, 'device-auth-pending')
+    await inbox.deviceAccess(action)
+    const access = await db.get('local', 'device-access') || {}
+    await db.put('local', { ...access, [device]: { state, at: action.at } }, 'device-access')
+    if (thread?.ready) {
+      await api.send(room, { type: 'device-auth', device, on })
+      delete queued[device]
+      if (Object.keys(queued).length) await db.put('local', queued, 'device-auth-pending')
+      else await db.delete('local', 'device-auth-pending')
+      await shareWithDevices(api, db, room, author, host, on ? [device] : [])
     }
   })
-  if (on) await syncIdentityRoom(author, [], [], () => []).catch(() => null)
+  if (on) await pollPrivateInbox(author)
+  await syncPrivateThreads(author)
+  await syncIdentityRoom(author, [], [], () => [])
 }
 
 async function listRequests(db, author) {

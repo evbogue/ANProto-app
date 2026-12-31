@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { an } from '../vendor/anproto/an.js'
-import { inboxPayload } from '../client/private-inbox.js'
+import nacl from '../vendor/anproto/lib/nacl-fast-es.js'
+import { inboxPayload, deviceAccessPayload } from '../client/private-inbox.js'
 
 // MLS delivery service: KeyPackage pool + Welcome deposit inbox, per author.
 // The relay sees deposits, timing and sizes. It never sees message content:
@@ -62,6 +63,7 @@ export function privateInbox(directory) {
       CREATE TABLE IF NOT EXISTS devices(author TEXT, device TEXT, seen INTEGER, PRIMARY KEY(author,device));
       CREATE TABLE IF NOT EXISTS closed(author TEXT PRIMARY KEY, since INTEGER);
       CREATE TABLE IF NOT EXISTS activity_rooms(author TEXT PRIMARY KEY, room TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS device_access(author TEXT, device TEXT, state TEXT, at INTEGER, requested INTEGER, PRIMARY KEY(author,device));
       CREATE TABLE IF NOT EXISTS activity_devices(author TEXT, device TEXT, seen INTEGER, PRIMARY KEY(author,device));
       CREATE TABLE IF NOT EXISTS group_links(token TEXT PRIMARY KEY, owner TEXT, expires INTEGER);
       CREATE TABLE IF NOT EXISTS group_requests(token TEXT, author TEXT, offer TEXT, ticket TEXT, state TEXT, created INTEGER, PRIMARY KEY(token,author));`)
@@ -70,12 +72,13 @@ export function privateInbox(directory) {
   const isClosed = (sql, author) => Boolean(sql.prepare('SELECT 1 FROM closed WHERE author=?').get(author))
   const expiry = `COALESCE(o.expires, p.created+${legacyLifetime})`
   const pool = 'FROM packages p LEFT JOIN offers o ON o.author=p.author AND o.offer=p.offer'
+  const allowed = "NOT EXISTS (SELECT 1 FROM device_access a WHERE a.author=p.author AND a.device=o.device AND a.state!='authorized')"
   const claimable = (sql, author, device) => {
     const where = `${pool} WHERE p.author=? AND ${expiry}>?`
     const args = [author, Date.now() + claimMargin]
     return (device
       ? sql.prepare(`SELECT COUNT(*) n ${where} AND o.device=?`).get(...args, device)
-      : sql.prepare(`SELECT COUNT(*) n ${where}`).get(...args)).n
+      : sql.prepare(`SELECT COUNT(*) n ${where} AND ${allowed}`).get(...args)).n
   }
   function prune(sql, author) {
     const now = Date.now()
@@ -195,7 +198,7 @@ export function privateInbox(directory) {
         const pkg = sql
           .prepare(
             `SELECT p.offer, ${expiry} expires ${pool} LEFT JOIN devices d ON d.author=p.author AND d.device=o.device
-            WHERE p.author=? AND ${expiry}>? ORDER BY COALESCE(d.seen,0) DESC, p.created LIMIT 1`,
+            WHERE p.author=? AND ${allowed} AND ${expiry}>? ORDER BY COALESCE(d.seen,0) DESC, p.created LIMIT 1`,
           )
           .get(author, now + claimMargin)
         if (!pkg) {
@@ -242,13 +245,41 @@ export function privateInbox(directory) {
       }
       return reply({ id })
     }
-    if (!['packages', 'poll', 'ack', 'accepting', 'claim-own', 'group-join', 'activity-room'].includes(action)) return reply({}, 404)
+    if (!['packages', 'poll', 'ack', 'accepting', 'claim-own', 'group-join', 'activity-room', 'device-access'].includes(action)) return reply({}, 404)
     // The proof signs the body without the proof itself.
     const { proof, timestamp, ...unsigned } = data
     if (!(await authorized(action, author, JSON.stringify(unsigned), proof, timestamp))) return reply({}, 403)
     if (action === 'group-join') return groupJoin(sql, author, unsigned)
     const device = data.device ?? null
     if (device !== null && !/^[a-f0-9]{64}$/.test(device)) return reply({}, 400)
+    if (action === 'device-access') {
+      // The inbox proof authenticates the identity. Bind the action to a
+      // specific MLS device too, including requests from a removed device.
+      const { key, signature, target, state, at } = unsigned
+      if (typeof key !== 'string' || !authorId.test(key) || typeof signature !== 'string' ||
+          typeof target !== 'string' || !/^[a-f0-9]{64}$/.test(target) ||
+          !['request', 'authorized', 'declined', 'suspended', 'removed'].includes(state) ||
+          !Number.isSafeInteger(at) || Math.abs(at - Date.now()) > 300000) return reply({}, 400)
+      const actor = digest(key), sig = Buffer.from(signature, 'base64')
+      if (Buffer.from(key, 'base64').toString('base64') !== key || sig.length !== 64 ||
+          !nacl.sign.detached.verify(deviceAccessPayload(author, target, state, at), sig, Buffer.from(key, 'base64')))
+        return reply({}, 403)
+      const access = id => sql.prepare('SELECT * FROM device_access WHERE author=? AND device=?').get(author, id)
+      const current = access(target)
+      if (state === 'request') {
+        if (actor !== target || current?.state === 'authorized') return reply({}, 403)
+        if (at <= Math.max(current?.at || 0, current?.requested || 0)) return reply({}, 409)
+        sql.prepare("INSERT INTO device_access VALUES(?,?,'declined',0,?) ON CONFLICT(author,device) DO UPDATE SET requested=excluded.requested")
+          .run(author, target, at)
+      } else {
+        const own = access(actor)
+        if (actor === target || (own && own.state !== 'authorized')) return reply({}, 403)
+        if (current && at <= current.at) return reply({ error: 'Refresh devices before trying again.' }, 409)
+        sql.prepare('INSERT INTO device_access VALUES(?,?,?,?,0) ON CONFLICT(author,device) DO UPDATE SET state=excluded.state,at=excluded.at,requested=0')
+          .run(author, target, state, at)
+      }
+      return reply({ state: access(target).state })
+    }
     if (action === 'activity-room') {
       const { room } = unsigned
       if (!device || (room !== undefined && (typeof room !== 'string' || !/^[a-f0-9]{64}$/.test(room)))) return reply({}, 400)
@@ -310,11 +341,13 @@ export function privateInbox(directory) {
     if (action === 'claim-own') {
       // Works while the inbox is closed to others: no new person is involved.
       if (!device || !/^[a-f0-9]{64}$/.test(data.target)) return reply({}, 400)
+      if (sql.prepare("SELECT 1 FROM device_access WHERE author=? AND device=? AND state!='authorized'").get(author, device))
+        return reply({ error: 'device-paused' }, 403)
       const now = Date.now()
       sql.exec('BEGIN IMMEDIATE')
       try {
         const pkg = sql
-          .prepare(`SELECT p.offer ${pool} WHERE p.author=? AND o.device=? AND ${expiry}>? ORDER BY p.created LIMIT 1`)
+          .prepare(`SELECT p.offer ${pool} WHERE p.author=? AND o.device=? AND ${allowed} AND ${expiry}>? ORDER BY p.created LIMIT 1`)
           .get(author, data.target, now + claimMargin)
         if (pkg) {
           sql.prepare('DELETE FROM packages WHERE author=? AND offer=?').run(author, pkg.offer)
@@ -330,12 +363,13 @@ export function privateInbox(directory) {
     if (action === 'poll') {
       const now = Date.now()
       return reply({
+        access: sql.prepare('SELECT device,state,at,requested FROM device_access WHERE author=?').all(author),
         // Other devices of this identity that can be given keys. Only the identity itself may ask.
         devices: device
           ? sql
             .prepare(
               `SELECT DISTINCT d.device ${pool} JOIN devices d ON d.author=p.author AND d.device=o.device
-              WHERE p.author=? AND d.device<>? AND d.seen>? AND ${expiry}>?`,
+              WHERE p.author=? AND ${allowed} AND d.device<>? AND d.seen>? AND ${expiry}>?`,
             )
             .all(author, device, now - deviceActive, now + claimMargin).map((row) => row.device)
           : [],

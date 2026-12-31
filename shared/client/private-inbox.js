@@ -8,6 +8,9 @@ import { an } from '../vendor/anproto/an.js'
 export const inboxPayload = (action, author, timestamp, bodyDigest) =>
   `ANProto private inbox v1\n${action}\n${author}\n${timestamp}\n${bodyDigest}`
 
+export const deviceAccessPayload = (author, target, state, at) =>
+  new TextEncoder().encode('ANProto device access v1\n' + JSON.stringify([author, target, state, at]))
+
 const digest = async (value) =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), (b) =>
     b.toString(16).padStart(2, '0'),
@@ -41,6 +44,7 @@ export function privateInboxClient({ inbox, author, keypair, request = fetch }) 
   }
   return {
     uploadPackages: (packages, device) => call('packages', { packages, device }, true),
+    deviceAccess: data => call('device-access', data, true),
     poll: (device) => call('poll', { device }, true),
     setAccepting: (accepting) => call('accepting', { accepting }, true),
     ack: (ids) => call('ack', { ids }, true),

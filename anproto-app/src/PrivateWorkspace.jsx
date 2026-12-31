@@ -27,7 +27,7 @@ import { permalinkHref, shortPublicKey } from './messages'
 import { peopleNames } from './private-names'
 import { PrivateMembers, PrivateNotice } from './PrivateMembers'
 import { PrivateBadge, PrivateMessage } from './PrivateMessage'
-import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, leaveThread, parseGroupJoin, requestRejoin, renamePrivateDevice, reviewRejoin, approveRejoin, rejoinWithTicket, isGroup, othersIn, startOf, pendingDevices, authorizeDevice, ownDevices, syncActivityRoom } from './private-browser'
+import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, leaveThread, parseGroupJoin, requestRejoin, renamePrivateDevice, reviewRejoin, approveRejoin, rejoinWithTicket, isGroup, othersIn, startOf, pendingDevices, authorizeDevice, requestDeviceReview, ownDevices, syncActivityRoom } from './private-browser'
 import { devicesOf, privateMessageLimit, queuedIn, privateDocument, privateWriters } from './private-events'
 
 const field = 'w-full rounded-md border bg-background p-2'
@@ -355,6 +355,16 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
     await syncActivityRoom(author, []).catch(() => null)
     setDevices(await ownDevices(author))
   }, [author])
+  async function updateDevice(device, action) {
+    setBusy(true)
+    setError('')
+    try {
+      if (action === 'request') await requestDeviceReview(author)
+      else await authorizeDevice(author, device.id, action)
+      await loadDevices()
+      window.dispatchEvent(new Event('private-threads-changed'))
+    } catch (e) { setError(e.message) } finally { setBusy(false) }
+  }
   useEffect(() => {
     if (!author || !devicing) return
     let current = true
@@ -455,7 +465,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
         </h1>
         {personal ? <span className="text-sm text-muted-foreground"><Lock className="mr-1 inline size-3" />Only you</span> : <PrivateBadge />}
         {devicing ? <HelpPopover label="About devices">
-          These are the devices signed in with your identity. A device sees new private messages once it is added, but earlier history is shared with it only after you authorize it from another device.
+          Suspend a device to pause private delivery. Remove a device marked Not mine to hide it. Both keep saved messages and can request another review. Compare device IDs before approving.
         </HelpPopover> : requesting ? <HelpPopover label="About message requests">
           Accepting opens the conversation on this device. Declining sends no reply.
         </HelpPopover> : <HelpPopover label="About private messages">
@@ -623,23 +633,35 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
             : devices.map((device) => {
               const label = device.name || (device.fingerprint ? 'Device ' + device.fingerprint : 'Device ' + device.id.slice(0, 8) + '…')
               const when = (at) => at ? new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : ''
-              const sync = device.state === 'this'
-                ? device.historyReceived
-                  ? `History received on this device for ${device.historyReceived.conversations} conversation${device.historyReceived.conversations === 1 ? '' : 's'} · ${when(device.historyReceived.at)}`
-                  : 'This device sends history to your authorized devices.'
-                : device.state === 'pending'
-                  ? 'Waiting for authorization. It can see new messages.'
-                  : device.state === 'declined'
-                    ? 'Turned away. No history is shared with it.'
-                    : device.historyConfirmed
-                      ? `This device confirmed receipt for ${device.historyConfirmed.conversations} conversation${device.historyConfirmed.conversations === 1 ? '' : 's'} · ${when(device.historyConfirmed.at)}`
-                      : 'Authorized. Waiting for this device to confirm receipt.'
+              const mine = device.state === 'this'
+              const reviewing = device.requested && device.state === 'pending'
+              let sync
+              if (mine && device.requested) sync = 'Review requested. Approve this device from another active device.'
+              else if (mine && device.restricted) sync = 'Private sync is paused. Request another review if this was a mistake.'
+              else if (mine && device.awaitingRoom) sync = 'Waiting for device sync. If this device was previously denied, request another review.'
+              else if (mine) sync = device.historyReceived
+                ? `History received on this device for ${device.historyReceived.conversations} conversation${device.historyReceived.conversations === 1 ? '' : 's'} · ${when(device.historyReceived.at)}`
+                : 'This device sends history to your authorized devices.'
+              else if (reviewing) sync = 'This device requested access again. Compare its ID before sharing your history.'
+              else if (device.state === 'pending') sync = 'Waiting for authorization. It can see new messages.'
+              else if (device.state === 'declined') sync = 'Private delivery stops as devices sync. Remove hides this device until it requests approval again.'
+              else if (device.state === 'suspended') sync = 'Private delivery is paused. Resuming also shares messages sent while paused.'
+              else sync = device.historyConfirmed
+                ? `This device confirmed receipt for ${device.historyConfirmed.conversations} conversation${device.historyConfirmed.conversations === 1 ? '' : 's'} · ${when(device.historyConfirmed.at)}`
+                : 'Authorized. Waiting for this device to confirm receipt.'
+              const controls = mine ? (device.restricted || device.awaitingRoom) && !device.requested ? [['Request review', 'request']] : []
+                : devices[0].restricted ? []
+                : device.state === 'pending' ? [[reviewing ? 'Approve again' : 'That’s my device', true], ['Not mine', false]]
+                : device.state === 'authorized' ? [['Suspend', 'suspended']]
+                : device.state === 'suspended' ? [['Resume', true]]
+                : [['That’s my device', true], ['Remove', 'removed']]
               return (
                 <div key={device.id} className={section}>
                   <p><strong>{label}</strong>
                     {device.state === 'this' && <span className="text-sm text-muted-foreground"> · This device</span>}
-                    {device.state === 'pending' && <span className="text-sm text-muted-foreground"> · Waiting for authorization</span>}
+                    {device.state === 'pending' && <span className="text-sm text-muted-foreground"> · {reviewing ? 'Review requested' : 'Waiting for authorization'}</span>}
                     {device.state === 'authorized' && <span className="text-sm text-muted-foreground"> · Authorized{device.decidedAt ? ' ' + when(device.decidedAt) : ''}</span>}
+                    {(device.state === 'suspended' || (mine && device.restricted === 'suspended')) && <span className="text-sm text-muted-foreground"> · Suspended</span>}
                     {device.state === 'declined' && <span className="text-sm text-muted-foreground"> · Not mine</span>}
                   </p>
                   <p className="text-sm text-muted-foreground">
@@ -647,25 +669,12 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
                     {device.lastSeen ? ` · Last seen ${when(device.lastSeen)}` : ''}
                   </p>
                   <p className="text-sm text-muted-foreground">{sync}</p>
-                  {device.state === 'pending' && (
-                    <div className="flex gap-2">
-                      <Button disabled={busy} onClick={async () => {
-                        setBusy(true); setError('')
-                        try {
-                          await authorizeDevice(author, device.id, true)
-                          await loadDevices()
-                          window.dispatchEvent(new Event('private-threads-changed'))
-                        } catch (e) { setError(e.message) } finally { setBusy(false) }
-                      }}>That’s my device</Button>
-                      <Button variant="outline" disabled={busy} onClick={async () => {
-                        setBusy(true); setError('')
-                        try {
-                          await authorizeDevice(author, device.id, false)
-                          await loadDevices()
-                        } catch (e) { setError(e.message) } finally { setBusy(false) }
-                      }}>Not mine</Button>
-                    </div>
-                  )}
+                  <p className="text-xs text-muted-foreground">Device ID <code>{device.id.slice(0, 12)}</code></p>
+                  {controls.length > 0 && <div className="flex flex-wrap gap-2">
+                    {controls.map(([text, action]) => <Button key={text} disabled={busy}
+                      variant={action === true || action === 'request' ? 'default' : 'outline'}
+                      onClick={() => updateDevice(device, action)}>{text}</Button>)}
+                  </div>}
                 </div>
               )
             })}
@@ -675,8 +684,8 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
         <div className="space-y-3">
           {newDevices.map((device) => (
             <div key={device} className={section}>
-              <p><strong>A new device</strong> <small className="text-muted-foreground">{device.slice(0, 8)}…</small> signed in with your identity.</p>
-              <p className="text-sm text-muted-foreground">If this is your device, authorize it and your private message history will be shared with it. Until then it only sees new messages.</p>
+              <p><strong>A new device</strong> <small className="text-muted-foreground">{device.slice(0, 12)}</small> is requesting access.</p>
+              <p className="text-sm text-muted-foreground">Compare this ID with Workspaces → Devices on the other device. Approval shares your private message history.</p>
               <div className="flex gap-2">
                 <Button disabled={busy} onClick={async () => {
                   setBusy(true); setError('')

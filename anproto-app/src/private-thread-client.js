@@ -289,6 +289,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
           Object.keys(event.people || {}).some(key => key !== author))) return
       event = { ...event, devices: await provenDevices(t.model, event.devices) }
     }
+    if (event.type === 'device-auth' && event.device === await hash(log.key)) return
     if (event.type === 'update') {
       const offer = await mls.readOffer(event.offer).catch(() => null)
       if (offer?.key !== log.key) return
@@ -401,6 +402,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     await catchUp(t).catch((error) => { if (!lost(error)) throw error })
     if (t.blockedEpoch || !t.ready) throw Error('This device is not enrolled in this conversation.')
     const denied = () => Error('This action is unavailable for your role.')
+    if (content.type === 'device-auth' && content.device === await hash(clientKey)) throw denied()
     if (t.model.draftClosed && ['message', 'message-revision', 'publication-proposal', 'publication-signoff'].includes(content.type)) {
       throw Error('This shared draft is closed.')
     }
@@ -494,7 +496,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     if (!approveReplacement && Object.values(devices).some((d) => d.author === recipient && !d.on && !d.void))
       throw Error('Explicitly approve this replacement client')
     const at = tick(t), after = t.seq
-    const recovery = ownerRejoin || (recipient === author && devices[key]?.retired) ? at : undefined
+    const recovery = ownerRejoin || (recipient === author && (devices[key]?.retired || devices[key]?.suspended)) ? at : undefined
     await say(t, {
       type: 'state',
       ...(people[recipient]?.on ? {} : { people: { [recipient]: { on: true, at, off: people[recipient]?.off || 0 } } }),
@@ -580,7 +582,7 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     const at = tick(t)
     // Said before the keys change, so the one removed is told as well.
     await say(t, { type: 'state', ...(key
-      ? { devices: { [key]: { author: recipient, on: false, at, ...(again ? { void: true } : {}) } } }
+      ? { devices: { [key]: { author: recipient, on: false, at, ...(again === 'suspend' ? { suspended: true } : again ? { void: true } : {}) } } }
       : { people: { [recipient]: { on: false, at, off: at } } }) })
     for (const invited of Object.values(t.invites)) if (!enrolled(t.model, invited.key)) delete t.invites[invited.key]
     await reconcile(t)

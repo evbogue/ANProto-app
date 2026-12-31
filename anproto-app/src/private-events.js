@@ -103,6 +103,8 @@ function mergeDevices(thread, sender, devices, trusted) {
       else delete device.void
       if (!next.on && next.void && next.retired && sender === next.author) device.retired = true
       else delete device.retired
+      if (!next.on && next.suspended && sender === next.author) device.suspended = true
+      else delete device.suspended
     }
     if (next.offer && validTime(next.fresh) && next.fresh > device.fresh) {
       device.offer = next.offer

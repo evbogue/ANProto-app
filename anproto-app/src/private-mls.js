@@ -23,6 +23,7 @@ import {
   pskTypes,
   wireformats,
 } from 'ts-mls'
+import { deviceAccessPayload } from '../../shared/client/private-inbox.js'
 import { an } from '../../shared/vendor/anproto/an.js'
 import { encode as base64, decode as bytes } from '../../shared/vendor/anproto/lib/base64.js'
 
@@ -129,6 +130,11 @@ export async function startGroup(client, id) {
   })
 }
 export const clientKey = (client) => base64(client.signatureKeyPair.publicKey)
+export async function deviceAccess(client, author, target, state) {
+  const at = Date.now()
+  const signature = await (await suite).signature.sign(client.signatureKeyPair.signKey, deviceAccessPayload(author, target, state, at))
+  return { key: clientKey(client), target, state, at, signature: base64(signature) }
+}
 export const deviceKeys = (state) =>
   state.ratchetTree.filter((node) => node?.leaf).map((node) => base64(node.leaf.signaturePublicKey))
 
