@@ -206,10 +206,8 @@ function unqueue(thread, key) {
   delete thread.queued[key]
 }
 
-// History shared with a newly authorized device of the same person. It travels
-// only in the device-only room, never in the conversation itself, so nobody
-// else gains messages from before they joined. Batches stay small enough for
-// one envelope; receiving the same batch twice changes nothing.
+// Bounded transcript batches for approved sibling sync and owner invitations.
+// Each transport authenticates its sender before merging.
 const deviceHash = /^[a-f0-9]{64}$/
 const noticeTypes = ['added', 'left', 'removed', 'joined', 'title', 'here', 'returned', 'device']
 function validHistoryMessage(m) {
@@ -223,7 +221,8 @@ function validHistoryMessage(m) {
 }
 const cleanHistoryMessage = (m) => ({
   id: m.id, author: m.author, text: m.text, at: m.at, reply: m.reply || null,
-  ...(m.media && { media: m.media }), ...(m.writers?.length && { writers: m.writers }),
+  ...(m.media && { media: m.media }),
+  ...(m.forwarded && { forwarded: true }), ...(m.writers?.length && { writers: m.writers }),
   ...(m.draftBaseline && { draftBaseline: m.draftBaseline, draftContributors: m.draftContributors || [] }),
 })
 function validHistoryRevision(r) {
@@ -236,12 +235,19 @@ const cleanHistoryRevision = (r) => ({
   id: r.id, author: r.author, at: r.at, target: r.target, editBase: r.editBase, text: r.text,
   ...(r.writerGrant && { writerGrant: r.writerGrant }), ...(r.writers && { writers: r.writers }),
 })
-export function mergeHistory(thread, entry) {
+export function mergeHistory(thread, entry, forwarded = false) {
   let changed = false
-  const known = new Set(thread.messages.map((m) => m.id))
-  for (const m of entry.messages || []) if (validHistoryMessage(m) && !known.has(m.id)) {
-    thread.messages.push(cleanHistoryMessage(m))
-    known.add(m.id)
+  const known = new Map(thread.messages.map((m) => [m.id, m]))
+  for (const m of entry.messages || []) {
+    if (!validHistoryMessage(m)) continue
+    const previous = known.get(m.id)
+    // An earlier grant may have supplied just a placeholder for this root.
+    if (previous && !(previous.draftBaseline && !m.draftBaseline && previous.author === m.author)) continue
+    const message = cleanHistoryMessage(m)
+    if (forwarded) message.forwarded = true
+    if (previous) thread.messages[thread.messages.indexOf(previous)] = message
+    else thread.messages.push(message)
+    known.set(m.id, message)
     changed = true
   }
   for (const [target, rows] of Object.entries(entry.revisions || {})) {
@@ -255,7 +261,10 @@ export function mergeHistory(thread, entry) {
   for (const r of entry.reactions || []) {
     if (!r || !isPrivateRevisionId(r.id) || !isPrivateRevisionId(r.target) || !publicKey.test(r.author) ||
         !validTime(r.at) || !validEmoji(r.emoji)) continue
-    if (!thread.reactions.some((row) => row.id === r.id)) {
+    const same = row => row.author === r.author && row.target === r.target && row.emoji === r.emoji
+    const removed = thread.unreacted?.[JSON.stringify([r.target, r.author, r.emoji])] || 0
+    if (r.at > removed && !thread.reactions.some(row => row.id === r.id || (same(row) && row.at >= r.at))) {
+      thread.reactions = thread.reactions.filter(row => !same(row))
       thread.reactions.push({ id: r.id, target: r.target, author: r.author, emoji: r.emoji, at: r.at })
       changed = true
     }
@@ -478,9 +487,7 @@ export function applyEvent(thread, from, event, id) {
   return true
 }
 
-// Everything a newly added device needs to know. Conversation history is
-// shared separately, only with a device its owner authorized, and only
-// through a room restricted to the sending device and the approved device.
+// History is delivered separately from membership, never broadcast here.
 export function snapshot(thread) {
   return {
     type: 'state',

@@ -622,7 +622,7 @@ export default function App() {
               ? <ChoosePerson key="share-draft" title="Add writers" description="Contributors can read and edit the version you share." profiles={profiles} latestActivity={latestActivity} identity={identity}
                   selectionLimit={writerLimit} onClose={() => { setChoosingPerson(null); setComposerOpen(true) }} actions={[{ label: 'Share draft', run: shareDraft }]} />
               : choosingPerson === 'group'
-              ? <ChoosePerson key="group" title="New group" description="Everyone you choose can read what is sent after you add them." profiles={profiles} latestActivity={latestActivity} identity={identity}
+              ? <ChoosePerson key="group" title="New group" description="This starts a new conversation with an empty history." profiles={profiles} latestActivity={latestActivity} identity={identity}
                   onClose={() => setChoosingPerson(null)} actions={[{ label: 'Start group', run: startGroup, allowEmpty: true }]} />
               : choosingPerson && <ChoosePerson key={choosingPerson} title="New message" description="Choose who you want to message privately."
                   profiles={profiles} latestActivity={latestActivity} identity={identity} onClose={() => setChoosingPerson(null)} onGroup={() => setChoosingPerson('group')}

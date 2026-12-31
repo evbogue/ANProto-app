@@ -66,13 +66,37 @@ test('every device writes in its own Send Group and reads all the others', async
   await settle(id, a, a2, b, b2)
   for (const [who, text] of [[a, 'a'], [a2, 'a2'], [b, 'b'], [b2, 'b2']]) await say(who, id, text)
   await settle(id, a, a2, b, b2)
-  for (const who of [a2, b, b2]) assert.deepEqual(await texts(who, id), ['a', 'a2', 'b', 'b2'])
+  for (const who of [a2, b2]) assert.deepEqual(await texts(who, id), ['a', 'a2', 'b', 'b2'])
+  assert.deepEqual(await texts(b, id), await texts(a, id))
   assert.deepEqual(await texts(a, id), ['before anyone', 'a', 'a2', 'b', 'b2'])
   const groups = [a, a2, b, b2].map((who) => state(who, id).send)
   assert.equal(new Set(groups.map((send) => send.log)).size, 4)
   for (const send of groups) assert.equal(deviceKeys(send.group).length, 4)
   assert.doesNotMatch(net.bodies.join(), /before anyone/)
-  assert.ok(![...b.records.values()].some((row) => inspect(row, { depth: null, maxStringLength: null }).includes('before anyone')))
+  assert.ok(![...b2.records.values()].some((row) => inspect(row, { depth: null, maxStringLength: null }).includes('before anyone')))
+})
+
+test('a multi-batch transcript arriving before membership keeps replies and reactions', async t => {
+  const net = relay(t), owner = await net.device(), guest = await net.device()
+  const { id } = await owner.api.create()
+  const root = (await say(owner, id, 'Opening message')).model.messages[0]
+  for (let i = 0; i < 4; i++) await owner.api.send(id, {
+    type: 'message', text: i + 'x'.repeat(15000), reply: root.id,
+  })
+  await owner.api.send(id, { type: 'reaction', emoji: '👍', target: root.id, active: true })
+  guest.shuffle = rows => {
+    const logs = [...new Set(rows.map(row => row.log))].reverse()
+    return logs.flatMap(log => rows.filter(row => row.log === log)).map((row, i) => ({ ...row, seq: rows[i].seq }))
+  }
+  const joined = await add(owner, id, guest)
+  assert.equal(joined.historyLog, undefined)
+  assert.equal(joined.held.length, 0)
+  assert.equal(joined.model.messages.length, 5)
+  assert.equal(joined.model.messages[0].id, root.id)
+  assert.ok(joined.model.messages.every(row => row.forwarded))
+  assert.ok(joined.model.messages.slice(1).every(row => row.reply === root.id))
+  assert.deepEqual(joined.model.reactions, state(owner, id).model.reactions)
+  assert.doesNotMatch(net.bodies.join(), /Opening message/)
 })
 
 test('Activity rooms send current state to late same-identity devices only', async (t) => {
@@ -252,7 +276,7 @@ test('members cannot change what only the owner may, even with their own client'
   assert.equal(response.status, 403)
 })
 
-test('a removed device stays out until approved, and a returning person reads only what is new', async (t) => {
+test('a removed device stays out until approved, and a returning person receives the full room', async (t) => {
   const net = relay(t), a = await net.device(), b = await net.device(), b2 = await net.device(b.keypair)
   const { id } = await a.api.create()
   await add(a, id, b)
@@ -270,7 +294,7 @@ test('a removed device stays out until approved, and a returning person reads on
   await add(a, id, b)
   await say(a, id, 'three')
   await settle(id, a, b)
-  assert.deepEqual(await texts(b, id), ['one', 'three'])
+  assert.deepEqual(await texts(b, id), ['one', 'while away', 'three'])
   await say(b, id, 'back')
   assert.deepEqual(await texts(a, id), ['one', 'while away', 'three', 'back'])
   assert.equal(devicesOf(state(a, id).model).length, 2, 'their other devices do not return by themselves')
@@ -298,7 +322,7 @@ test('a relay rejection after saving leaves one message for retry', async (t) =>
   assert.equal(state(a, id).out.length, 0)
 })
 
-test('private writers can revise messages without exposing them to the relay or new members', async t => {
+test('private writers can revise messages and new members receive their encrypted revisions', async t => {
   const net = relay(t)
   const owner = await net.device(), writer = await net.device(), observer = await net.device()
   const { id } = await owner.api.create()
@@ -343,7 +367,10 @@ test('private writers can revise messages without exposing them to the relay or 
   const late = await net.device()
   await add(owner, id, late)
   await settle(id, owner, writer, observer, late)
-  assert.equal(state(late, id).model.messages.length, 0)
+  const transcript = state(late, id).model
+  assert.equal(transcript.messages[0].id, original.id)
+  assert.deepEqual(transcript.revisions[original.id], JSON.parse(JSON.stringify(revisedModel.revisions[original.id])))
+  assert.equal(privateDocument(transcript, original).current.id, privateDocument(revisedModel, original).current.id)
   assert(!JSON.stringify(net.bodies).includes('Private competing writer revision'))
 })
 

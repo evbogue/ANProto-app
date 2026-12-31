@@ -107,7 +107,11 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   const composer = useRef(null)
   const composerCard = useRef(null)
   const focusedComposer = useRef(false)
-  const canCompose = Boolean(thread?.ready && !thread.blockedEpoch && !thread.model.draftClosed)
+  const sharedDraft = Boolean(thread?.model.draftWorkspace)
+  const canManageDraft = sharedDraft && !thread.model.draftClosed && thread.model.owner === author
+  const sharedRoot = thread?.model.draftWorkspace && thread.model.messages.find(message => message.author === thread.model.owner)
+  const missingDraft = sharedDraft && !sharedRoot
+  const canCompose = Boolean(!missingDraft && thread?.ready && !thread.blockedEpoch && !thread.model.draftClosed)
   const canAttach = Boolean(thread?.ready && !thread.model.draftWorkspace && !(start && !start.ticket))
   const hasDraft = Boolean(message.trim() || attachments.length)
   const sendDisabled = sending || !canCompose || !hasDraft || (attachments.length > 0 && !canAttach)
@@ -166,7 +170,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   const replyContext = (target) => {
     if (!target) return undefined
     const parent = thread.model.messages.find((m) => m.id === target)
-    if (!parent) return { id: target, excerpt: 'From before you joined' , onOpen: () => {} }
+    if (!parent) return { id: target, excerpt: 'Message unavailable' , onOpen: () => {} }
     return {
       id: target, author: publicName(parent.author), image: profileOf(parent.author)?.image?.value,
       excerpt: (privateDocument(thread.model, parent).current?.parsed.body || parent.text).replace(/\s+/g, ' ').trim().slice(0, 160),
@@ -192,9 +196,6 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
     entry.at > (thread.model.messages[position - 1]?.at ?? -Infinity) && entry.at <= (thread.model.messages[position]?.at ?? Infinity))
     .map((entry) => <li key={'notice:' + entry.id + entry.type}><PrivateNotice entry={entry} nameOf={memberName} owner={thread.model.owner} isGroup={group} /></li>)
   const memberName = (key) => key === author ? 'You' : publicName(key)
-  const sharedDraft = Boolean(thread?.model.draftWorkspace)
-  const canManageDraft = sharedDraft && !thread.model.draftClosed && thread.model.owner === author
-  const sharedRoot = thread?.model.draftWorkspace && thread.model.messages.find(message => message.author === thread.model.owner)
   const sharedTitle = sharedRoot && (privateDocument(thread.model, sharedRoot).current?.parsed.body || sharedRoot.text).trim().split('\n')[0]
   const heading = !thread ? 'Private conversation'
     : thread.model.draftWorkspace ? thread.model.draftTitle?.text || sharedTitle || thread.model.title || 'Shared draft'
@@ -440,7 +441,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
             {thread.model.draftClosed ? 'Closed private draft' : 'Private shared draft'}
           </p>
         </div>
-        {canManageDraft && <Button variant="ghost" size="icon-sm" className="shrink-0"
+        {canManageDraft && sharedRoot && <Button variant="ghost" size="icon-sm" className="shrink-0"
           aria-label="Add writers" title="Add writers" onClick={() => setAddingWriters(true)}>
           <UserPlus aria-hidden="true" />
         </Button>}
@@ -458,7 +459,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
         </HelpPopover> : requesting ? <HelpPopover label="About message requests">
           Accepting opens the conversation on this device. Declining sends no reply.
         </HelpPopover> : <HelpPopover label="About private messages">
-          <p>Private messages are end-to-end encrypted. Members receive messages sent while they have access. Earlier messages stay on the devices that received them.</p>
+          <p>Private messages are end-to-end encrypted. New members receive the saved conversation from the first message. Start a new group for a fresh history.</p>
           <p>Message authors can give other members permission to edit. The original author stays on the message, and edits appear in its history.</p>
         </HelpPopover>}
       </>}
@@ -481,6 +482,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
             setRejoinReview(await reviewRejoin(author, id, rejoinRequest.trim()))
           }, false)}>Review rejoin request</Button> : <>
             <p className="break-words font-medium">{rejoinReview.label} for {publicName(rejoinReview.author)}</p>
+            {rejoinReview.author !== author && <p>Approval shares the full saved conversation, including messages sent while they were away.</p>}
             {rejoinReview.requestedName !== undefined && <p className="break-words text-sm">Name in the request: {rejoinReview.requestedName || 'Unnamed device'}</p>}
             <div className="flex items-center gap-1">
               <Button variant="outline" disabled={busy} onClick={() => run(async () => {
@@ -538,7 +540,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>About shared drafts</DialogTitle>
-            <DialogDescription>Only members can read this draft. A new writer starts with the current version. Current writers keep editing access if the draft is published.</DialogDescription>
+            <DialogDescription>Only members can read this draft. New writers receive the original draft, edits and discussion. Current writers keep editing access if the draft is published.</DialogDescription>
           </DialogHeader>
         </DialogContent>
       </Dialog>
@@ -731,6 +733,9 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
           <>
             <div className="flex min-w-0 flex-1 flex-col gap-3">
                 <h2 className="sr-only">Messages</h2>
+                {missingDraft && <p role="status" className="text-sm text-muted-foreground">
+                  The opening draft hasn’t synced to this device. On a device with the draft, open Workspaces → Devices and check that this device is authorized.
+                </p>}
                 <ol aria-label="Private messages" className="space-y-3">
                   {thread.model.messages.flatMap((m, index) => {
                     const document = privateDocument(thread.model, m)
@@ -745,7 +750,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
                     const canManage = isOwner && (eligible.length > 0 || Boolean(policy?.parsed.writers.length))
                     return [...noticesAt(index), <li key={m.id}>
                       <PrivateMessage message={m} document={document} nameFor={publicName}
-                        waiting={unsent.has(m.id)} delivery={unsent.has(m.id) || unsent.has(base?.id) ? 'Waiting to send' : recoveredIds.has(m.id) ? 'Recovered unsent text' : undefined} name={publicName(m.author)} image={profileOf(m.author)?.image?.value}
+                        waiting={unsent.has(m.id)} delivery={unsent.has(m.id) || unsent.has(base?.id) ? 'Waiting to send' : recoveredIds.has(m.id) ? 'Recovered unsent text' : m.forwarded ? 'History shared by the room owner' : undefined} name={publicName(m.author)} image={profileOf(m.author)?.image?.value}
                         profiles={profiles} identity={author} reactions={reactionsTo(m.id)} replyContext={replyContext(m.reply)}
                         disabled={thread.blockedEpoch || uninvited || sending} onReact={react}
                         editForm={editing?.target.id === m.id && <form className="space-y-2" onSubmit={saveRevision}>
@@ -833,7 +838,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
           </>
         )
       )}
-      {addingWriters && <ChoosePerson title="Add writers" description="New writers receive the current version and can see edits made after they join."
+      {addingWriters && <ChoosePerson title="Add writers" description="New writers receive the original draft, all edits and the full discussion. Start a new draft for a fresh history."
         profiles={profiles} identity={author} exclude={othersIn(thread, author)} selectionLimit={Math.max(0, writerLimit - othersIn(thread, author).length)}
         onClose={() => setAddingWriters(false)}
         actions={[{ label: 'Invite writers', run: async people => {

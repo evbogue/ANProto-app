@@ -52,8 +52,8 @@ export function About({ identity, onChooseKey }) {
             <h2 className="font-semibold">Private messaging with DMLS</h2>
             <p className="text-sm text-muted-foreground">
               Private conversations are end-to-end encrypted using Distributed MLS (DMLS).
-              Each device sends through its own encrypted group. People invited later can read
-              new messages, while earlier messages stay on the devices that received them.
+              Each device sends through its own encrypted group. New members receive the room’s saved history.
+              Start a new group for a fresh conversation.
             </p>
             <a className="text-sm underline underline-offset-2" href="https://datatracker.ietf.org/doc/html/draft-xue-distributed-mls-02">Distributed MLS draft</a>
           </CardContent>

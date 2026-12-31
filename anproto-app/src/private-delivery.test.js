@@ -355,7 +355,7 @@ test('including someone else starts a new group and leaves the private chat alon
   assert.equal((await start(alice, bob)).id, chat.id)
 })
 
-test('someone added to a group gets nothing sent before they joined', async (t) => {
+test('a new member receives the group transcript in encrypted envelopes', async (t) => {
   relay(t)
   const [alice, bob, carol] = await people(3)
   const { id } = await group(alice, [inboxed(bob, 'Bob')], 'Secret plans')
@@ -366,8 +366,7 @@ test('someone added to a group gets nothing sent before they joined', async (t) 
   assert.ok(!request.ticket.includes('Secret plans'), 'the relay can read tickets')
   assert.ok(!request.ticket.includes('early words'))
   await send(bob, id, 'late words')
-  assert.deepEqual(await read(carol, id), ['late words'])
-  assert.ok(![...carol.rows.values()].some((row) => inspect(row, { depth: null, maxStringLength: null }).includes('early words')))
+  assert.deepEqual(await read(carol, id), ['early words', 'late words'])
   assert.deepEqual(await read(bob, id), ['early words', 'late words'])
   const seen = await look(carol, id)
   assert.equal(seen.model.title, 'Secret plans')
@@ -390,7 +389,7 @@ test('someone without private messages joins later, or the invitation is withdra
   assert.deepEqual((await look(alice, id)).adding, {})
 })
 
-test('a removed person reads nothing new, and nothing from their absence when added back', async (t) => {
+test('removal blocks new messages until the owner shares the room again', async (t) => {
   relay(t)
   const [alice, bob, carol] = await people(3)
   const { id } = await group(alice, [inboxed(bob, 'Bob'), inboxed(carol, 'Carol')])
@@ -407,7 +406,7 @@ test('a removed person reads nothing new, and nothing from their absence when ad
   await add(alice, id, [inboxed(bob, 'Bob')])
   await acceptOnly(bob) // The same device.
   await send(alice, id, 'three')
-  assert.deepEqual(await read(bob, id), ['one', 'three'])
+  assert.deepEqual(await read(bob, id), ['one', 'two', 'three'])
   const { model } = await look(bob, id)
   assert.ok(model.notices.some((entry) => entry.type === 'returned'))
   await send(bob, id, 'back')
@@ -441,11 +440,11 @@ test('leaving ends access at once, whether or not the owner is around', async (t
   await send(alice, id, 'two')
   assert.deepEqual(await read(carol, id), ['one', 'before the owner is back', 'two'])
   await assert.rejects(leave(alice, id), /unavailable for your role/)
-  // Added back on the same device: old messages stay, the gap is not filled.
+  // Added back on the same device: the owner fills the gap.
   await add(alice, id, [inboxed(bob, 'Bob')])
   await acceptOnly(bob)
   await send(bob, id, 'back')
-  assert.deepEqual(await read(bob, id), ['one', 'back'])
+  assert.deepEqual(await read(bob, id), ['one', 'before the owner is back', 'two', 'back'])
   assert.deepEqual((await read(alice, id)).at(-1), 'back')
   assert.ok((await enrolled(alice, id)).includes(bob.author))
 })
@@ -620,6 +619,16 @@ test('history is confined to the approved device and confirmed after a late draf
   state.later(0.002)
   await sync(laptop)
   assert.equal(rows(laptop).find(row => row.id === room.id).send.pos, sent)
+  // Another device can supply a missing earlier message after confirmation.
+  await as(laptop, author => app.withThread(author, async (_api, db) => {
+    const target = await db.get('threads', id)
+    const root = target.model.messages[0]
+    target.model.messages.unshift({ ...root, id: 'a'.repeat(64), at: root.at - 1, text: 'Earlier message' })
+    await db.put('threads', target, id)
+  }))
+  await sync(laptop)
+  await sync(phone)
+  assert.deepEqual(await read(phone, id), ['Earlier message', 'Original private draft'])
   await approve(tabletId, false)
   await sync(tablet)
   assert.ok(!rows(tablet).some(row => inspect(row, { depth: null }).includes('Original private draft')))
@@ -982,13 +991,13 @@ test('only owner approval lets a removed device rejoin with saved history and un
   assert.deepEqual(JSON.parse(await as(owner, (author) => app.approveRejoin(author, id, code))).data, JSON.parse(approval).data)
 
   const recovered = await as(member, (author) => app.rejoinWithTicket(author, id, approval))
-  assert.deepEqual(recovered.model.messages.map((message) => message.text), ['saved history', 'unsent text'])
+  assert.deepEqual(recovered.model.messages.map((message) => message.text), ['saved history', 'unsent text', 'during removal'])
   assert.deepEqual(recovered.recovered.map((message) => message.text), ['unsent text'])
   assert.equal(recovered.model.devices[key].name, 'Pocket phone')
   await assert.rejects(as(member, (author) => app.rejoinWithTicket(author, id, approval)), /Create a rejoin request/)
   await send(member, id, 'back')
   await send(owner, id, 'welcome back')
-  assert.deepEqual(await read(member, id), ['saved history', 'unsent text', 'back', 'welcome back'])
+  assert.deepEqual(await read(member, id), ['saved history', 'unsent text', 'during removal', 'back', 'welcome back'])
   assert.deepEqual(await read(owner, id), ['saved history', 'during removal', 'back', 'welcome back'])
 })
 
@@ -1047,8 +1056,9 @@ test('a late draft writer receives the current copy and edits the same draft', a
   }, [{ key: first.author }]))
   await accept(first, (await poll(first))[0])
   const root = await as(owner, author => app.withThread(author, api => api.sync(id))).then(thread => thread.model.messages[0])
+  const grant = (await look(owner, id)).model.revisions[root.id][0]
   await as(owner, author => app.sendMessage(author, id, {
-    type: 'message-revision', target: root.id, editBase: root.id, writerGrant: root.id, text: 'Text for the late writer',
+    type: 'message-revision', target: root.id, editBase: grant.id, writerGrant: grant.id, text: 'Text for the late writer',
   }))
   await as(owner, author => app.sendMessage(author, id, { type: 'title', text: 'Previous title' }))
   await as(owner, author => app.sendMessage(author, id, { type: 'title', text: 'Current title' }))
@@ -1061,9 +1071,9 @@ test('a late draft writer receives the current copy and edits the same draft', a
   assert.equal(joined.model.draftTitle.text, 'Current title')
   assert.equal(JSON.stringify(joined.model).includes('Previous title'), false)
   await assert.rejects(as(late, author => app.sendMessage(author, id, { type: 'title', text: 'Unauthorized title' })), /unavailable/)
-  assert.deepEqual(joined.model.messages.map(({ id, text }) => [id, text]), [[root.id, 'Text for the late writer']])
+  assert.deepEqual(joined.model.messages.map(({ id, text }) => [id, text]), [[root.id, 'Initial shared text']])
   const document = privateDocument(joined.model, joined.model.messages[0])
-  assert.deepEqual(document.versions.map(row => row.parsed.body), ['Text for the late writer'])
+  assert.deepEqual(document.versions.map(row => row.parsed.body), ['Text for the late writer', 'Text for the late writer', 'Initial shared text'])
   await as(late, author => app.sendMessage(author, id, {
     type: 'message-revision', target: root.id, editBase: document.current.id, writerGrant: document.policy.id,
     text: 'Saved by the late writer',
@@ -1072,4 +1082,28 @@ test('a late draft writer receives the current copy and edits the same draft', a
   assert.equal(privateDocument(updated.model, updated.model.messages[0]).current.parsed.body, 'Saved by the late writer')
   assert.equal(updated.model.draftTitle.text, 'Current title')
   assert.equal(updated.model.messages[0].text, 'Initial shared text')
+})
+
+test('the approved sibling gets the draft root before a contributor accepts and replies', async t => {
+  relay(t)
+  const owner = await device(), phone = await device(owner.keypair), writer = await device()
+  await enable(writer)
+  await check(phone, owner)
+  const sync = who => as(who, author => app.syncActivityRoom(author, []))
+  await sync(owner)
+  await sync(phone)
+  const [phoneId] = await as(owner, app.pendingDevices)
+  assert.ok(phoneId)
+  await as(owner, author => app.authorizeDevice(author, phoneId, true))
+  const draft = { key: 'first', revision: 'one', body: 'Opening draft' }
+  const share = () => as(owner, author => app.shareComposerDraft(author, draft, [{ key: writer.author }]))
+  const { id } = await share()
+  assert.equal((await share()).id, id)
+  await check(phone)
+  assert.deepEqual(await read(phone, id), [draft.body])
+  await acceptOnly(writer)
+  assert.deepEqual(await read(writer, id), [draft.body])
+  await send(writer, id, 'Received')
+  await check(owner, phone, writer)
+  for (const who of [owner, phone, writer]) assert.deepEqual(await read(who, id), [draft.body, 'Received'])
 })

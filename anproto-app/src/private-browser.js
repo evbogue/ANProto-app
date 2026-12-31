@@ -522,11 +522,11 @@ const invitees = (people) => Object.fromEntries(
 export async function shareComposerDraft(author, draft, people) {
   if (!draft.body.trim() || !people.length || people.length > writerLimit) throw Error('Write a draft and choose contributors first.')
   if (draft.attachments?.length) throw Error('Shared drafts currently support text only.')
-  return withThread(author, async (api, db) => {
+  return withThread(author, async (api, db, _keys, host) => {
     const slot = 'shared:' + draft.key + ':' + draft.revision
     let id = await db.get('local', slot)
     if (!id) {
-      const thread = await api.create({ seen: 0, active: Date.now(), adding: invitees(people) })
+      const thread = await api.create({ seen: 0, active: Date.now() })
       id = thread.id
       await db.put('local', id, slot)
     }
@@ -534,12 +534,19 @@ export async function shareComposerDraft(author, draft, people) {
     if (!thread.model.draftWorkspace) {
       await api.send(id, { type: 'draft-workspace', title: draft.body.trim().split('\n')[0] })
     }
+    if (!thread.model.messages.some(message => message.author === author)) {
+      // Start the room on our devices before granting anyone editing access.
+      const registration = await db.get('local', 'activity-registration')
+      const activity = registration && await db.get('threads', registration.room)
+      const approved = Object.keys(activity?.model.authorized || {}).filter(key => activity.model.authorized[key].on)
+      await shareWithDevices(api, db, id, author, host, approved)
+      thread = await api.send(id, { type: 'message', text: draft.body })
+    }
+    const wanted = people.filter(({ key }) => !thread.model.roles[key] && !thread.adding?.[key])
+    thread.adding = { ...thread.adding, ...invitees(wanted) }
+    await db.put('threads', thread, id)
     thread = await resumeAll(api, db, id)
     if (Object.keys(thread.adding || {}).length) throw Error('Some contributors are unavailable. Retry sharing when they can receive private messages.')
-    if (!thread.model.messages.some(message => message.author === author)) {
-      thread = await api.send(id, { type: 'message', text: draft.body,
-        writers: othersIn(thread, author) })
-    }
     return thread
   })
 }
@@ -946,7 +953,7 @@ async function sendDeviceHistory(api, db, room, conversations, device) {
   for (const target of conversations) {
     if (!target.ready || target.left || target.blockedEpoch || !enrolled(target.model, room.historyPeer)) continue
     const marker = 'history-confirmed:' + device + ':' + target.id
-    if (await db.get('local', marker)) continue
+    // A receipt covers one batch. Older messages may arrive after a reply.
     const batches = historyBatches(target.model)
     if (!batches.length) continue
     let confirmed = true
@@ -962,7 +969,7 @@ async function sendDeviceHistory(api, db, room, conversations, device) {
       room.historyAttempts[batch] = { delay, next: Date.now() + delay }
       await db.put('threads', room, room.id)
     }
-    if (confirmed) await db.put('local', Date.now(), marker)
+    if (confirmed && !(await db.get('local', marker))) await db.put('local', Date.now(), marker)
   }
 }
 

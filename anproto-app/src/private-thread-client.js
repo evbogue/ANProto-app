@@ -2,7 +2,7 @@ import { activityBatches, activityRoomKind } from './activity-sync-state.js'
 import { canSendPrivatePublication } from './private-publication.js'
 import { an } from '../../shared/vendor/anproto/an.js'
 import * as mls from './private-mls.js'
-import { newThread, applyEvent, enrolled, devicesOf, notice, snapshot, queuedIn, canSendPrivateRevision, privatePublicationTypes, historyRoomKind } from './private-events.js'
+import { historyBatches, mergeHistory, newThread, applyEvent, enrolled, devicesOf, notice, snapshot, queuedIn, canSendPrivateRevision, privatePublicationTypes, historyRoomKind } from './private-events.js'
 
 const day = 86400000
 const renewAfter = day // A sender renews its keys before writing if they are older than this,
@@ -220,6 +220,9 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
   }
   // Returns false if the row has to wait.
   async function readRow(t, row) {
+    // Logs can arrive in either order. Wait for the signed inviter's
+    // membership snapshot before consuming the transcript's Welcome.
+    if (row.log === t.historyLog && !t.ready) return false
     let log = t.logs[row.log]
     if (!log) return enter(t, row)
     const vouched = enrolled(t.model, log.key) || (!t.ready && log.author === t.inviter)
@@ -240,7 +243,23 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       return enter(t, row, log) // The same commit may give this device a new leaf.
     }
     log.group = result.state
-    if (result.event && vouched) await accept(t, log, result.event, row.id)
+    if (result.event && vouched) {
+      if (row.log === t.historyLog) {
+        const event = result.event
+        if (t.ready && log.author === t.model.owner && enrolled(t.model, log.key) &&
+            event.type === 'room-history' && event.thread === t.id && event.recipient === clientKey &&
+            [event.messages, event.reactions, ...Object.values(event.revisions || {})]
+              .every(rows => Array.isArray(rows) && rows.length <= 200)) {
+          // Only the log bound to this owner's signed invitation may forward
+          // other people's messages. Never import roles, notices or approvals.
+          mergeHistory(t.model, { messages: event.messages, revisions: event.revisions, reactions: event.reactions }, true)
+          if (event.last) {
+            delete t.logs[row.log]
+            delete t.historyLog
+          }
+        }
+      } else await accept(t, log, result.event, row.id)
+    }
     return true
   }
   async function enter(t, row, former) {
@@ -433,10 +452,32 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     return t
   }
 
+  // A short-lived Send Group isolates the transcript from any unapproved
+  // sibling devices on the normal log. Queue both logs in the same durable
+  // outbox, after the membership snapshot and before issuing the ticket.
+  async function shareRoomHistory(t, offer, recipient) {
+    const unsent = new Set((t.recovered || []).map(row => row.id))
+    const messages = t.model.messages.filter(row => !unsent.has(row.id))
+    const revisions = Object.fromEntries(Object.entries(t.model.revisions || {}).filter(([id]) => !unsent.has(id)))
+    const batches = historyBatches({ messages, revisions, reactions: t.model.reactions, notices: [] })
+    if (!batches.length) return
+    const transfer = { out: t.out, send: null }
+    await startSendGroup(transfer)
+    await put(transfer, await mls.commit(transfer.send.group, { offers: [offer] }))
+    for (const batch of batches) {
+      await put(transfer, await mls.seal(transfer.send.group, {
+        type: 'room-history', thread: t.id, recipient, last: batch === batches.at(-1), ...batch,
+      }))
+    }
+    return transfer.send.log
+  }
+
   async function invite(id, offer, recipient, approveReplacement = false, ownerRejoin = false) {
     if (ownerRejoin && !(await open(id)).manager) throw Error('Only the owner can approve rejoining.')
     const t = await sync(id)
     if (!t.ready || t.blockedEpoch || (!t.manager && recipient !== author)) throw Error('Only the owner can invite clients')
+    if (recipient !== author && t.model.draftWorkspace && !t.model.messages.some(row => row.author === t.model.owner))
+      throw Error('Sync the opening draft on this device before inviting people.')
     if (t.kind === activityRoomKind && recipient !== author) throw Error('Activity uses this identity’s devices only')
     const { author: whose, key, usable } = await mls.readOffer(offer)
     if (t.kind === historyRoomKind && (!t.historyOutgoing || recipient !== author || key !== t.historyPeer)) throw Error('History invitation is for a different device')
@@ -460,7 +501,8 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
       devices: { [key]: { author: recipient, on: true, at, offer, fresh: at } },
     })
     await reconcile(t)
-    t.invites[key] = { key, recipient, offerHash, after, ...(recovery ? { recovery } : {}), ...(ownerRejoin ? { ownerRejoin: true } : {}) }
+    const historyLog = t.kind === 'conversation' && recipient !== author ? await shareRoomHistory(t, offer, key) : undefined
+    t.invites[key] = { key, recipient, offerHash, after, historyLog, ...(recovery ? { recovery } : {}), ...(ownerRejoin ? { ownerRejoin: true } : {}) }
     if (ownerRejoin) (t.rejoinOffers ||= {})[offerHash] = true
     await save(id, t)
     await flush(t)
@@ -499,11 +541,13 @@ export function threadClient({ origin, author, keypair, load, save, client, requ
     }
     const t = blank({ id: data.id, token: data.token, origin: data.origin, owner: data.owner, kind: data.kind, seq: data.after, peer: data.owner, inviter: data.sender })
     if (data.kind === historyRoomKind) t.historyPeer = data.historySender
+    if (t.kind === 'conversation' && data.sender === expectedOwner && data.sender !== author &&
+        /^[a-f0-9]{64}$/.test(data.historyLog)) t.historyLog = data.historyLog
     t.packages = [keys]
     t.joining = former ? 'returned' : data.sender === author ? 'device' : 'here'
     if (ownerRejoin) t.rejoinPending = true
     if (former) {
-      // What this device already received stays. The time away leaves a gap.
+      // Keep local copies and merge the returning member’s transcript by ID.
       const { messages, revisions, publications, reactions, unreacted, notices, count } = former.model
       Object.assign(t.model, { messages, revisions, publications, reactions, unreacted, notices, count })
       if (former.model.activity) t.model.activity = former.model.activity

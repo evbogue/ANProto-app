@@ -115,7 +115,7 @@ export function GroupJoinCode({ author, id, profiles }) {
       <DialogContent className="max-h-[85svh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Invite with a code</DialogTitle>
-          <DialogDescription>Scan to request to join.</DialogDescription>
+          <DialogDescription>Scan to request to join. Approving a request shares the full saved group history.</DialogDescription>
         </DialogHeader>
         {!link ? (
           busy ? <p role="status" className="text-sm">Preparing QR code…</p>

@@ -37,6 +37,10 @@ The [independent review handoff](DMLS_REVIEW_HANDOFF.md) asks how Germ's leaf co
 
 **Waiting messages.** While someone cannot be reached, only the sender's own devices are in the conversation. Messages wait there as encrypted `queue` events. They are sent as ordinary messages after the person is added, so the drafts, and any that were cancelled, are never readable by them. Each has a fixed key. Its ID is derived from the author and that key, so two devices sending the same one produce one message.
 
+**Room history.** When inviting another person, the owner queues a separate two-device Send Group after the membership snapshot. The signed ticket binds its log ID. The receiver checks the owner credential, enrollment, conversation ID and destination device before merging the saved transcript by message ID. These copies carry the owner’s attribution of past messages, without a new signature from each original author. No past epoch keys, pending drafts, membership changes or publication approvals are imported. Both endpoints need the updated client. The transfer costs one extra log per invitation with history.
+
+Same-identity devices use the approved device-history room. Receipts identify batches by content so a later sync can supply earlier messages. A device needs a peer with a saved copy to recover missing history.
+
 **Returning members.** The draft leaves this out (§5). Someone added back starts a new Send Group with a new KeyPackage.
 
 ## Limits

@@ -46,7 +46,6 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
   const manage = Boolean(thread.manager) && !thread.blockedEpoch
   const pending = { ...thread.adding, ...(startOf(thread) && thread.peer ? { [thread.peer]: thread.start } : {}) }
   const keys = [...new Set([model.owner, ...Object.keys(model.roles), ...Object.keys(pending)])]
-  const earlier = model.messages.length
   // A one-to-one conversation never grows. Adding someone starts a group instead.
   const direct = !group && keys.length === 2
   const peer = direct && keys.find((key) => key !== author)
@@ -76,9 +75,9 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
         <div className="flex items-center gap-1">
           <SheetTitle>Members</SheetTitle>
           <HelpPopover label="About conversation members">
-            <p>Members can read messages sent while they have access.</p>
+            <p>Members can read the conversation from the first message.</p>
             {direct ? <p>Add people starts a separate group. This conversation stays between the two of you.</p>
-              : <p>{manage ? 'You can invite or remove members.' : `Only ${nameOf(model.owner)} can add or remove people.`} New members only receive messages sent after they join.</p>}
+              : <p>{manage ? 'You can invite or remove members.' : `Only ${nameOf(model.owner)} can add or remove people.`} Start a new group for a fresh history.</p>}
             <p>Your device name is visible to members of your private conversations.</p>
             {group && manage && <p>Owners can archive a group to hide it.</p>}
           </HelpPopover>
@@ -168,8 +167,7 @@ export function PrivateMembers({ thread, author, profiles, devices, nameOf, grou
       {adding && <ChoosePerson title={direct ? 'New group' : 'Add people'} profiles={profiles} identity={author} exclude={keys} actions={actions} onClose={close}
         description={direct
           ? `Starts a new group with ${nameOf(peer)} and the people you choose. Nothing from this conversation is shared.`
-          : earlier ? `They can read what is sent after you add them. The ${earlier === 1 ? 'earlier message stays' : earlier + ' earlier messages stay'} hidden from them.`
-            : 'They can read what is sent after you add them.'} />}
+          : 'Everyone you add receives the full saved conversation, including earlier messages, edits and attachments. Start a new group to keep this history private.'} />}
       <Dialog open={leaving} onOpenChange={setLeaving}>
         <DialogContent>
           <DialogHeader>
