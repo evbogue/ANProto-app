@@ -6,6 +6,7 @@
 @import "../../shared/client/ui/image-gallery.css";
 @import "../../shared/client/ui/reply-context.css";
 @import "../../shared/client/ui/profile-layout.css";
+@import "../../shared/client/ui/mention-popover.css";
 
 .image-gallery-card .image-gallery-cell,
 .image-gallery-card .image-gallery-cell.image-pending {

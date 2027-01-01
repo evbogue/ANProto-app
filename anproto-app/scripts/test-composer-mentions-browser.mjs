@@ -10,6 +10,9 @@ import { join, resolve } from 'node:path'
 import { chromium } from './isolated-browser.mjs'
 import { seedBrowserIdentity } from '../../shared/tests/fixtures/browser-identity.cjs'
 import { launchAPDS } from '../../shared/tests/fixtures/apds.mjs'
+import { createAndFSMediaClient } from '../../shared/client/andfs.js'
+import { createAndFS } from '../../shared/vendor/andfs/andfs.js'
+import { memoryStore } from '../../shared/vendor/andfs/stores.js'
 import { createProtocol } from '../../shared/client/protocol.js'
 import { an } from '../../shared/vendor/anproto/an.js'
 import { yaml } from '../../shared/vendor/apds/yaml.js'
@@ -63,10 +66,15 @@ try {
   async function publish(key, body, meta) {
     return deliver(await protocol.compose(key, body, meta))
   }
-  const writer = await publish(author, 'Original from Ev', {name:'Ev Bogue'})
+  const pixels=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z1sAAAAASUVORK5CYII=', 'base64')
+  const media = createAndFSMediaClient({ files:createAndFS({store:memoryStore()}), endpoint:origin+'/api/media',
+    signPayload:value=>protocol.signPayload(value,author) })
+  const photo = await media.upload(new File([pixels],'avatar.png',{type:'image/png'}))
+  const avatarRef='/#'+photo.andfs
+  const writer = await publish(author, 'Original from Ev', {name:'Ev Bogue',bio:'Minimal and signed',image:avatarRef})
   await publish(replier, 'Hello from the reader', {name:'Reader'})
   const third = await an.gen()
-  await publish(third, 'Hello from another Ev', {name:'Ev Other'})
+  await publish(third, 'Hello from another Ev', {name:'Ev Other',image:avatarRef,bio:'Another verified profile'})
   browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined})
   const context = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,colorScheme:'dark',serviceWorkers:'block'})
   await context.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort())
@@ -118,6 +126,23 @@ try {
   if (process.env.PREVIEW) await page.screenshot({path:join(process.env.PREVIEW,'mention-preview-mobile.png')})
   await preview.getByRole('button',{name:'Publish',exact:true}).click()
   await modal.waitFor({state:'hidden',timeout:20000})
+  // Actual touch interaction in a signed-in feed. No navigation on first tap.
+  const mobileMention=page.getByRole('link',{name:'@Ev Bogue',exact:true}).first()
+  await mobileMention.tap()
+  const mobileCard=page.getByRole('dialog',{name:'Profile preview'})
+  await mobileCard.getByText('Minimal and signed',{exact:true}).waitFor()
+  await mobileCard.locator('img[data-slot=avatar-image]:not(.invisible)').waitFor({timeout:15000})
+  await mobileCard.getByRole('button',{name:'Follow Ev Bogue'}).tap()
+  await mobileCard.getByRole('button',{name:'Follow Ev Bogue',pressed:true}).waitFor()
+  if (process.env.PREVIEW) await page.screenshot({path:join(process.env.PREVIEW,'mention-profile-app-mobile.png')})
+  await page.setViewportSize({width:320,height:640})
+  await page.waitForFunction(() => {
+    const r=document.querySelector('.mention-profile-popover')?.getBoundingClientRect()
+    return r?.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight
+  })
+  await page.setViewportSize({width:390,height:844})
+  await page.keyboard.press('Escape')
+  await mobileCard.waitFor({state:'hidden'})
   // A separate signed-in identity sees the mention without having to author
   // or follow the original conversation.
   const receiver = await browser.newContext({viewport:{width:1100,height:810},colorScheme:'dark',serviceWorkers:'block'})
@@ -136,12 +161,39 @@ try {
   assert.equal(staticPage.status,200)
   const html=await staticPage.text()
   const profile=author.slice(0,44).replace(/\+/g,'-').replace(/\//g,'_').replace(/=$/,'')
-  assert.ok(html.includes('href="/'+profile+'" rel="noreferrer">@Ev Bogue</a>'))
-  await mentionAnchor.click()
+  assert.ok(html.includes('href="/'+profile+'" rel="noreferrer" aria-haspopup="dialog"'))
+  // Hover and click a mention from the feed, then follow the verified name.
+  await mentionAnchor.hover()
+  const card=recipient.getByRole('dialog',{name:'Profile preview'})
+  await card.waitFor({state:'visible'})
+  await card.getByText('Minimal and signed',{exact:true}).waitFor()
+  await recipient.keyboard.press('Escape')
+  await card.waitFor({state:'hidden'})
+  await mentionAnchor.focus()
+  await mentionAnchor.press('Enter')
+  await card.waitFor({state:'visible'})
+  await card.getByRole('link',{name:'Ev Bogue',exact:true}).click()
   await recipient.getByRole('heading',{name:'Ev Bogue',exact:true}).waitFor({timeout:10000})
+  const guestContext=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,colorScheme:'dark',serviceWorkers:'block'})
+  await guestContext.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort())
+  const guest = await guestContext.newPage()
+  await guest.goto(origin+'/'+short)
+  const guestMention=guest.getByRole('link',{name:'@Ev Other',exact:true}).first()
+  await guestMention.tap()
+  const guestCard=guest.getByRole('dialog',{name:'Profile preview'})
+  await guestCard.getByRole('link',{name:'Ev Other',exact:true}).waitFor()
+  await guestCard.getByRole('link',{name:'Follow Ev Other'}).waitFor()
+  await guestCard.getByText('Another verified profile',{exact:true}).waitFor()
+  await guestCard.locator('img').waitFor({state:'visible'})
+  await guestCard.locator('img').evaluate(img=>img.decode())
+  assert.equal(await guestCard.locator('img').getAttribute('src'),'/media/'+photo.andfs)
+  if (process.env.PREVIEW) await guest.screenshot({path:join(process.env.PREVIEW,'mention-profile-mobile.png')})
+  await guestCard.getByRole('link',{name:'Ev Other',exact:true}).tap()
+  await guest.getByRole('heading',{name:'Ev Other',exact:true}).waitFor()
+  await guestContext.close()
   await receiver.close()
   await context.close()
-  console.log('PASS: mobile selection, multiple mentions, focused keyboard selection, signed publication, recipient Activity and static profile links.')
+  console.log('PASS: mention picker, signed publication, recipient Activity, desktop hover/keyboard, mobile profile preview and follow, signed-out avatar and navigation.')
 } finally {
   await browser?.close()
   if (app && app.exitCode === null && app.signalCode === null) {

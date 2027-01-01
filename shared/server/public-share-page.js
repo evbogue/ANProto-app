@@ -2,7 +2,7 @@ import { mentionKey } from '../client/mentions.js'
 import { publicationCredits } from '../client/publication-credits.js'
 import { gitCardLinks, gitCardType, gitPushGroups, gitRepositoryDisplayName, gitFeedRows } from '../client/git-feed.js'
 import { activityPanel, activityLabels } from '../client/ui/activity-panel.js'
-import { attachmentDisplayBody, isAndFSPlayableMedia, isInlinePlayableBlock } from '../client/andfs.js'
+import { andfsImageMetadata, attachmentDisplayBody, isAndFSPlayableMedia, isInlinePlayableBlock } from '../client/andfs.js'
 import { isMessageHash } from '../client/protocol.js'
 import { anprotoMark } from '../client/ui/anproto-mark.js'
 import { formatBytes, human, reactionPreview } from '../client/ui/format.js'
@@ -82,6 +82,20 @@ function linkifyHashtags(value, appRoot) {
   return html + escape(value.slice(cursor))
 }
 
+function mentionAttributes(key, ctx) {
+  const profile = ctx.authorProfiles?.[key]
+  const image = profile?.image
+  const hash = typeof image === 'string' && (andfsImageMetadata(image, ctx.canonicalOrigin)?.andfs ||
+    (/^[A-Za-z0-9_-]{43}$/.test(image) ? image : /^[A-Za-z0-9+/]{43}=$/.test(image) ? ctx.webID(image) : null))
+  const fallback = typeof image === 'string' && /^[A-Za-z0-9+/]{43}=$/.test(image) ? '/blobs/' + encodeURIComponent(image) : ''
+  const href = ctx.sitePage || ctx.appRoot === '/app' ? '/app?interact=follow#' + key
+    : ctx.appHref(key).replace('#', (ctx.appHref(key).includes('?') ? '&' : '?') + 'interact=follow#')
+  const attrs = { key, name: profile?.name, bio: typeof profile?.bio === 'string' ? profile.bio.slice(0, 500) : '',
+    avatar: hash ? '/media/' + hash : '', fallback, follow: profile ? href : '' }
+  return ' aria-haspopup="dialog" aria-expanded="false"' + Object.entries(attrs).filter(([, value]) => value)
+    .map(([name, value]) => ' data-mention-' + name + '="' + escape(value) + '"').join('')
+}
+
 function markdownHTML(blocks, ctx) {
   const { webID, imagePaths, appRoot } = ctx
   return blocks.map(block => {
@@ -125,7 +139,8 @@ function markdownHTML(blocks, ctx) {
             const title = altText(wrap.title || '')
             text = '<a href="' + escape(url) + '" rel="noreferrer"'
               + (external ? ' target="_blank"' : '')
-              + (title ? ' title="' + escape(title) + '"' : '') + '>' + text + '</a>'
+              + (title ? ' title="' + escape(title) + '"' : '')
+              + (mentioned && !unit.code && !unit.literal && value.startsWith('@') ? mentionAttributes(mentioned, ctx) : '') + '>' + text + '</a>'
           }
         } else {
           text = '<' + wrap.tag + '>' + text + '</' + wrap.tag + '>'
@@ -416,6 +431,7 @@ ${headIcons}
 ${homepage ? `<meta name="apds-browser-database" content="${escape(browserDatabase || 'wiredove-shadcn-preview-archive')}"><script type="module" src="/client/ui/share-home.js"></script>` : ''}
 <link rel="stylesheet" href="/client/ui/image-gallery.css"><script type="module" src="/client/ui/share-gallery.js"></script>
 <script type="module" src="/client/ui/share-actions.js"></script>
+<script type="module" src="/client/ui/share-mentions.js"></script>
 ${[...playbackPaths.values()].some(Boolean) ? '<script type="module" src="/client/ui/share-video.js"></script>' : ''}
 ${olderHref ? '<script type="module" src="/client/ui/share-pagination.js"></script>' : ''}
 </head><body>

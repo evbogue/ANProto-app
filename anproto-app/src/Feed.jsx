@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { MentionProfilePreview } from './MentionProfilePreview'
 import { MentionTextarea } from './MentionTextarea'
 import { FocusedWriting } from './FocusedWriting'
 import { ComposerAction } from './ComposerAction'
@@ -1059,6 +1060,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
   const showingFollowing = !route && following
   const emptyFollowing = showingFollowing && !follows.size
   const content = <>
+      <MentionProfilePreview {...{ profiles, identity, follows, choose, blocked }} />
       {showingFollowing && <ChoosePeople {...{ authors, profiles, messages, latestActivity, identity, moderation, follows, choose }}
         empty={emptyFollowing} />}
       {!route && pendingCount > 0 && (

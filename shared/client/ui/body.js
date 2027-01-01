@@ -1,3 +1,4 @@
+import { mentionKey } from '../mentions.js';
 import { marked } from '../../vendor/marked/marked.esm.js';
 import { createImageGallery } from './image-gallery.js';
 import { safeImageURL, safeLinkURL } from './image-source.js';
@@ -93,7 +94,11 @@ function renderUnits(target, units, options, doc) {
       const href = resolved === undefined ? safeLinkURL(rawHref) : resolved;
       if (wrap.tag === 'a' && !href) continue;
       const node = doc.createElement(wrap.tag);
-      if (href) { node.href = href; node.rel = 'noreferrer'; }
+      if (href) {
+        node.href = href; node.rel = 'noreferrer';
+        const key = options.mentionPreviews && !unit.code && !unit.literal && decodeEntities(doc, unit.text || '').startsWith('@') && mentionKey(rawHref);
+        if (key) { node.dataset.mentionKey = key; node.setAttribute('aria-haspopup', 'dialog'); node.setAttribute('aria-expanded', 'false'); }
+      }
       if (wrap.title) node.title = decodeEntities(doc, wrap.title);
       parent.append(node); parent = node;
     }

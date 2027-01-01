@@ -1,0 +1,31 @@
+:is(.body, .preview-post-body) a[data-mention-key] {
+  color: var(--foreground); font-weight: 600; text-decoration: underline;
+  text-decoration-color: var(--muted-foreground); text-underline-offset: 3px;
+}
+a[data-mention-key]:hover { text-decoration-color: currentColor; }
+.mention-profile-popover {
+  position: fixed; inset: auto; margin: 0; z-index: 100;
+  box-sizing: border-box; width: 19rem; max-width: calc(100vw - 24px);
+  padding: 14px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--popover, var(--card)); color: var(--popover-foreground, var(--foreground));
+  box-shadow: 0 6px 24px #0003; font-size: 14px; line-height: 1.4;
+  overflow: auto; text-align: start;
+}
+.mention-profile-popover[hidden] { display: none !important; }
+.mention-profile-popover:not([hidden]) { display: block; }
+.mention-profile-popover:focus { outline: none; }
+.mention-profile-header { display: flex; align-items: center; gap: 10px; }
+.mention-profile-avatar { display: flex; flex: 0 0 44px; width: 44px; height: 44px;
+  align-items: center; justify-content: center; border-radius: 50%; overflow: hidden;
+  font-weight: 600; text-decoration: none; background: var(--muted); color: var(--muted-foreground); position: relative;
+}
+.mention-profile-avatar > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+.mention-profile-identity { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mention-profile-name { font-weight: 600; color: inherit; text-decoration: none; }
+.mention-profile-name:hover { text-decoration: underline; }
+.mention-profile-key { display: block; color: var(--muted-foreground); font-size: 12px; }
+.mention-profile-bio { margin: 10px 0 0; overflow-wrap: anywhere; white-space: pre-line;
+  display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.mention-profile-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.mention-profile-follow { display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 7px; padding: 6px 14px; font-weight: 600; background: var(--primary, var(--button)); color: var(--primary-foreground, var(--button-text)); text-decoration: none; }

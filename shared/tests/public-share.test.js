@@ -539,7 +539,7 @@ test('a public @ mention links to the exact author profile on signed-out pages',
   const archive = await createApplicationBackend({ dataDir: join(dataDir, 'archive') })
   const ev = await an.gen()
   const sender = await an.gen()
-  const profile = await protocol.compose(ev, 'Here I am', { name: 'Ev Bogue' })
+  const profile = await protocol.compose(ev, 'Here I am', { name: 'Ev Bogue', bio: 'Minimal & signed' })
   const mention = await protocol.compose(sender, 'Hey [@Ev Bogue](#author/' + encodeURIComponent(profile.author) + ')', { name: 'Other' })
   for (const record of [profile, mention]) {
     const response = await archive.handleRequest(new Request(origin + '/api/application', { method: 'POST', body: JSON.stringify(record) }))
@@ -549,5 +549,8 @@ test('a public @ mention links to the exact author profile on signed-out pages',
   const response = await share(new Request(origin + '/' + webID(mention.id)))
   assert.equal(response.status, 200)
   const html = await response.text()
-  assert.ok(html.includes('<a href="/' + webID(profile.author) + '" rel="noreferrer">@Ev Bogue</a>'))
+  assert.ok(html.includes('<a href="/' + webID(profile.author) + '" rel="noreferrer" aria-haspopup="dialog"'))
+  assert.ok(html.includes('data-mention-key="' + profile.author + '"'))
+  assert.ok(html.includes('data-mention-name="Ev Bogue"'))
+  assert.ok(html.includes('data-mention-bio="Minimal &amp; signed"'))
 })

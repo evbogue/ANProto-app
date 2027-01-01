@@ -127,6 +127,7 @@ export function PostBody({ body, attachment, blocks, quiet = false }) {
     const inlineIndex = playable ? formatted.findIndex(block => isInlinePlayableBlock(block, playable)) : -1
     const formatOptions = {
       resolveLink: resolvePostLink,
+      mentionPreviews: !quiet,
       layout: 'card',
       acceptMarkdownImage: src => !quiet && Boolean(andfsImageMetadata(src) || localBlobURL(src) || isMessageHash(src)),
       resolveImage: resolvePeerImage,
