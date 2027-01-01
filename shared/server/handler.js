@@ -145,6 +145,15 @@ export function createWorkspaceGitGateway(value) {
   }
 }
 
+function createGitLogReader(upstream) {
+  const gateway = createWorkspaceGitGateway(upstream)
+  return gateway && (async (repo, commit) => {
+    const response = await gateway(new Request('http://localhost/api/git/' + repo + '/commits?rev=' + commit))
+    if (!response.ok) throw Error('Commit log unavailable')
+    return (await response.json()).commits
+  })
+}
+
 // Both listeners use this exact route graph and on-disk formats.
 export async function createAnprotoAppHandler({ env = processEnv, root = cwd(), notificationsOptions = {}, siteFeedAuthor, createPrivateThreads } = {}) {
   const application = createApdsRecordStore({ origin: env.APDS_ORIGIN, onSaved })
@@ -192,7 +201,8 @@ export async function createAnprotoAppHandler({ env = processEnv, root = cwd(), 
   const publicShare = await createPublicShare({ origin: env.PUBLIC_SHARE_ORIGIN ?? env.WIREDOVE_PUBLIC_SHARE_ORIGIN,
     appOrigin: env.PUBLIC_SHARE_APP_ORIGIN ?? env.WIREDOVE_PUBLIC_SHARE_APP_ORIGIN, siteFeedAuthor, browserDatabase: env.APDS_BROWSER_DATABASE,
     dataDir: resolve(dataDir, 'public-share'),
-    readRecords: application.readRecords, readMedia: media.handleRequest, videoStill: stills?.path })
+    readRecords: application.readRecords, readMedia: media.handleRequest, videoStill: stills?.path,
+    readGitLog: createGitLogReader(env.WORKSPACE_GIT_UPSTREAM || env.ANPROTO_GIT_UPSTREAM) })
   await fs.mkdir(blobDir, { recursive: true })
   const privatePaths = [dataDir, applicationDir, blobDir, mediaDir, configFile]
   // A configured data directory may itself be a symlink within the checkout.

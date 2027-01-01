@@ -12,6 +12,7 @@ import { yaml } from '../vendor/apds/yaml.js'
 import { replyExcerpt, parentChangedSinceReply } from '../client/ui/reply-preview.js'
 import { mergeAuthorProfile } from '../client/author-profiles.js'
 import { acceptGitFeedRecord, withGitActivity, gitRepositoryId, gitCardType } from '../client/git-feed.js'
+import { createGitSubjects, missingGitSubject, withGitSubject } from '../client/git-subjects.js'
 import { isFlatImage } from './video-still.js'
 import { renderShareNotFound, renderSharePage } from './public-share-page.js'
 
@@ -54,7 +55,8 @@ function compareWebIDs(a, b) {
   return left === right ? 0 : left < right ? -1 : 1
 }
 
-export async function createPublicShare({ origin, appOrigin, dataDir, readRecords, readMedia, videoStill, siteFeedAuthor, browserDatabase }) {
+export async function createPublicShare({ origin, appOrigin, dataDir, readRecords, readMedia, videoStill, siteFeedAuthor, browserDatabase, readGitLog }) {
+  const subjectOf = readGitLog && createGitSubjects(readGitLog)
   const homepageAuthor = siteFeedAuthor && webID(siteFeedAuthor)
   if (siteFeedAuthor && (!origin || !fullID.test(homepageAuthor))) {
     throw new Error('SITE_FEED_AUTHOR requires an ANProto public key and PUBLIC_SHARE_ORIGIN')
@@ -448,10 +450,18 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
         } : null,
       }
     }
-    const displayed = present(post)
-    const displayedAncestors = ancestors.map(present)
-    const displayedReplies = replies.map(present)
-    const displayedItems = items && items.map(present)
+    // A slow relay costs the page a commit message, never the render.
+    const subjectDeadline = subjectOf && new Promise(resolve => setTimeout(resolve, 1500).unref())
+    async function titled(item) {
+      const missing = item && subjectOf && missingGitSubject(item)
+      if (!missing) return present(item)
+      const subject = await Promise.race([subjectOf(missing.repo, missing.commit), subjectDeadline])
+      return present(withGitSubject(item, missing.commit, subject))
+    }
+    const displayed = await titled(post)
+    const displayedAncestors = await Promise.all(ancestors.map(titled))
+    const displayedReplies = await Promise.all(replies.map(titled))
+    const displayedItems = items && await Promise.all(items.map(titled))
     const paths = new Map()
     const cards = [displayed, ...displayedAncestors, ...displayedReplies, ...(displayedItems || [])].filter(Boolean)
     const bodies = cards.map(item => item.parsed)

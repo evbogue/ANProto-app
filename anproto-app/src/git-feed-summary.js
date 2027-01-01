@@ -4,6 +4,11 @@
 import { useEffect, useState } from 'react'
 import { gitStore, gitCardType, acceptGitFeedRecord, withGitActivity } from './git-records'
 import { protocol } from './social'
+import { createGitSubjects, missingGitSubject, withGitSubject } from '../../shared/client/git-subjects.js'
+import { readWorkspaceGit } from '../../shared/client/runtime/workspace-git.js'
+
+const subjectOf = createGitSubjects(async (repo, rev) =>
+  (await readWorkspaceGit({ repo, kind: 'commits', rev }, { signal: AbortSignal.timeout(12000) })).commits)
 
 const maxBatch = 8
 const maxRecordBytes = 2 * 1024 * 1024
@@ -104,5 +109,21 @@ export function useGitFeedSummary(post, enabled) {
     void recover()
     return () => { canceled = true; clearTimeout(retry) }
   }, [enabled, post.id, post.gitSummary, post.parsed.type])
+  const missing = enabled ? missingGitSubject(post) : null
+  const { repo, commit } = missing || {}
+  const [found, setFound] = useState(null)
+  useEffect(() => {
+    if (!commit) return
+    let canceled = false, retry, attempt = 0
+    async function lookup() {
+      const subject = await subjectOf(repo, commit)
+      if (canceled) return
+      if (subject) setFound({ commit, subject })
+      else if (attempt < 2) retry = setTimeout(lookup, [20000, 60000][attempt++])
+    }
+    void lookup()
+    return () => { canceled = true; clearTimeout(retry) }
+  }, [repo, commit])
+  if (commit && found?.commit === commit) return withGitSubject(post, commit, found.subject)
   return post.gitSummary || recovered?.id !== post.id ? post : { ...post, gitSummary: recovered.gitSummary, gitBase: recovered.gitBase ?? post.gitBase, gitRepoName: recovered.gitRepoName }
 }

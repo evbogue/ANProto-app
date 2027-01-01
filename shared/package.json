@@ -8,7 +8,7 @@
     "test:browser": "node tests/recovery.browser.cjs",
     "check": "npm run check:node",
     "start": "node serve-node.js",
-    "test:server": "node --test tests/server.test.js tests/public-share.test.js tests/video-still.test.js tests/git-feed.test.js tests/andfs-media.test.js tests/apds-record-store.test.js tests/application-artifacts.test.js tests/recovery.test.js",
+    "test:server": "node --test tests/server.test.js tests/public-share.test.js tests/video-still.test.js tests/git-feed.test.js tests/git-subjects.test.js tests/andfs-media.test.js tests/apds-record-store.test.js tests/application-artifacts.test.js tests/recovery.test.js",
     "check:node": "node --check serve-node.js && node --check server/handler.js && node --check server/node-http.js && node --check server/static.js && node --check scripts/monitor-posts.js",
     "test:recovery": "node --test tests/recovery.test.js"
   },
