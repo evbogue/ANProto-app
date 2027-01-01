@@ -67,6 +67,7 @@ test('static shows the same signed compact cards, pinned links and neutral fallb
   // the expander (and on the permalink, checked below).
   assert.match(html,/class="card git-compact-row git-group-first"/)
   assert.match(html,/class="card git-compact-row git-group-last"/)
+  assert.match(html,/git-compact-line2">\s*<span class="git-commit-icon"><svg/)
   assert.match(html,/git-compact-subject[^>]*>Make the feed readable &lt;safe&gt;<\/a>/)
   assert.match(html,/<span class="git-compact-more">\+4 commits<\/span>/)
   assert.match(html,/<summary class="git-compact-expand" aria-label="Expand push details">/)

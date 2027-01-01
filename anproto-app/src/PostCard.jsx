@@ -181,6 +181,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
             </button>
           </div>
           <div className="git-compact-line2">
+            {gitHead && <span className="git-commit-icon" aria-hidden="true"><GitCommitHorizontal /></span>}
             {gitHead
               ? <a className="git-compact-subject" href={commitHref} title={gitHead.subject || 'View commit'}>{gitHead.subject || 'View commit'}</a>
               : displayGitPost.gitPending ? <span role="status" className="git-compact-subject text-muted-foreground">Revision pending recovery</span>

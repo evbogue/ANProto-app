@@ -293,7 +293,7 @@ function card(post, ctx, depth = null, gitGroup = null) {
         ${reactionSummary}${replyCount ? `<span class="git-compact-reactions">${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}</span>` : ''}
       </div>
       <div class="git-compact-line2">
-        ${head ? `<a class="git-compact-subject" href="${commitHref}" title="${escape(head.subject || 'View commit')}">${escape(head.subject || 'View commit')}</a>`
+        ${head ? `<span class="git-commit-icon">${gitCommitIcon}</span><a class="git-compact-subject" href="${commitHref}" title="${escape(head.subject || 'View commit')}">${escape(head.subject || 'View commit')}</a>`
           : post.gitPending ? '<span role="status" class="git-compact-subject">Revision pending recovery</span>'
           : '<a class="git-compact-subject" href="' + escape(ctx.appHref(git.links.repository.slice(1))) + '">' + escape(typeof post.parsed.description === 'string' && post.parsed.description.trim() || 'View repository') + '</a>'}
         ${post.gitPending && head ? '<span role="status" class="git-compact-pending">pending recovery</span>'
