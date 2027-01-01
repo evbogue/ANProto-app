@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { percentDone, pushState, summarize, timeLeft, trackBundles } from './git-download-progress.js'
+import { downloadComplete, percentDone, pushState, summarize, timeLeft, trackBundles } from './git-download-progress.js'
 
 const piece = (saved, bytes = 1000) => ({ saved, bytes })
 const base = { id: 'base', commit: 'a', full: true, size: 3000, pieces: [piece(true), piece(false), piece(false)] }
@@ -52,4 +52,15 @@ test('a push without its manifest is listed without an estimate', () => {
   assert.equal(summarize(state), '2 pieces saved · waiting for 2 pushes')
   assert.equal(pushState(state.pushes[1]), 'Waiting')
   assert.deepEqual([timeLeft(null), timeLeft(9), timeLeft(61)], ['', 'about 9s left', 'about 2 min left'])
+})
+
+test('hide completed downloads only after every push is verified', () => {
+  let state
+  const progress = trackBundles([base, push], next => { state = next })
+  progress.verified('base', 'First')
+  progress.received('push', 0)
+  assert.equal(downloadComplete(state), false)
+  progress.verified('push', 'Second')
+  assert.equal(downloadComplete(state), true)
+  assert.equal(downloadComplete({ pushes: [] }), false)
 })

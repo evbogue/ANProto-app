@@ -1,7 +1,8 @@
 import { Progress } from '@/components/ui/progress'
-import { percentDone, pushState, summarize } from './git-download-progress.js'
+import { downloadComplete, percentDone, pushState, summarize } from './git-download-progress.js'
 
 export function RepositoryDownload({ progress }) {
+  if (downloadComplete(progress)) return null
   const percent = percentDone(progress)
   return <div className="space-y-2 rounded-lg border p-3 text-sm">
     <Progress aria-label="Repository download" value={percent} aria-valuenow={Math.round(percent)} />

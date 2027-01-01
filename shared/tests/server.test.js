@@ -76,6 +76,8 @@ test('Workspace Git gateway sends legacy page links to ANProto App and forwards 
       ['/git', '#workspace/'],
       ['/tree/sub?rev=main', '#workspace/git/' + 'a'.repeat(43) + '/tree/sub?rev=main'],
       ['/git/demo/tree/sub?rev=main', '#workspace/git/demo/tree/sub?rev=main'],
+      ['/git/demo/tree/sub?rev=main&offset=100', '#workspace/git/demo/tree/sub?rev=main&offset=100'],
+      ['/git/demo?offset=100', '#workspace/git/demo?offset=100'],
       ['/git/demo/commit/' + hash + '/diff/file%20name', '#workspace/git/demo/diff/file%20name?rev=' + hash],
       ['/git/demo/compare/feature%2Fx...main?diff=file%20name', '#workspace/git/demo/compare/file%20name?base=feature%2Fx&head=main'],
     ]

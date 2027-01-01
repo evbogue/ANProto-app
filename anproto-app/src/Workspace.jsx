@@ -24,6 +24,7 @@ const RepositoryPreview = lazy(() => import('./RepositoryPreview').then(module =
 export function Repository({ hash, onDiscuss }) {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState(null)
+  const [header, setHeader] = useState(null)
   const [download, setDownload] = useState(null)
   useEffect(() => {
     const controller = new AbortController()
@@ -54,6 +55,9 @@ export function Repository({ hash, onDiscuss }) {
         }
         const data = await readBrowserGit(request, {
           signal,
+          onHeader(metadata) {
+            if (!controller.signal.aborted) setHeader({ hash, attempt, ...metadata })
+          },
           onVersion(data) {
             if (controller.signal.aborted) return
             cached = { hash, attempt, request, data, cached: true }
@@ -63,7 +67,10 @@ export function Repository({ hash, onDiscuss }) {
             if (!controller.signal.aborted) setDownload({ hash, progress })
           },
         })
-        if (!controller.signal.aborted) setResult({ hash, attempt, data, request })
+        if (!controller.signal.aborted) {
+          setResult({ hash, attempt, data, request })
+          setDownload(null)
+        }
       } catch (error) {
         if (controller.signal.aborted) return
         if (error.pending || error.name === 'TimeoutError') {
@@ -93,9 +100,13 @@ export function Repository({ hash, onDiscuss }) {
     const timer = setTimeout(() => setAttempt(n => n + 1), 3000)
     return () => clearTimeout(timer)
   }, [hash, attempt, pending, loading])
+  const preview = loading && header?.hash === hash && header.attempt === attempt ? header : null
   const revision = data?.revision.commit
   const href = (kind, options = {}) => gitHref({ repo: request.repo, kind, ...options })
   const pinned = (kind, path = '') => href(kind, { rev: data?.pinnedUpdate ? request.rev : revision, path })
+  const directoryPage = offset => href(request.kind, {
+    rev: data.pinnedUpdate ? request.rev : revision, path: data.path, offset,
+  })
   const pinnedView = () => request.kind === 'compare'
     ? href('compare', { base: data.base.commit, head: revision, path: data.path })
     : href(request.kind, { rev: data.pinnedUpdate ? request.rev : revision, path: data.path, offset: data.offset })
@@ -122,9 +133,16 @@ export function Repository({ hash, onDiscuss }) {
         {isCommit ? <>
           <a className="w-fit text-sm text-muted-foreground hover:underline" href={pinned('overview')}>{data.repository.name}</a>
           <h1 className="break-words text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">{subject}</h1>
-          <p className="break-words text-sm text-muted-foreground">{[data.details.author, data.details.date].filter(Boolean).join(' · ')}</p>
+          <p className="flex flex-wrap gap-x-3 break-words text-sm text-muted-foreground">
+            <span>Git author: {data.details.author}</span>
+            <GitDate date={data.details.date} />
+            {data.publisher && <span className="break-all">Signed push by{' '}
+              {typeof data.publisher.name === 'string' && data.publisher.name && <bdi>{data.publisher.name} </bdi>}
+              <code title={data.publisher.author}>{data.publisher.author.slice(0, 12)}…</code>
+            </span>}
+          </p>
         </> : <>
-          <CardTitle className="min-w-0 break-words text-2xl font-semibold tracking-tight">{data?.repository.name || 'Repository'}</CardTitle>
+          <CardTitle className="min-w-0 break-words text-2xl font-semibold tracking-tight">{data?.repository.name || preview?.name || 'Repository'}</CardTitle>
           {data?.repository.description && <p className="text-sm text-muted-foreground">{data.repository.description}</p>}
         </>}
         {!data && repositoryControls}
@@ -132,7 +150,7 @@ export function Repository({ hash, onDiscuss }) {
       <CardContent className="min-w-0 space-y-3">
         {loading && !pending && <p className="text-muted-foreground">
           <span role="status">{data?.behind ? `Showing a verified version, ${data.behind} ${data.behind === 1 ? 'push' : 'pushes'} behind. Getting newer commits…`
-            : data ? 'Checking for newer commits…' : 'Loading repository…'}</span>
+            : data ? 'Checking for newer commits…' : preview?.commit ? 'Loading commit ' + preview.commit.slice(0, 12) + '…' : 'Loading repository…'}</span>
           {!data && download?.hash === hash && download.progress.records && <span> {download.progress.records} signed records read</span>}
         </p>}
         {download?.hash === hash && download.progress.pushes && <RepositoryDownload progress={download.progress} />}
@@ -154,6 +172,7 @@ export function Repository({ hash, onDiscuss }) {
                   aria-label={'Permalink at commit ' + revision}>{revision.slice(0, 12)}</a>
               </>}
               {(request.rev || !filesActive) && <RepoLink href={href('overview')}>Latest files</RepoLink>}
+              <CloneCommands repo={request.repo} httpsUrl={cloneUrl} />
               <details className="repo-actions">
                 <summary className="w-fit cursor-pointer rounded-md border px-3 py-1 text-sm font-medium">Repository actions</summary>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -204,9 +223,14 @@ export function Repository({ hash, onDiscuss }) {
                   </Table>
                 )}
 
-                {filesActive && data.truncated && <p className="text-sm text-muted-foreground">Only the first entries are shown.</p>}
+                {(data.previousOffset != null || data.nextOffset != null) &&
+                  <nav aria-label="Directory pages" className="flex flex-wrap items-center justify-between gap-2">
+                    {data.previousOffset != null && <RepoLink href={directoryPage(data.previousOffset)}>Previous</RepoLink>}
+                    <span className="text-sm text-muted-foreground">{data.offset + 1}–{data.offset + entries.length}</span>
+                    {data.nextOffset != null && <RepoLink href={directoryPage(data.nextOffset)}>Next</RepoLink>}
+                  </nav>}
               </div>
-              {data.readme && <section className="repo-readme space-y-2"><h2 className="font-semibold">{data.readme.path}</h2><FilePreview repo={request.repo} commit={revision} entries={entries} pinned={pinned} file={data.readme} path={data.readme.path} /></section>}
+              {data.readme && <section className="repo-readme space-y-2"><h2 className="font-semibold">{data.readme.path}</h2><FilePreview repo={request.repo} commit={revision} entries={data.readmeEntries || entries} pinned={pinned} file={data.readme} path={data.readme.path} /></section>}
             </div>}
             {data.entries?.length === 0 && <p className="text-muted-foreground">{revision ? 'This folder is empty.' : 'This repository has no commits yet.'}</p>}
           </>
@@ -403,6 +427,32 @@ function CopyValue({ label, value }) {
   </>
 }
 
+function CloneCommands({ repo, httpsUrl }) {
+  const commands = [
+    ['ANProto', 'git clone anproto://' + repo],
+    [new URL(httpsUrl).protocol === 'https:' ? 'HTTPS' : 'HTTP', 'git clone ' + httpsUrl],
+  ]
+  return <details className="repo-actions">
+    <summary className="w-fit cursor-pointer rounded-md border px-3 py-1 text-sm font-medium">Clone</summary>
+    <div className="mt-2 space-y-3 rounded-lg border p-3">
+      {commands.map(([label, command]) => <div key={label} className="space-y-1">
+        <p className="font-medium">{label}</p>
+        <code className="block break-all rounded bg-muted p-2 text-xs">{command}</code>
+        <CopyValue label={'Copy ' + label + ' clone command'} value={command} />
+      </div>)}
+    </div>
+  </details>
+}
+
+function GitDate({ date }) {
+  if (!date) return null
+  const value = new Date(date)
+  if (Number.isNaN(value.getTime())) return null
+  const short = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(value)
+  const full = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'long' }).format(value)
+  return <time dateTime={value.toISOString()} title={full} aria-label={full}>{short}</time>
+}
+
 function Breadcrumbs({ path, pinned }) {
   const parts = path.split('/')
   return <nav aria-label="Repository path" className="flex flex-wrap gap-x-2 text-sm break-all">
@@ -449,8 +499,8 @@ function CommitList({ commits, href }) {
         {commit.subject || '(No subject)'}</a>
       <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
         <code>{commit.hash.slice(0, 12)}</code>
-        <span className="break-all">{commit.author}</span>
-        {commit.date && <time dateTime={commit.date}>{commit.date.slice(0, 10)}</time>}
+        <span className="break-words">Git author: {commit.author}</span>
+        <GitDate date={commit.date} />
       </p>
     </li>)}
   </ul>
@@ -520,6 +570,7 @@ function UnifiedDiff({ path, text }) {
 }
 
 function ChangeCounts({ file }) {
+  if (file.diffLimited) return <span>Diff limited</span>
   if (file.binary) return <span>Binary</span>
   return <span className="inline-flex gap-2 font-mono tabular-nums">
     <span className="git-count-add" aria-label={file.added + ' added lines'}>+{file.added}</span>
@@ -532,14 +583,14 @@ function Patch({ data, showHeading = true }) {
     {showHeading && <h2 className="break-all font-semibold">{data.path}</h2>}
     {data.patch?.truncated && <p className="text-sm text-muted-foreground">Showing the beginning of this diff.</p>}
     {data.patch?.text ? <UnifiedDiff path={data.path} text={data.patch.text} />
-      : <p>{data.file.binary ? 'Binary file changed.' : 'No text changes.'}</p>}
+      : <p>{data.file.diffLimited ? 'Diff exceeds the browser preview limit.' : data.file.binary ? 'Binary file changed.' : 'No text changes.'}</p>}
   </section>
 }
 
 function InlineCommitDiff({ repo, commit, file, href }) {
   const [patch, setPatch] = useState(null)
   useEffect(() => {
-    if (file.binary) return
+    if (file.binary || file.diffLimited) return
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)])
     readBrowserGit({ repo, kind: 'diff', path: file.path, rev: commit }, { signal })
@@ -551,10 +602,11 @@ function InlineCommitDiff({ repo, commit, file, href }) {
         if (!controller.signal.aborted) setPatch({ error: true })
       })
     return () => controller.abort()
-  }, [repo, commit, file.path, file.binary])
+  }, [repo, commit, file.path, file.binary, file.diffLimited])
 
   return <div className="space-y-2 border-t p-3">
-    {file.binary ? <p>Binary file changed.</p>
+    {file.diffLimited ? <p>Diff exceeds the browser preview limit.</p>
+      : file.binary ? <p>Binary file changed.</p>
       : patch?.data ? <Patch data={patch.data} showHeading={false} />
         : <p role="status" className="text-sm text-muted-foreground">{patch?.error ? 'Diff unavailable.' : 'Loading diff…'}</p>}
     <RepoLink href={href}>Open file diff</RepoLink>

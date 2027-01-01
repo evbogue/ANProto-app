@@ -20,6 +20,7 @@ function workspaceGitPage(url) {
   const query = new URLSearchParams()
   let view = ''
   const revision = url.searchParams.get('rev')
+  const offset = url.searchParams.get('offset')
   if (revision !== null) query.set('rev', revision)
   const commit = /^\/commit\/([0-9a-f]{40})(?:\/(blob|diff)\/(.+))?$/.exec(rest)
   const compare = /^\/compare\/(.+?)\.\.\.(.+)$/.exec(rest)
@@ -35,9 +36,8 @@ function workspaceGitPage(url) {
     if (path) view += '/' + path.split('/').map(encodeURIComponent).join('/')
   } else if (/^\/(refs|commits|tree(?:\/.+)?|blob\/.+)$/.test(rest)) {
     view = rest
-    const offset = url.searchParams.get('offset')
-    if (rest === '/commits' && offset !== null) query.set('offset', offset)
   } else if (rest !== '' && rest !== '/') return null
+  if (offset !== null && (!view || view === '/commits' || /^\/tree(?:\/|$)/.test(view))) query.set('offset', offset)
   return 'workspace/git/' + repo + view + (query.size ? '?' + query : '')
 }
 

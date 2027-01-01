@@ -2,6 +2,7 @@ const repoPattern = /^[A-Za-z0-9_-]+$/
 const kinds = new Set(['overview', 'tree', 'blob', 'refs', 'commits', 'commit', 'diff', 'compare'])
 
 const pathKinds = new Set(['tree', 'blob', 'diff', 'compare'])
+const pagedKinds = new Set(['overview', 'tree', 'commits'])
 
 const encodePath = path => path.split('/').map(encodeURIComponent).join('/')
 
@@ -32,7 +33,9 @@ export function parseWorkspaceGitRoute(route) {
   if ((!pathKinds.has(kind) && parts.length) || (['blob', 'diff'].includes(kind) && !parts.length)) return null
   const params = new URLSearchParams(query)
   const request = { repo, kind, path: parts.join('/'), rev: params.get('rev') }
-  if (kind === 'commits') request.offset = params.get('offset') || '0'
+  if (pagedKinds.has(kind) && (kind === 'commits' || params.has('offset'))) {
+    request.offset = params.get('offset') || '0'
+  }
   if (kind === 'compare') {
     request.base = params.get('base')
     request.head = params.get('head')

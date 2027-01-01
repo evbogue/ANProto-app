@@ -74,3 +74,7 @@ export function summarize({ pushes, pieces, saved, size, sized, bytesLeft, secon
 export function percentDone({ pushes, pieces, saved, sized }) {
   return sized ? saved / (pieces || 1) * 100 : pushes.filter(push => push.verified).length / pushes.length * 100
 }
+
+export function downloadComplete({ pushes }) {
+  return pushes.length > 0 && pushes.every(push => push.verified)
+}
