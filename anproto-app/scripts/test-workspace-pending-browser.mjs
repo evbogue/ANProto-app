@@ -110,6 +110,9 @@ try {
   blocked = null
   await page.getByText('Incremental fixture', { exact: true }).waitFor()
   await page.getByText('+Second version', { exact: false }).waitFor()
+  await page.getByText('Repository actions', { exact: true }).click()
+  await page.getByRole('button', { name: 'Copy clone URL' }).waitFor()
+  assert.equal(await page.getByRole('button', { name: /New repository|Add writer|Revoke|Fork|Propose merge|Accept merge/ }).count(), 0)
   await page.goto(url + '/tree/docs?rev=' + pinned)
   await page.getByRole('link', { name: 'example.txt' }).click()
   await page.getByText('Second version', { exact: true }).waitFor()

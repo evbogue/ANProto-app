@@ -1,4 +1,5 @@
 import { readRecordSyncPage } from '../vendor/apds/record-sync.js'
+import { yaml } from '../vendor/apds/yaml.js'
 import { an } from '../vendor/anproto/an.js'
 
 const MAX_BYTES = 2 * 1024 * 1024
@@ -69,6 +70,7 @@ export const createApdsRecordStore = ({ origin, fetchImpl = fetch, onSaved = () 
       if (!/^\d{13}/.test(opened) || opened.substring(13) !== await an.hash(content)) throw Error('Artifact verification failed')
       const id = await an.hash(signature)
       if (claimedID !== undefined && claimedID !== id) throw Error('Artifact ID mismatch')
+      if ((await yaml.parse(content))?.type?.startsWith?.('git-')) return json({ error: 'Git publication is disabled' }, 403)
       let response
       try {
         response = await requestAPDS('/records', {

@@ -30,7 +30,7 @@ import { useThreadAnchor } from './hooks/use-thread-anchor'
 import { useOlderProfilePosts } from './hooks/use-older-profile-posts'
 import { usePreference } from './hooks/use-preview-state'
 import { clearComposerDraft, findComposerDraft, markComposerDraftPublished, newComposerDraft, readComposerDraft, saveComposerDraft } from './composer-drafts'
-import { createSiteFeedSync, hostedPreview as hosted, isFeedRecord, pendingPost, publishPost, publishProfile, readLocalPost, readLocalProfile, readPendingPublication, retryPost, watchUploads } from './social'
+import { archivePendingGit, createSiteFeedSync, hostedPreview as hosted, isFeedRecord, pendingPost, publishPost, publishProfile, readLocalPost, readLocalProfile, readPendingPublication, retryPost, watchUploads } from './social'
 import { formatBytes } from '../../shared/client/ui/format.js'
 
 import { authorHref, authorName, collectThread, indexMessages, replyParentId, socialHref, socialRoute } from './messages'
@@ -1042,7 +1042,24 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
   function renderDeliveryStatus() {
     return (
       <>
-        {pending && (
+        {pending?.gitId ? (
+          <Alert role="status">
+            <AlertDescription>
+              A Git record from an earlier version is waiting. Save it locally to resume posting. It won’t be published.
+              <Button type="button" size="sm" variant="outline" onClick={async () => {
+                try {
+                  const record = await archivePendingGit(hosted, pending.gitId)
+                  const link = document.createElement('a')
+                  link.download = 'pending-git.json'
+                  link.href = URL.createObjectURL(new Blob([JSON.stringify(record)], { type: 'application/json' }))
+                  link.click()
+                  setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+                  setPending(false)
+                } catch (error) { toast.error(error.message) }
+              }}>Save Git record</Button>
+            </AlertDescription>
+          </Alert>
+        ) : pending && (
           <Alert role="status">
             <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
               <span>{pending.sending || busy === 'retry' ? 'Sending…' : 'Saved on this device. Delivery pending.'}</span>

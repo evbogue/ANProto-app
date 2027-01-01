@@ -114,7 +114,7 @@ const defaultGitGateway = workspaceGateway || sourceGateway || repositoryGateway
 
 const inboxPrivate = privateInbox(resolve(DATA_DIR, 'private-workspaces'))
 const server = createNodeServer(async request => {
-  const { pathname, search } = new URL(request.url)
+  const { pathname } = new URL(request.url)
   if (pathname.startsWith('/api/private-threads/')) return backend(request)
   if (pathname.startsWith('/api/private-inbox/')) return inboxPrivate(request)
   const read = request.method === 'GET' || request.method === 'HEAD'
@@ -133,21 +133,11 @@ const server = createNodeServer(async request => {
       'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', 'vary': 'Cookie',
     } })
   }
-  if (workspaceGateway && request.method === 'POST' && pathname === '/git/records' && !search) {
-    return await workspaceGateway(request) || new Response(null, { status: 404 })
-  }
   const transport = /^\/git\/([A-Za-z0-9_-]{43})\.git\/(.*)$/.exec(pathname)
   const browse = /^\/(?:api\/)?git\/([A-Za-z0-9_-]{43})\//.exec(pathname)
   if (defaultGitGateway && (transport || browse)) {
     const gateway = repositoryGateways.get((transport || browse)[1]) || defaultGitGateway
-    const advertise = request.method === 'GET' && transport?.[2] === 'info/refs' && search === '?service=git-upload-pack'
-    const fetchPack = request.method === 'POST' && transport?.[2] === 'git-upload-pack' && !search
-    const acceptance = request.method === 'POST' && /^\/api\/git\/[A-Za-z0-9_-]{43}\/accept-proposal$/.test(pathname)
-    if (acceptance && workspaceGateway) return await workspaceGateway(request) || new Response(null, { status: 404 })
-    if (advertise || fetchPack || (read && browse)) {
-      return await gateway(request) || new Response(null, { status: 404 })
-    }
-    return new Response(null, { status: 404 })
+    return await gateway(request) || new Response(null, { status: 404 })
   }
   if (read && (pathname.startsWith('/assets/') || previewFiles.has(pathname))) {
     const selected = await frontend()

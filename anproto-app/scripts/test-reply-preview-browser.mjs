@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -179,10 +179,29 @@ try {
       name: 'first.png', mimeType: 'image/png',
       buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXGQAAAAASUVORK5CYII=', 'base64'),
     }
-  const firstContext = await signedInContext(await an.gen())
+  const firstKey = await an.gen()
+  const firstContext = await signedInContext(firstKey)
   try {
     const page = await firstContext.newPage()
     await page.goto(origin + '/app')
+    const pendingGit = await protocol.compose(firstKey, '', { type: 'git-repo', name: 'Pending' })
+    const queued = { id: pendingGit.id, signature: pendingGit.signature, content: pendingGit.content }
+    await page.evaluate(record => new Promise((resolve, reject) => {
+      const request = indexedDB.open('wiredove-shadcn-preview-archive:application', 1)
+      request.onupgradeneeded = () => request.result.createObjectStore('state')
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const tx = request.result.transaction('state', 'readwrite')
+        tx.objectStore('state').put([record], 'outbox')
+        tx.oncomplete = () => { request.result.close(); resolve() }
+        tx.onabort = () => reject(tx.error)
+      }
+    }), queued)
+    await page.reload()
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Save Git record' }).click()
+    assert.deepEqual(JSON.parse(await readFile(await (await download).path(), 'utf8')), queued)
+    await page.reload()
     const prose = 'Opening paragraph\n\nMiddle paragraph\n\nClosing paragraph'
     async function attach(scope, file) {
       const chooser = page.waitForEvent('filechooser')
@@ -342,7 +361,11 @@ try {
   const directRepo = await protocol.compose(directOwner, '', {anbot:1,type:'git-repo',name:'Direct Repo'})
   const directRevision = await protocol.compose(directOwner, '', {anbot:1,type:'git-update',repo:{format:'anproto',id:directRepo.id},
     ref, commit:'ab'.repeat(20), name:'Direct writer'})
-  for (const row of [push, receipt, update, repo, fallback, push2, receipt2, update2, directRepo, directRevision]) await deliver(row)
+  for (const row of [push, receipt, update, repo, fallback, push2, receipt2, update2, directRepo, directRevision]) {
+    const { id, signature, content } = row
+    const response = await fetch(relay.origin + '/records', { method: 'POST', body: JSON.stringify({ id, signature, content }) })
+    assert.ok(response.ok, await response.text())
+  }
   async function checkGitCard(page, path, staticView) {
     const gitRequests = []
     const request = req => { if (/\/(?:api\/git|andfs\/blocks)\//.test(new URL(req.url()).pathname)) gitRequests.push(req.url()) }

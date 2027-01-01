@@ -73,18 +73,15 @@ export const createArtifactSession = ({ protocol, store, endpoint, apdsSocial = 
   }
   const pending = async () => await store.get('outbox') || []
   const deliver = async record => {
+    if ((await protocol.parseYaml(record.content))?.type?.startsWith?.('git-')) throw Error('Archive the pending Git record before posting.')
     // The exact record is already in the durable outbox. Commit it locally,
     // then overlap the expensive full-history log write with network delivery.
     // Retain the outbox until BOTH the logs and the exact backend receipt succeed.
     await ingest(record, { flushLogs: false })
     const send = async () => {
       await beforeDeliver(record)
-      const parsed = apdsSocial && await protocol.parseYaml(record.content)
-      const gitGateway = apdsSocial && parsed.type?.startsWith?.('git-')
-      const destination = gitGateway ? new URL('/git/records', endpoint) : endpoint
-      const saved = await request(destination, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(record) })
-      const confirmed = gitGateway ? saved.status === 'published' : saved.saved === true
-      if (!confirmed || saved.id !== record.id) throw Error('Backend did not confirm the exact artifact')
+      const saved = await request(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(record) })
+      if (saved.saved !== true || saved.id !== record.id) throw Error('Backend did not confirm the exact artifact')
       if (saved.relayed === false) throw Error(saved.relayError || 'Saved on this backend; relay confirmation pending. Retry pending publication.')
     }
     // Settle both branches before returning; a retry must not race an earlier
@@ -99,6 +96,7 @@ export const createArtifactSession = ({ protocol, store, endpoint, apdsSocial = 
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
     get error() { return lastError },
     async publish(body, metadata = {}, onStaged, profileFallback = {}, localReceiptKey) {
+      if (metadata.type?.startsWith?.('git-')) throw Error('Use the APDS CLI to publish Git records.')
       // A private draft revision and its signed Social outbox entry must survive a crash together.
       if (localReceiptKey) {
         const previousId = await store.get(localReceiptKey)

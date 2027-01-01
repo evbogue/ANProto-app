@@ -1,7 +1,6 @@
 import { validPublicationCredits } from '../../shared/client/publication-credits.js'
 import { canEditDocument, validWriters } from '../../shared/client/document-revisions.js'
 import { validInteraction, isOperation } from '../../shared/client/interactions.js'
-import { sendAcceptance } from './merge-acceptance.js'
 import { imageMime } from '../../shared/client/ui/image-source.js'
 import { createAndFSMediaClient, describeAndFSFile, isAndFSPlayableMedia } from '../../shared/client/andfs.js'
 import { createVideoPoster } from './video-poster.js'
@@ -228,7 +227,9 @@ export async function readLocalPost(record) {
 
 export async function readPendingPublication(hosted) {
   const [record] = await identityStore(hosted).get('outbox') || []
-  return record ? readLocalPost(record) : null
+  if (!record) return null
+  const post = await readLocalPost(record)
+  return post.parsed.type?.startsWith?.('git-') ? null : post
 }
 
 const newestFirst = (a, b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id)
@@ -317,7 +318,25 @@ export async function pendingPost(hosted) {
   const [record] = await identityStore(hosted).get('outbox') || []
   if (!record) return false
   const parsed = await yaml.parse(record.content)
+  if (parsed.type?.startsWith?.('git-')) return { gitId: record.id }
   return { postId: isOperation(parsed) ? parsed.target : parsed.edit || record.id }
+}
+
+// Older versions staged Git records in the social outbox. Preserve the
+// signed bytes separately so users can recover them without republishing.
+export function archivePendingGit(hosted, id) {
+  return navigator.locks.request(databaseName(hosted), async () => {
+    const store = identityStore(hosted)
+    const queue = await store.get('outbox')
+    if (queue?.length !== 1 || queue[0].id !== id) throw Error('Pending publication changed. Reload to continue.')
+    const post = await readLocalPost(queue[0])
+    const apds = await openIdentity(hosted)
+    if (!post.parsed.type?.startsWith?.('git-') || post.author !== await apds.pubkey()) {
+      throw Error('This identity cannot archive the pending record.')
+    }
+    await store.setMany([['archived-git:' + id, queue[0]], ['outbox', []], ['identity-needs-pull', post.author]])
+    return queue[0]
+  })
 }
 
 let localFiles
@@ -472,40 +491,6 @@ export async function publishProfile(hosted, author, metadata, photo, background
     }
     const withAvatar = await withProfilePhoto(metadata, photo, store, author)
     return publishSocial(session, store, author, '', await withProfilePhoto(withAvatar, backgroundPhoto, store, author, 'background'))
-  })
-}
-
-export async function publishGitRecord(hosted, expectedKey, fields) {
-  return navigator.locks.request(databaseName(hosted), async () => {
-    const { apds, session, store } = await openWriter(hosted)
-    const author = await apds.pubkey()
-    if (!author || author !== expectedKey) throw Error('The identity changed. Reload before publishing.')
-    if (!['git-repo', 'git-writers', 'git-merge-proposal'].includes(fields?.type) || fields.anbot !== 1) {
-      throw Error('Invalid Git record.')
-    }
-    if ((await store.get('outbox'))?.length) throw Error('Retry the pending publication before signing another record.')
-    await restorePublishingHead(hosted, author, { apds, session, store })
-    return session.publish('', fields)
-  })
-}
-
-export async function acceptGitProposal(hosted, expectedKey, repository, fields) {
-  return navigator.locks.request(databaseName(hosted), async () => {
-    const apds = await openIdentity(hosted)
-    const keypair = await apds.keypair()
-    if (!keypair || keypair.slice(0, 44) !== expectedKey) throw Error('The identity changed. Reload before accepting.')
-    return sendAcceptance({
-      repository, identity: expectedKey, fields, store: identityStore(hosted),
-      sign: async fields => {
-        const { id, signature, content } = await protocol.compose(keypair, '', fields)
-        return { id, signature, content }
-      },
-      verify: async record => {
-        const result = await protocol.verify(record.signature, record.content)
-        if (result.id !== record.id) throw Error('Invalid pending acceptance.')
-        return result
-      }
-    })
   })
 }
 

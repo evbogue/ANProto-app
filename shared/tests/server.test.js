@@ -89,6 +89,14 @@ test('Workspace Git gateway sends legacy page links to ANProto App and forwards 
     assert.deepEqual(await (await fetch(server.origin + '/sync/status')).json(), { selection: { repoId: 'a'.repeat(43) + '=' } })
     assert.equal((await fetch(server.origin + '/sync/status', { method: 'POST' })).status, 405)
     const id = 'a'.repeat(43)
+    const repo = '/git/' + id + '.git/'
+    for (const [route, method] of [[repo + 'info/refs?service=git-upload-pack', 'GET'], [repo + 'git-upload-pack', 'POST']]) {
+      assert.deepEqual(await (await fetch(server.origin + route, { method })).json(), { path: route, method })
+    }
+    for (const [route, method] of [[repo + 'info/refs?service=git-receive-pack', 'GET'], [repo + 'git-receive-pack', 'POST'],
+      ['/git/records', 'POST'], ['/api/git/' + id + '/accept-proposal', 'GET'], ['/api/git/' + id + '/accept-proposal', 'POST']]) {
+      assert.ok([404, 405].includes((await fetch(server.origin + route, { method })).status), route)
+    }
     for (const route of ['/gossip/heads', '/posts/' + id, '/blocks/' + id, '/profiles?author=test']) {
       assert.deepEqual(await (await fetch(server.origin + route)).json(), { path: route, method: 'GET' })
     }

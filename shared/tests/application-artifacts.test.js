@@ -193,7 +193,7 @@ test('historical image failures retry after archive cursor advances and notify m
 })
 
 
-test('hosted app shares APDS social delivery and keeps Git authorization', async () => {
+test('hosted app delivers social records but refuses to sign Git changes', async () => {
   const keypair = await an.gen(), state = new Map(), blobs = new Map()
   const protocol = { keypair: () => keypair, pubkey: () => keypair.slice(0,44),
     get: key => blobs.get(key), put: (key, value) => blobs.set(key, value),
@@ -215,8 +215,7 @@ test('hosted app shares APDS social delivery and keeps Git authorization', async
       const record = JSON.parse(options.body)
       writes.push({ path: url.pathname, ...record })
       if (!available) return new Response(null, { status: 503 })
-      return Response.json(url.pathname === '/git/records'
-        ? { id: record.id, status: 'published' } : { id: record.id, saved: true })
+      return Response.json({ id: record.id, saved: true })
     },
   })
   await session.pull()
@@ -228,7 +227,11 @@ test('hosted app shares APDS social delivery and keeps Git authorization', async
   assert(writes[1].signature === message.signature && writes[1].content === message.content)
   assert((await session.pending()).length === 0)
   assert((await session.publish('', { name: 'Updated profile' })).relayed && writes[2].path === '/api/application')
-  assert((await session.publish('', { type: 'git-repo', name: 'Repository' })).relayed && writes[3].path === '/git/records')
+  const head = blobs.get('previous')
+  for (const type of ['git-repo', 'git-writers', 'git-merge-proposal', 'git-update']) {
+    await rejects(() => session.publish('', { type }))
+  }
+  assert(writes.length === 3 && blobs.get('previous') === head && !(await session.pending()).length)
 })
 
 test('composer repeats signed author attribution on posts, replies and edits', async () => {

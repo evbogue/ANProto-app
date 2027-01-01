@@ -15,8 +15,8 @@ import { createAnprotoAppHandler } from '../server/handler.js'
 
 nacl.setPRNG(bytes => crypto.getRandomValues(bytes))
 
-async function signedRecord(body) {
-  const content = await yaml.create({ name: 'APDS Tester' }, body)
+async function signedRecord(body, metadata = {}) {
+  const content = await yaml.create({ name: 'APDS Tester', ...metadata }, body)
   const signature = await an.sign(await an.hash(content), await an.gen())
   return { id: await an.hash(signature), signature, content }
 }
@@ -24,6 +24,12 @@ async function signedRecord(body) {
 const appOrigin = 'http://127.0.0.1:8794'
 const request = (path, record) => new Request(appOrigin + path, record && {
   method: 'POST', body: JSON.stringify(record)
+})
+
+test('social submission cannot forward signed Git writes to APDS', async () => {
+  const store = createApdsRecordStore({ origin: 'http://127.0.0.1:9000', fetchImpl: () => assert.fail('unexpected relay') })
+  const record = await signedRecord('', { type: 'git-update' })
+  assert.equal((await store.handleRequest(request('/api/application', record))).status, 403)
 })
 
 test('application adapter requires a matching durable receipt and preserves cursor compatibility', async () => {
@@ -132,9 +138,9 @@ test('Git, media and social records share the app and APDS sync contract', async
   const manifest = await store.get(manifestHash)
   assert.equal((await fetch(relay.origin + '/andfs/blocks/' + manifestHash, { method: 'PUT', body: manifest })).status, 201)
   const photo = await sign({ andfs: manifestHash }, '![](/#' + manifestHash + ')')
-  for (const record of [plain, repository, photo]) {
-    assert.equal((await app(request('/api/application', record))).status, 200)
-  }
+  assert.equal((await app(request('/api/application', plain))).status, 200)
+  assert.equal((await fetch(relay.origin + '/records', { method: 'POST', body: JSON.stringify(repository) })).status, 201)
+  assert.equal((await app(request('/api/application', photo))).status, 200)
   const read = async path => app(request(path))
   const page = await (await read('/records/sync')).json()
   const relayPage = await (await fetch(relay.origin + '/records/sync')).json()

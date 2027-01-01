@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import './repository-diff.css'
 import './repository-layout.css'
-import { File, Folder, GitCommitHorizontal, Plus, RefreshCw, UserPlus } from 'lucide-react'
+import { File, Folder, GitCommitHorizontal, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { copyText } from './copy-text'
 import { Input } from '@/components/ui/input'
@@ -16,30 +16,11 @@ import { localWorkspaceSelection, readBrowserGit } from './local-git'
 import { gitHref, parseGitRoute } from './git-route.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { hash as blockHash, parseManifest, validHash } from '../../shared/vendor/andfs/core.js'
-import { acceptGitProposal, fetchSiteRecord, publishGitRecord, hostedPreview } from './social'
-import { canAccept, prepareAcceptance } from './merge-acceptance.js'
+import { fetchSiteRecord } from './social'
 
 const RepositoryPreview = lazy(() => import('./RepositoryPreview').then(module => ({ default: module.RepositoryPreview })))
 
-// A repository created in this browser may not be served by the Git gateway
-// yet (fresh self-host, reader still syncing). Remember it locally so the
-// owner can still grant a writer instead of hitting a bare 404 dead end.
-const createdReposKey = 'anproto:created-repositories'
-function readCreatedRepository(repo, identity) {
-  try {
-    const stored = JSON.parse(localStorage.getItem(createdReposKey) || '{}')[repo]
-    return stored?.owner === identity ? stored : null
-  } catch { return null }
-}
-function rememberCreatedRepository(repo, repository) {
-  try {
-    const all = JSON.parse(localStorage.getItem(createdReposKey) || '{}')
-    all[repo] = repository
-    localStorage.setItem(createdReposKey, JSON.stringify(all))
-  } catch { /* storage unavailable; gateway view still works once served */ }
-}
-
-export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
+export function Repository({ hash, onDiscuss }) {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState(null)
   useEffect(() => {
@@ -107,10 +88,6 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
     ? href('compare', { base: data.base.commit, head: revision, path: data.path })
     : href(request.kind, { rev: data.pinnedUpdate ? request.rev : revision, path: data.path, offset: data.offset })
   const filesActive = ['overview', 'tree', 'blob'].includes(request?.kind)
-  const createdRepo = request?.repo || parseGitRoute(hash)?.repo
-  const created = !data && createdRepo && identity
-    ? readCreatedRepository(createdRepo, identity) : null
-  const editableRepository = data?.repository ?? created
   const cloneUrl = data && new URL('/git/' + request.repo + '.git', location.href).href
   const commitUrl = revision && new URL(pinned('commit'), location.href).href
   const entries = [...(data?.entries || [])].sort((a, b) => Number(b.type === 'tree') - Number(a.type === 'tree'))
@@ -122,9 +99,6 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
   const repositoryControls = (
     <div className="flex flex-wrap gap-2">
       <OpenByHash />
-      {!readOnly && identity && <RepositoryAction kind="create" identity={identity} />}
-      {!current?.cached && !readOnly && identity && editableRepository?.owner === identity && editableRepository.recordId &&
-        <RepositoryAction key={editableRepository.recordId} kind="writer" identity={identity} repository={editableRepository} />}
       <Button variant="outline" size="sm" onClick={() => { if (!loading) setAttempt(n => n + 1) }} aria-disabled={loading}>
         <RefreshCw /> Refresh
       </Button>
@@ -138,7 +112,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
           <h1 className="break-words text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">{subject}</h1>
           <p className="break-words text-sm text-muted-foreground">{[data.details.author, data.details.date].filter(Boolean).join(' · ')}</p>
         </> : <>
-          <CardTitle className="min-w-0 break-words text-2xl font-semibold tracking-tight">{data?.repository.name || created?.name || 'Repository'}</CardTitle>
+          <CardTitle className="min-w-0 break-words text-2xl font-semibold tracking-tight">{data?.repository.name || 'Repository'}</CardTitle>
           {data?.repository.description && <p className="text-sm text-muted-foreground">{data.repository.description}</p>}
         </>}
         {!data && repositoryControls}
@@ -152,12 +126,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
               : 'We couldn’t find the Git data for this repository.'}</p>
           {request?.rev && <p className="break-all font-mono text-xs text-muted-foreground">{request.rev}</p>}
         </div>}
-        {current?.error && !created && <Alert variant="destructive"><AlertDescription>{current.error}</AlertDescription></Alert>}
-        {created && !pending && <div className="space-y-2">
-          <p className="text-sm text-muted-foreground">Created. This node is not serving the repository yet; add a writer, then push with APDS using the repository hash.</p>
-          <CopyValue label="Copy repository hash" value={created.recordId} />
-          {created.writers?.length > 0 && <p className="break-all text-sm">Writers: {created.writers.join(', ')}</p>}
-        </div>}
+        {current?.error && <Alert variant="destructive"><AlertDescription>{current.error}</AlertDescription></Alert>}
         {current?.empty && <p className="text-muted-foreground">This node has no selected repository.</p>}
         {data && (
           <>
@@ -175,13 +144,7 @@ export function Repository({ hash, onDiscuss, identity, readOnly = false }) {
                   <CopyValue label="Copy clone URL" value={cloneUrl} />
                   <CopyValue label="Copy repository hash" value={data.repository.recordId || request.repo} />
                   {data.repository.updateId && <DownloadBundle repository={data.repository} updateId={data.pinnedUpdate || data.repository.updateId} />}
-                  {!current?.cached && !data.pinnedUpdate && !readOnly && identity && data.repository.updateId &&
-                    <ForkRepository identity={identity} repository={data.repository} revision={revision} />}
-                  {!current?.cached && !data.pinnedUpdate && !readOnly && identity && data.repository.updateId &&
-                    <MergeProposal identity={identity} repository={data.repository} revision={revision} />}
-                  {!current?.cached && !data.pinnedUpdate && !readOnly && identity && data.repository.updateId && canAccept(data.repository, identity) &&
-                    <AcceptMerge identity={identity} repository={data.repository} revision={revision} />}
-                  <WritersList identity={identity} repository={data.repository} />
+                  <WritersList repository={data.repository} />
                 </div>
               </details>
             </div>
@@ -393,265 +356,16 @@ function DownloadBundle({ repository, updateId }) {
   </span>
 }
 
-// Fork: a new author-owned repository anchored to the exact source update.
-// The fork record names the source repo, update, and commit it forked from.
-function ForkRepository({ identity, repository, revision }) {
-  const [open, setOpen] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [name, setName] = useState((repository.name || 'repository') + ' fork')
-  const submit = async event => {
-    event.preventDefault()
-    if (busy) return
-    setBusy(true)
-    try {
-      if (!name.trim()) throw Error('Enter a repository name.')
-      const fields = {
-        anbot: 1, type: 'git-repo', name: name.trim(), defaultRef: repository.ref,
-        forkOf: { format: 'anproto', id: repository.recordId, update: repository.updateId, commit: revision },
-      }
-      const result = await publishGitRecord(hostedPreview, identity, fields)
-      if (!result.relayed) throw Error(result.error || 'Saved locally; delivery is pending. Retry before continuing.')
-      const repo = result.id.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-      rememberCreatedRepository(repo, {
-        recordId: result.id, owner: identity, name: fields.name, ref: fields.defaultRef,
-        updateId: null, policyId: null, policyEpoch: 0, writers: [],
-      })
-      toast.success('Fork created.')
-      setOpen(false)
-      location.hash = gitHref({ repo, kind: 'overview' })
-    } catch (error) {
-      toast.error(error.message || 'Could not fork repository.')
-    } finally { setBusy(false) }
-  }
-  return <Dialog open={open} onOpenChange={value => { if (!busy) setOpen(value) }}>
-    <DialogTrigger asChild><Button variant="outline" size="sm">Fork</Button></DialogTrigger>
-    <DialogContent>
-      <DialogHeader><DialogTitle>Fork repository</DialogTitle></DialogHeader>
-      <form className="space-y-4" onSubmit={submit}>
-        <p className="text-sm text-muted-foreground">
-          Your fork is anchored to update {repository.updateId?.slice(0, 12)}… at commit {revision?.slice(0, 12)}.
-          Only you can advance it; it cannot change the upstream branch.
-        </p>
-        <div className="space-y-2"><Label htmlFor="git-fork-name">Name</Label>
-          <Input id="git-fork-name" value={name} onChange={event => setName(event.target.value)} maxLength={120} autoFocus /></div>
-        <div className="flex justify-end"><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Fork'}</Button></div>
-      </form>
-    </DialogContent>
-  </Dialog>
-}
-
-// Merge proposal: pins both heads. It advances nothing by itself; only an
-// repository owner can accept it by publishing a git-update referencing
-// the proposal ID (apds publish --accept-proposal=<id>).
-function MergeProposal({ identity, repository, revision }) {
-  const [open, setOpen] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [forkRepo, setForkRepo] = useState('')
-  const [forkUpdate, setForkUpdate] = useState('')
-  const [forkCommit, setForkCommit] = useState('')
-  const submit = async event => {
-    event.preventDefault()
-    if (busy) return
-    setBusy(true)
-    try {
-      const hash = /^[A-Za-z0-9+/]{43}=$/
-      const repoId = forkRepo.trim().replace(/-/g, '+').replace(/_/g, '/')
-      const update = forkUpdate.trim()
-      if (!hash.test(repoId.length === 43 ? repoId + '=' : repoId)) throw Error('Paste the fork repository hash.')
-      if (!hash.test(update)) throw Error('Paste the fork signed update ID.')
-      if (!/^[0-9a-f]{40}$/.test(forkCommit.trim())) throw Error('Paste the fork head commit.')
-      const fields = {
-        anbot: 1, type: 'git-merge-proposal',
-        upstream: { format: 'anproto', id: repository.recordId, update: repository.updateId, commit: revision },
-        fork: { format: 'anproto', id: repoId.length === 43 ? repoId + '=' : repoId, update, commit: forkCommit.trim() },
-        ref: repository.ref,
-      }
-      const result = await publishGitRecord(hostedPreview, identity, fields)
-      if (!result.relayed) throw Error(result.error || 'Saved locally; delivery is pending. Retry before continuing.')
-      toast.success('Merge proposal published: ' + result.id)
-      setOpen(false)
-    } catch (error) {
-      toast.error(error.message || 'Could not publish merge proposal.')
-    } finally { setBusy(false) }
-  }
-  return <Dialog open={open} onOpenChange={value => { if (!busy) setOpen(value) }}>
-    <DialogTrigger asChild><Button variant="outline" size="sm">Propose merge</Button></DialogTrigger>
-    <DialogContent>
-      <DialogHeader><DialogTitle>Propose merge</DialogTitle></DialogHeader>
-      <form className="space-y-4" onSubmit={submit}>
-        <p className="text-sm text-muted-foreground">
-          Pins upstream {repository.updateId?.slice(0, 12)}… ({revision?.slice(0, 12)}) and your fork head.
-          Only an upstream-authorized signer can accept it.
-        </p>
-        <div className="space-y-2"><Label htmlFor="git-merge-fork-repo">Fork repository hash</Label>
-          <Input id="git-merge-fork-repo" value={forkRepo} onChange={e => setForkRepo(e.target.value)} autoComplete="off" spellCheck={false} /></div>
-        <div className="space-y-2"><Label htmlFor="git-merge-fork-update">Fork signed update ID</Label>
-          <Input id="git-merge-fork-update" value={forkUpdate} onChange={e => setForkUpdate(e.target.value)} autoComplete="off" spellCheck={false} /></div>
-        <div className="space-y-2"><Label htmlFor="git-merge-fork-commit">Fork head commit</Label>
-          <Input id="git-merge-fork-commit" value={forkCommit} onChange={e => setForkCommit(e.target.value)} autoComplete="off" spellCheck={false} /></div>
-        <div className="flex justify-end"><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Publish proposal'}</Button></div>
-      </form>
-    </DialogContent>
-  </Dialog>
-}
-
-// Accept a merge as an authorized writer. Publishes the git-update referencing the
-// proposal ID; the branch fast-forwards to the pinned fork commit.
-// A proposal alone moves nothing.
-function AcceptMerge({ identity, repository, revision }) {
-  const [open, setOpen] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [proposal, setProposal] = useState('')
-  const [preview, setPreview] = useState(null)
-  const submit = async event => {
-    event.preventDefault()
-    if (busy) return
-    setBusy(true)
-    try {
-      if (!preview) {
-        setPreview(await prepareAcceptance({ repository, identity, proposal }))
-        return
-      }
-      const result = await acceptGitProposal(hostedPreview, identity, repository, preview)
-      toast.success('Merge accepted: ' + result.id)
-      setOpen(false)
-      location.reload()
-    } catch (error) {
-      toast.error(error.message || 'Could not accept merge.')
-    } finally { setBusy(false) }
-  }
-  return <Dialog open={open} onOpenChange={value => { if (!busy) setOpen(value) }}>
-    <DialogTrigger asChild><Button variant="outline" size="sm">Accept merge</Button></DialogTrigger>
-    <DialogContent>
-      <DialogHeader><DialogTitle>Accept merge proposal</DialogTitle></DialogHeader>
-      <form className="space-y-4" onSubmit={submit}>
-        <div className="space-y-2"><Label htmlFor="git-accept-proposal">Merge proposal ID</Label>
-          <Input id="git-accept-proposal" value={proposal} disabled={busy} onChange={e => { setProposal(e.target.value); setPreview(null) }} autoComplete="off" spellCheck={false} /></div>
-        {preview && <div className="space-y-1 text-sm">
-          <p>Fast-forward {repository.ref}</p>
-          <p className="break-all font-mono text-muted-foreground">{revision} → {preview.commit}</p>
-        </div>}
-        <div className="flex justify-end"><Button type="submit" disabled={busy || !proposal.trim()}>
-          {busy ? 'Checking…' : preview ? 'Accept merge' : 'Review proposal'}
-        </Button></div>
-      </form>
-    </DialogContent>
-  </Dialog>
-}
-
-function WritersList({ identity, repository }) {
-  const [busy, setBusy] = useState('')
+function WritersList({ repository }) {
   if (!repository.writers?.length) return null
-  const owner = repository.owner === identity
-  async function revoke(key) {
-    setBusy(key)
-    try {
-      const fields = {
-        anbot: 1, type: 'git-writers', repo: { format: 'anproto', id: repository.recordId },
-        ref: repository.ref, epoch: (repository.policyEpoch || 0) + 1,
-        previousPolicy: repository.policyId || null,
-        base: repository.updateId || repository.recordId,
-        writers: repository.writers.filter(writer => writer !== key),
-      }
-      const result = await publishGitRecord(hostedPreview, identity, fields)
-      if (!result.relayed) throw Error(result.error || 'Saved locally; delivery is pending. Retry before continuing.')
-      toast.success('Writer revoked.')
-      location.reload()
-    } catch (error) {
-      toast.error(error.message || 'Could not revoke writer.')
-      setBusy('')
-    }
-  }
   return <section aria-label="Writers" className="space-y-1">
     <h2 className="font-semibold">Writers</h2>
     <ul className="space-y-1">
-      {repository.writers.map(key => <li key={key} className="flex flex-wrap items-center gap-2 text-sm">
+      {repository.writers.map(key => <li key={key} className="text-sm">
         <code className="break-all">{key}</code>
-        {owner && <Button variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => revoke(key)}>
-          {busy === key ? 'Revoking…' : 'Revoke'}</Button>}
       </li>)}
     </ul>
   </section>
-}
-
-function RepositoryAction({ kind, identity, repository }) {
-  const create = kind === 'create'
-  const [open, setOpen] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [name, setName] = useState('')
-  const [branch, setBranch] = useState('master')
-  const [writer, setWriter] = useState('')
-  const submit = async event => {
-    event.preventDefault()
-    if (busy) return
-    setBusy(true)
-    try {
-      let fields
-      if (create) {
-        const branchName = branch.trim()
-        if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(branchName) || branchName.includes('..') ||
-          branchName.includes('//') || branchName.endsWith('/') || branchName.endsWith('.lock')) {
-          throw Error('Enter a valid default branch name.')
-        }
-        if (!name.trim()) throw Error('Enter a repository name.')
-        fields = { anbot: 1, type: 'git-repo', name: name.trim(), defaultRef: 'refs/heads/' + branchName }
-      } else {
-        const key = writer.trim()
-        if (!/^[A-Za-z0-9+/]{43}=$/.test(key)) throw Error('Paste a valid ANProto public key.')
-        const writers = [...new Set([...(repository.writers || []), key])]
-        fields = {
-          anbot: 1, type: 'git-writers', repo: { format: 'anproto', id: repository.recordId },
-          ref: repository.ref, epoch: (repository.policyEpoch || 0) + 1,
-          previousPolicy: repository.policyId || null,
-          base: repository.updateId || repository.recordId, writers,
-        }
-      }
-      const result = await publishGitRecord(hostedPreview, identity, fields)
-      if (!result.relayed) throw Error(result.error || 'Saved locally; delivery is pending. Retry before continuing.')
-      toast.success(create ? 'Repository created.' : 'Writer added.')
-      setOpen(false)
-      if (create) {
-        const repo = result.id.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-        rememberCreatedRepository(repo, {
-          recordId: result.id, owner: identity, name: fields.name, ref: fields.defaultRef,
-          updateId: null, policyId: null, policyEpoch: 0, writers: [],
-        })
-        location.hash = gitHref({ repo, kind: 'overview' })
-      } else {
-        const repo = repository.recordId.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-        if (readCreatedRepository(repo, identity)) {
-          rememberCreatedRepository(repo, {
-            ...repository, policyId: result.id, policyEpoch: fields.epoch, writers: fields.writers,
-          })
-        }
-        location.reload()
-      }
-    } catch (error) {
-      toast.error(error.message || (create ? 'Could not create repository.' : 'Could not add writer.'))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return <Dialog open={open} onOpenChange={value => { if (!busy) setOpen(value) }}>
-    <DialogTrigger asChild>
-      <Button variant="outline" size="sm">{create ? <><Plus /> New repository</> : <><UserPlus /> Add writer</>}</Button>
-    </DialogTrigger>
-    <DialogContent>
-      <DialogHeader><DialogTitle>{create ? 'New repository' : 'Add writer'}</DialogTitle></DialogHeader>
-      <form className="space-y-4" onSubmit={submit}>
-        {create ? <>
-          <div className="space-y-2"><Label htmlFor="git-repo-name">Name</Label>
-            <Input id="git-repo-name" value={name} onChange={event => setName(event.target.value)} maxLength={120} autoFocus /></div>
-          <div className="space-y-2"><Label htmlFor="git-repo-branch">Default branch</Label>
-            <Input id="git-repo-branch" value={branch} onChange={event => setBranch(event.target.value)} /></div>
-        </> : <div className="space-y-2"><Label htmlFor="git-writer-key">Writer public key</Label>
-          <Input id="git-writer-key" value={writer} onChange={event => setWriter(event.target.value)} autoComplete="off" spellCheck={false} /></div>}
-        <div className="flex justify-end"><Button type="submit" disabled={busy}>
-          {busy ? 'Saving…' : create ? 'Create' : 'Grant access'}
-        </Button></div>
-      </form>
-    </DialogContent>
-  </Dialog>
 }
 
 function RepoLink({ href, current, children }) {

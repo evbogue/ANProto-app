@@ -1,3 +1,4 @@
+import { gitTransportMethod } from '../shared/server/git-read.js'
 import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
@@ -63,8 +64,15 @@ export default defineConfig(({ mode }) => {
     ['/api/private-threads/', '/api/private-inbox/', '/records/sync', '/gossip/heads/v2', '/andfs/blocks', '/api/notifications', '/vapid-public-key', '/api/application', '/sync/status', '/posts']
       .map(path => [path, { target: backend, changeOrigin: true }]),
   )
-  proxy['/api/git'] = { target: gitBackend, changeOrigin: true }
-  proxy['/git/'] = { target: gitBackend, changeOrigin: true }
+  proxy['^/(api/)?git/'] = {
+    target: gitBackend, changeOrigin: true,
+    bypass(request) {
+      const url = new URL(request.url, 'http://localhost')
+      const method = gitTransportMethod(url)
+      if (method !== null) return request.method === method ? undefined : false
+      if (!['GET', 'HEAD'].includes(request.method) || url.pathname.endsWith('/accept-proposal')) return false
+    },
+  }
   proxy['^/media/[A-Za-z0-9_-]{43}$'] = { target: backend, changeOrigin: true }
 
   proxy['/api/media'] = { target: backend, changeOrigin: true }

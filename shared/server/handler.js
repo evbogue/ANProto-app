@@ -6,6 +6,7 @@ import { createAndFsMediaService } from '../andfs_media_server.js'
 import { createApdsRecordStore } from './apds-record-store.js'
 import { createPublicShare } from './public-share.js'
 import { createVideoStills } from './video-still.js'
+import { gitTransportMethod } from './git-read.js'
 import { createStaticHandler } from './static.js'
 
 const workspaceGitRead = /^\/api\/git\/[A-Za-z0-9_-]+\/(overview|tree|blob|refs|commits|commit|diff|compare|bundle)$/
@@ -69,17 +70,17 @@ export function createWorkspaceGitGateway(value) {
         return new Response(null, { status: 307, headers: { location: '/' + target.hash, 'cache-control': 'no-store' } })
       }
     }
-    const gitTransport = /^\/git\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)?\.git\/(?:info\/refs|git-upload-pack|git-receive-pack|anbot-auth)$/.test(url.pathname)
-    const mergeAcceptance = /^\/api\/git\/[A-Za-z0-9_-]{43}\/accept-proposal$/.test(url.pathname)
+    const transport = gitTransportMethod(url)
+    if (transport === false) return new Response(null, { status: 404 })
     const peerRead = /^\/(?:gossip\/heads|posts\/[A-Za-z0-9_-]{43}|blocks\/[A-Za-z0-9_-]+|media\/[A-Za-z0-9_-]{43}\/[A-Za-z0-9_-]{43})$/.test(url.pathname)
-    const peerWrite = ['/gossip', '/git/records'].includes(url.pathname) ? 'POST'
+    const peerWrite = url.pathname === '/gossip' ? 'POST'
       : /^\/uploads\/[A-Za-z0-9_-]{43}\/[A-Za-z0-9_-]{43}$/.test(url.pathname) ? 'PUT' : null
     const peerProfile = url.pathname === '/profiles' && request.method === 'GET'
-    if (gitTransport || mergeAcceptance || peerRead || peerWrite || peerProfile) {
-      const methods = gitTransport || mergeAcceptance ? ['GET', 'POST'] : peerWrite ? [peerWrite] : ['GET', 'HEAD']
+    if (transport || peerRead || peerWrite || peerProfile) {
+      const methods = transport || peerWrite ? [transport || peerWrite] : ['GET', 'HEAD']
       if (!methods.includes(request.method)) return new Response(null, { status: 405, headers: { allow: methods.join(', ') } })
       const headers = new Headers()
-      for (const key of ['authorization', 'content-encoding', 'content-length', 'content-type', 'git-protocol', 'range', 'x-anbot-author']) {
+      for (const key of ['authorization', 'content-encoding', 'content-length', 'content-type', 'git-protocol', 'range']) {
         if (request.headers.has(key)) headers.set(key, request.headers.get(key))
       }
       try {
