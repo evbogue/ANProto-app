@@ -20,7 +20,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: anproto-app/package-lock.json
+          cache-dependency-path: |
+            anproto-app/package-lock.json
+            shared/package-lock.json
+      - run: npm --prefix shared ci --omit=dev
       - run: npm --prefix anproto-app ci
       - run: npm --prefix anproto-app test
       - run: npm --prefix anproto-app run build

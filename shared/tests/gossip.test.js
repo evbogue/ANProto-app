@@ -9,6 +9,8 @@ test('hash requests go to one peer at a time, rotating across the room', async (
   await makeRoom('test-peer', {})
   const room = lastRoom
   assert.ok(room, 'room was created')
+  assert.equal(room.config.appId, 'anproto.com/apds-sync-v1')
+  assert.equal(room.config.password, undefined)
   const hash = 'A'.repeat(44)
   const before = room.sends.hash.length
   sendTry(hash)

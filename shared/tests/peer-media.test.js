@@ -34,14 +34,18 @@ function fakeRoom() {
     sends,
     handlers,
     makeAction(name) {
-      const send = (...args) => { sends.push([name, ...args]); if (name === 'andfs-get') asks.push(args) }
-      const on = handler => { handlers[name] = handler }
-      return [send, on]
+      return {
+        async send(data, { target, metadata } = {}) {
+          const args = metadata === undefined ? [data, target] : [data, target, metadata]
+          sends.push([name, ...args]); if (name === 'andfs-get') asks.push(args)
+        },
+        onMessage(handler) { handlers[name] = handler; return () => { delete handlers[name] } }
+      }
     }
   }
 }
 
-const answer = (room, bytes, peer) => room.handlers['andfs-block'](bytes, peer, { id: idFor(bytes) })
+const answer = (room, bytes, peer) => room.handlers['andfs-block'](bytes, { peerId: peer, metadata: { id: idFor(bytes) } })
 
 test('media asks go to one peer at a time, escalating in rotation', async t => {
   const room = fakeRoom()

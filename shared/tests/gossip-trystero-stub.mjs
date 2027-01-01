@@ -6,13 +6,13 @@ export function joinRoom(config, pubkey) {
   const handlers = {}
   const sends = { hash: [], blob: [] }
   const room = {
-    sends,
-    handlers,
+    config, pubkey, sends, handlers,
     getPeers: () => ({ 'peer-a': {}, 'peer-b': {}, 'peer-c': {} }),
     makeAction(name) {
-      const send = (...args) => { sends[name].push(args) }
-      const on = handler => { handlers[name] = handler }
-      return [send, on]
+      return {
+        async send(data, { target, metadata } = {}) { sends[name].push([data, target, metadata]) },
+        onMessage(handler) { handlers[name] = handler; return () => { delete handlers[name] } }
+      }
     },
     onPeerJoin(handler) { handlers.join = handler },
     onPeerLeave(handler) { handlers.leave = handler },

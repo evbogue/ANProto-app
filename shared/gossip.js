@@ -1,10 +1,11 @@
 import { apds } from 'apds'
-import { joinRoom } from './trystero-torrent.min.js'
+import { joinRoom } from 'trystero'
 import { deliverToRenderers } from './client/runtime/render-delivery.js'
 import { noteReceived, registerNetworkSenders } from './network_queue.js'
 import { isBlockedAuthor } from './moderation.js'
 
 export let chan
+let sendHash, sendBlob
 
 let roomReadyResolver
 const createRoomReady = () => new Promise(resolve => {
@@ -43,8 +44,8 @@ export const sendTry = message => {
     lastHashPeer.delete(message)
     lastHashPeer.set(message, peer)
     if (lastHashPeer.size > maxTrackedHashes) lastHashPeer.delete(lastHashPeer.keys().next().value)
-    room.sendHash(message, [peer])
-  } else room.sendBlob(message, targets)
+    void sendHash(message, { target: [peer] }).catch(() => {})
+  } else void sendBlob(message, { target: targets }).catch(() => {})
 }
 
 export const hasRoom = () => !!chan
@@ -54,30 +55,30 @@ registerNetworkSenders({
   hasGossip: () => enabledPeers(chan).length > 0,
 })
 
-export const makeRoom = async (pubkey, { acceptBlob } = {}) => {
+export const makeRoom = async (pubkey, { acceptBlob, relayConfig, rtcConfig } = {}) => {
   if (pubkey && pubkey.length === 44 && await isBlockedAuthor(pubkey)) {
     return roomReady
   }
   if (!chan) {
-    const room = joinRoom({appId: 'wiredovetestnet', password: 'iajwoiejfaowiejfoiwajfe'}, pubkey)
-    const [ sendHash, onHash ] = room.makeAction('hash')
-    const [ sendBlob, onBlob ] = room.makeAction('blob')
+    const room = joinRoom({ appId: 'anproto.com/apds-sync-v1', ...(relayConfig && { relayConfig }), ...(rtcConfig && { rtcConfig }) }, pubkey)
+    const hashAction = room.makeAction('hash')
+    const blobAction = room.makeAction('blob')
 
-    room.sendHash = sendHash
-    room.sendBlob = sendBlob
+    sendHash = (...args) => hashAction.send(...args)
+    sendBlob = (...args) => blobAction.send(...args)
 
-    onHash(async (hash, id) => {
-      if (!canSync(room, id)) return
+    hashAction.onMessage(async (hash, { peerId: id }) => {
+      if (typeof hash !== 'string' || hash.length !== 44 || !canSync(room, id)) return
       const get = await apds.get(hash)
       if (!canSync(room, id)) return
-      if (get) { sendBlob(get, id)}
+      if (get) await blobAction.send(get, { target: id }).catch(() => {})
       const latest = await apds.getLatest(hash)
       if (!canSync(room, id)) return
-      if (latest?.sig) { sendBlob(latest.sig, id) }
+      if (latest?.sig) await blobAction.send(latest.sig, { target: id }).catch(() => {})
     }) 
 
-    onBlob(async (blob, id) => {
-      if (!canSync(room, id) || (acceptBlob && !await acceptBlob(blob))) return
+    blobAction.onMessage(async (blob, { peerId: id }) => {
+      if (typeof blob !== 'string' || !canSync(room, id) || (acceptBlob && !await acceptBlob(blob))) return
       noteReceived(blob)
       const author = blob.substring(0, 44)
       if (await isBlockedAuthor(author) || !canSync(room, id)) { return }
@@ -88,20 +89,20 @@ export const makeRoom = async (pubkey, { acceptBlob } = {}) => {
       await deliverToRenderers('blob', blob, 'gossip')
     })
 
-    room.onPeerJoin(async (id) => {
+    room.onPeerJoin(async ({ peerId: id }) => {
       if (!canSync(room, id)) return
       const latest = await apds.getLatest(await apds.pubkey())
       if (!canSync(room, id)) return
       if (latest?.hash) {
-        sendHash(latest.hash, id)
+        await hashAction.send(latest.hash, { target: id }).catch(() => {})
       } else if (latest?.sig) {
         const sigHash = await apds.hash(latest.sig)
         if (!canSync(room, id)) return
-        sendHash(sigHash, id)
+        await hashAction.send(sigHash, { target: id }).catch(() => {})
       }
     })
 
-    room.onPeerLeave(id => {
+    room.onPeerLeave(({ peerId: id }) => {
       pausedPeers.delete(id)
     })
 
@@ -115,6 +116,7 @@ export const makeRoom = async (pubkey, { acceptBlob } = {}) => {
 export const stopRoom = async () => {
   const previous = chan
   chan = null
+  sendHash = sendBlob = undefined
   pausedPeers.clear()
   lastHashPeer.clear()
   nextPeer = 0

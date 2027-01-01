@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "qrcode-generator": "2.0.4",
+    "trystero": "0.27.1",
     "web-push": "3.6.7"
   }
 }

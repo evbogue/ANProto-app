@@ -86,7 +86,7 @@ export default defineConfig(({ mode }) => {
 
   const transportFiles = [
     'websocket.js', 'gossip.js', 'network_queue.js', 'moderation.js',
-    'adaptive_concurrency.js', 'perf.js', 'trystero-torrent.min.js', 'anproto_blob.js',
+    'adaptive_concurrency.js', 'perf.js', 'anproto_blob.js',
   ]
 
   return {

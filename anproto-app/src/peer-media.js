@@ -19,8 +19,8 @@ export function setMediaRelay(url, enabled) {
 }
 
 export function attachMediaRoom(room, peers, options = {}) {
-  const [ask, onAsk] = room.makeAction('andfs-get')
-  const [send, onBlock] = room.makeAction('andfs-block')
+  const ask = room.makeAction('andfs-get')
+  const send = room.makeAction('andfs-block')
   const pending = new Map()
   const serving = new Map()
   let transfers = 0
@@ -65,7 +65,7 @@ export function attachMediaRoom(room, peers, options = {}) {
         if (!peer) return
         entry.asked.add(peer)
         entry.stepTimer = setTimeout(askNext, stepMs)
-        void Promise.resolve().then(() => ask(id, [peer])).catch(() => settle())
+        void Promise.resolve().then(() => ask.send(id, { target: [peer] })).catch(() => settle())
       }
       entry.deadline = setTimeout(() => settle(), timeoutMs)
       pending.set(id, entry)
@@ -73,14 +73,14 @@ export function attachMediaRoom(room, peers, options = {}) {
       return promise
     },
   }
-  onAsk(async (id, peer) => {
+  const unsubscribeAsk = ask.onMessage(async (id, { peerId: peer }) => {
     const active = serving.get(peer) || 0
     if (!validHash(id) || !peers().includes(peer) || transfers >= slots || active >= 2) return
     serving.set(peer, active + 1)
     transfers++
     try {
       const bytes = await previewMediaStore.get(id).catch(() => null) || await mediaLibrary.get(id)
-      if (bytes && roomTransport === transport && peers().includes(peer)) await send(bytes, peer, { id })
+      if (bytes && roomTransport === transport && peers().includes(peer)) await send.send(bytes, { target: peer, metadata: { id } })
     } catch {
       // Missing blocks are left for other peers or sources.
     } finally {
@@ -90,7 +90,7 @@ export function attachMediaRoom(room, peers, options = {}) {
       else serving.delete(peer)
     }
   })
-  onBlock(async (data, peer, meta) => {
+  const unsubscribeBlock = send.onMessage(async (data, { peerId: peer, metadata: meta }) => {
     const id = meta?.id
     const entry = pending.get(id)
     if (!entry || !peers().includes(peer)) return
@@ -100,6 +100,8 @@ export function attachMediaRoom(room, peers, options = {}) {
   })
   roomTransport = transport
   return () => {
+    unsubscribeAsk()
+    unsubscribeBlock()
     if (roomTransport === transport) roomTransport = undefined
     for (const entry of pending.values()) entry.settle()
   }

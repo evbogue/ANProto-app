@@ -4,7 +4,7 @@
 // import resolves normally.
 const stubs = {
   apds: './gossip-apds-stub.mjs',
-  './trystero-torrent.min.js': './gossip-trystero-stub.mjs',
+  trystero: './gossip-trystero-stub.mjs',
   './moderation.js': './gossip-moderation-stub.mjs'
 }
 

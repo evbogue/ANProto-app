@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<script type="module">
+import { apds } from 'apds'
+import { makeRoom, getPeers, sendTry, stopRoom } from '../gossip.js'
+const relay = new URL(location.href).searchParams.get('relay')
+const room = new URL(location.href).searchParams.get('room')
+await makeRoom(room, { acceptBlob: async () => true,
+  relayConfig: { urls: [relay], redundancy: 1 }, rtcConfig: { iceServers: [] } })
+globalThis.transport = { getPeers, sendTry, stopRoom, received: apds.received }
+</script>
