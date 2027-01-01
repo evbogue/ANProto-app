@@ -39,7 +39,7 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
     const controller = new AbortController()
     const widget = createProfileEditor({
       ...initial, ...initial.draft, draftPhoto: photo.current, mediaOptions, helpOnDemand: true,
-      inline: !firstPost, hasBackground: isProfileBackground(initial.background), draftBackground: backgroundPhoto.current,
+      inline: !firstPost, imageRef: initial.image, backgroundRef: initial.background, hasBackground: isProfileBackground(initial.background), draftBackground: backgroundPhoto.current,
       onLinkRowsChange: captureDraft,
       onBackgroundChange(data, file, { original, crop, removed }) {
         backgroundPhoto.current = removed ? { removed: true } : { data, file, original, crop }

@@ -45,7 +45,16 @@
 .photo-crop-dialog .photo-crop-stage { @apply mx-auto aspect-square w-full max-w-72 touch-none; }
 .photo-crop-dialog cropper-canvas { width: 100%; height: 100%; }
 .photo-crop-dialog .photo-crop-preview { @apply mx-auto my-2 size-20 rounded-full; }
-.photo-crop-dialog .photo-crop-controls { @apply grid grid-cols-2 gap-3; }
+.photo-crop-dialog .photo-crop-controls { @apply grid gap-3; }
+.photo-crop-dialog .photo-crop-zoom-row { @apply grid grid-cols-[2.5rem_minmax(0,1fr)_2.5rem] items-end gap-2; }
+.photo-crop-dialog .photo-crop-step { @apply grid size-10 place-items-center p-0 text-lg; }
+.photo-crop-dialog .photo-crop-label { @apply flex justify-between gap-2 text-sm font-medium; }
+.photo-crop-dialog .photo-crop-value { @apply tabular-nums text-muted-foreground; }
+.photo-crop-dialog :is(.photo-crop-zoom,.photo-crop-angle) { @apply grid min-w-0 gap-1; }
+.photo-crop-dialog input[type=range] { @apply h-8 cursor-pointer; accent-color:var(--foreground); }
+.photo-crop-dialog .photo-crop-position-hint { @apply my-2 text-center text-xs text-muted-foreground; }
+.photo-crop-dialog .photo-crop-stage { @apply cursor-grab overflow-hidden rounded-lg; box-shadow:0 0 0 1px var(--border); }
+.photo-crop-dialog .photo-crop-stage:active { @apply cursor-grabbing; }
 .photo-crop-dialog input { @apply w-full; }
 .photo-crop-dialog .profile-actions { @apply mt-2 flex flex-wrap gap-2; }
 .photo-crop-dialog .photo-crop-confirm { @apply sticky bottom-0 bg-background py-2; }

@@ -14,3 +14,9 @@ Cancel decision. The cover crop is 3:1, capped at 1280 pixels wide; avatar crops
 remain square and capped at 256 pixels. Both variants use the same verified
 media delivery path. A profile without a cover retains its original compact
 header. Static profiles use the same cover geometry and avatar overlap.
+
+The framing control opens the original (or the verified existing AndFS image
+when no original is recorded). Drag or use the arrow keys to position the
+image, pinch or use the zoom slider and +/- controls to scale, and optionally
+rotate. The visible crop is staged until Save profile; reopening restores the
+saved scale and position instead of recropping the already-cropped file.
