@@ -14,7 +14,7 @@ when serving notifications and feed rows under Node. No browser imports change.
 ## Shared APDS record sync reader
 
 `record-sync.js` is copied byte-for-byte from APDS commit
-`785ff11aaddf3d68f7539afc59fa6e3f46d28729`, `lib/record-sync.js`.
+`85c40b0d71ff58354269b7c94d26f396eef0c96e`, `lib/record-sync.js`.
 Keep the two copies synchronized; this contains the common HTTP inventory,
 opaque cursor, and eight-envelope batch reader. Each consumer independently
 verifies signatures and content hashes before admission.

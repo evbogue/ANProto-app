@@ -22,15 +22,26 @@ async function syncRecords(repo) {
   // This repo filter is just a selection of the ordinary record inventory.
   // Keep the verified index and its cursor together; on a reset replay the
   // scope before exposing the new snapshot.
-  const saved = await store.get('record-sync:' + repo)
-  let records = new Map(saved?.records || await store.get('records:' + repo) || [])
-  let cursor = saved?.cursor
-  for (;;) {
-    const page = await readRecordSyncPage(async params => {
-      const response = await fetch('/records/sync?' + params, { signal: AbortSignal.timeout(5000), cache: 'no-store' })
+  // An interrupted sync resumes from its last complete page, kept under a
+  // separate key that readers never see.
+  const partialKey = 'record-sync-partial:' + repo
+  const saved = await store.get(partialKey) || await store.get('record-sync:' + repo)
+  const records = new Map(saved?.records || await store.get('records:' + repo) || [])
+  const readPage = cursor => {
+    const page = readRecordSyncPage(async params => {
+      const response = await fetch('/records/sync?' + params, { signal: AbortSignal.timeout(15000), cache: 'no-store' })
       if (!response.ok) throw pending()
       return response.json()
-    }, cursor, { repo })
+    }, cursor, { repo, parallel: 6 })
+    // A prefetched page can fail before the loop awaits it.
+    page.catch(() => {})
+    return page
+  }
+  let next = readPage(saved?.cursor)
+  let cursor
+  for (;;) {
+    const page = await next
+    if (page.more) next = readPage(page.cursor)
     for (const envelope of page.records) {
       if (!/^type: git-(repo|update|writers)$/m.test(envelope.content)) continue
       const record = await protocol.verify(envelope.signature, envelope.content).catch(() => null)
@@ -41,9 +52,14 @@ async function syncRecords(repo) {
     }
     cursor = page.cursor
     if (!page.more) break
+    await store.set(partialKey, { records, cursor })
   }
-  if (!records.has(canonical(repo))) throw pending()
+  if (!records.has(canonical(repo))) {
+    await store.delete(partialKey)
+    throw pending()
+  }
   await store.set('record-sync:' + repo, { records, cursor })
+  await store.delete(partialKey)
 }
 
 function refresh(repo) {
