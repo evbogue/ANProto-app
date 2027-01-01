@@ -23,7 +23,9 @@ const RepositoryPreview = lazy(() => import('./RepositoryPreview').then(module =
 export function Repository({ hash, onDiscuss }) {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState(null)
+  const [download, setDownload] = useState(null)
   useEffect(() => {
+    setDownload(null)
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120000)])
     async function load() {
@@ -50,7 +52,21 @@ export function Repository({ hash, onDiscuss }) {
             setResult(cached)
           }
         }
-        const data = await readBrowserGit(request, { signal })
+        let percent
+        const data = await readBrowserGit(request, {
+          signal,
+          onVersion(data) {
+            if (controller.signal.aborted) return
+            cached = { hash, attempt, request, data, cached: true }
+            setResult(cached)
+          },
+          onBytes(received, size) {
+            const next = Math.floor(received / size * 100)
+            if (size < 1048576 || next === percent || controller.signal.aborted) return
+            percent = next
+            setDownload({ hash, percent, size })
+          },
+        })
         if (!controller.signal.aborted) setResult({ hash, attempt, data, request })
       } catch (error) {
         if (controller.signal.aborted) return
@@ -118,7 +134,12 @@ export function Repository({ hash, onDiscuss }) {
         {!data && repositoryControls}
       </CardHeader>
       <CardContent className="min-w-0 space-y-3">
-        {loading && !pending && <p role="status" className="text-muted-foreground">{data ? 'Refreshing repository…' : 'Loading repository…'}</p>}
+        {loading && !pending && <p className="text-muted-foreground">
+          <span role="status">{data?.behind ? `Showing a verified version, ${data.behind} ${data.behind === 1 ? 'push' : 'pushes'} behind. Getting newer commits…`
+            : data ? 'Checking for newer commits…' : 'Loading repository…'}</span>
+          {download?.hash === hash && download.percent < 100 &&
+            <span> {download.percent}% of {Math.ceil(download.size / 1048576)} MB</span>}
+        </p>}
         {pending && <div role="status" className="space-y-1 rounded-lg border p-3 text-sm">
           <p className="font-medium">{request?.rev
             ? 'We couldn’t find the Git data for this revision.'
