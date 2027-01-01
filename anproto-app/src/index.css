@@ -223,26 +223,12 @@
     max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
 }
 
-:is([data-slot="sheet-content"], [data-slot="sidebar"][data-mobile="true"]) {
-  --preview-sheet-top: var(--preview-viewport-top, 0px);
-  --preview-sheet-height: var(--preview-viewport-height, 100dvh);
-  max-height: var(--preview-sheet-height);
-  overflow-y: auto;
-}
-
-:is([data-slot="sheet-content"], [data-slot="sidebar"][data-mobile="true"]):where([data-side="top"], [data-side="left"], [data-side="right"]) {
-  top: var(--preview-sheet-top);
-}
-
 :is([data-slot="sheet-content"], [data-slot="sidebar"][data-mobile="true"]):where([data-side="left"], [data-side="right"]) {
+  top: var(--preview-viewport-top, 0px);
   bottom: auto;
-  height: var(--preview-sheet-height);
-}
-
-:is([data-slot="sheet-content"], [data-slot="sidebar"][data-mobile="true"])[data-side="bottom"] {
-  top: calc(var(--preview-sheet-top) + var(--preview-sheet-height));
-  bottom: auto;
-  translate: 0 -100%;
+  height: var(--preview-viewport-height, 100dvh);
+  max-height: var(--preview-viewport-height, 100dvh);
+  overflow-y: auto;
 }
 
 /* The new-post modal has a compact, shared author header; its scrollable

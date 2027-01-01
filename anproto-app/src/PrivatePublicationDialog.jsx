@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { Checkbox } from '@/components/ui/checkbox'
+import { NativeSelect } from '@/components/ui/native-select'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { HelpPopover } from './HelpPopover'
@@ -103,12 +105,12 @@ export function PrivatePublicationDialog({ thread, message, document, author, na
       {published ? <Button asChild><a href={permalinkHref(published)}>View public post</a></Button> : <>
         {newPreview && !thread.model.draftBaselineAt && versions.length > 1 && <label className="space-y-1 text-sm">
           <span>Version</span>
-          <select className="block w-full rounded-md border bg-background p-2" value={revision}
+          <NativeSelect wrapperClassName="w-full" value={revision}
             onChange={event => setRevision(event.target.value)} disabled={busy}>
             {[...versions].reverse().map(row => <option key={row.id} value={row.id}>
               {row.id === head ? 'Current' : row.id === message.id ? 'Original' : new Date(row.timestamp).toLocaleString()} · {nameFor(row.author)}
             </option>)}
-          </select>
+          </NativeSelect>
         </label>}
         {draftText && <div className="space-y-2 rounded-md border p-3">
           <p className="text-sm font-medium">{nameFor(message.author)}{credits?.length ? ' with ' + credits.map(credit => credit.name).join(', ') : ''}</p>
@@ -119,8 +121,8 @@ export function PrivatePublicationDialog({ thread, message, document, author, na
         {newPreview && creditable.length > 0 && <fieldset className="space-y-1 text-sm" disabled={busy}>
           <legend className="font-medium">Public credits</legend>
           {creditable.map(key => <label className="flex items-center gap-2" key={key}>
-            <input type="checkbox" checked={credited.includes(key)} onChange={event =>
-              setCredited(event.target.checked ? [...credited, key] : credited.filter(value => value !== key))} />
+            <Checkbox checked={credited.includes(key)} disabled={busy} onCheckedChange={checked =>
+              setCredited(checked === true ? [...credited, key] : credited.filter(value => value !== key))} />
             {nameFor(key)}
           </label>)}
         </fieldset>}

@@ -72,6 +72,10 @@ try {
     })
     await page.goto(origin + '/')
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    const appearance = page.getByRole('combobox', { name: 'Appearance' })
+    assert.equal(await appearance.inputValue(), 'dark')
+    await appearance.selectOption('monokai')
+    await page.locator('html.monokai').waitFor()
     await page.getByRole('button', { name: 'Delete local data' }).click()
     await page.getByRole('button', { name: 'Confirm deletion' }).click()
     if (blocked) {

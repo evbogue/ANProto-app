@@ -373,6 +373,11 @@ try {
 
         await revised.getByRole('button', { name: 'More private message actions' }).click()
         await page.getByRole('menuitem', { name: 'Prepare to publish' }).click()
+        const credit = page.getByRole('group', { name: 'Public credits' }).getByRole('checkbox')
+        await credit.press('Space')
+        assert.equal(await credit.isChecked(), false)
+        await credit.press('Space')
+        assert.equal(await credit.isChecked(), true)
         await page.getByRole('button', { name: 'Request sign-off', exact: true }).click()
         const ownerReview = page.getByRole('dialog', { name: 'Publication review' })
         await ownerReview.getByText(/Awaiting sign-off/).waitFor()

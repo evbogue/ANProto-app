@@ -42,6 +42,16 @@ async function store(author) {
   }
 }
 const titleOf = (t) => t.peerName || 'Private conversation'
+const isAvailableConversation = t => t?.kind === 'conversation' && t.ready && !t.left && !t.blockedEpoch
+
+async function* listedConversations(db) {
+  const legacyDraft = await db.get('local', 'private-drafts')
+  for (const id of await db.keys()) {
+    const t = await db.get('threads', id)
+    if (t?.kind === 'conversation' && !t.personalDraft && id !== legacyDraft) yield [id, t]
+  }
+}
+
 export function othersIn(t, author) {
   const others = new Set([t.model.owner, ...Object.keys(t.model.roles), ...Object.keys(t.adding || {})])
   others.delete(author)
@@ -97,11 +107,8 @@ export async function syncPrivateThreads(author) {
 async function privatePushRooms(author) {
   return withThread(author, async (_api, db, _keys, { client }) => {
     const rooms = []
-    const legacyDraft = await db.get('local', 'private-drafts')
-    for (const id of await db.keys()) {
-      const t = await db.get('threads', id)
-      if (t?.kind !== 'conversation' || t.personalDraft || id === legacyDraft || t.model.draftWorkspace ||
-          !t.ready || t.left || t.blockedEpoch || !enrolled(t.model, clientKey(client)) ||
+    for await (const [id, t] of listedConversations(db)) {
+      if (t.model.draftWorkspace || !isAvailableConversation(t) || !enrolled(t.model, clientKey(client)) ||
           new URL(t.origin || location.origin).origin !== location.origin) continue
       rooms.push({ id, token: t.token, member: await sha256(t.token + '\n' + author) })
     }
@@ -133,10 +140,7 @@ export async function privateThreads(author) {
   const db = await store(author)
   try {
     const summaries = []
-    const legacyDraft = await db.get('local', 'private-drafts')
-    for (const id of await db.keys()) {
-      const t = await db.get('threads', id)
-      if (!t || t.kind !== 'conversation' || t.personalDraft || id === legacyDraft) continue
+    for await (const [id, t] of listedConversations(db)) {
       const others = othersIn(t, author)
       const root = t.model.draftWorkspace && t.model.messages.find(message => message.author === t.model.owner)
       const draftTitle = root && (privateDocument(t.model, root).current?.parsed.body || root.text).trim().split('\n')[0]
@@ -1001,7 +1005,7 @@ const historyWelcomeLifetime = 30 * 86400_000
 async function receiveDeviceHistory(api, db, room, author) {
   for (const [batch, entry] of Object.entries(room.model.historyInbox)) {
     const target = await db.get('threads', entry.thread)
-    if (!target?.ready || target.kind !== 'conversation' || target.left || target.blockedEpoch) continue
+    if (!isAvailableConversation(target)) continue
     const unread = unreadIn(target, author)
     if (mergeHistory(target.model, entry)) {
       target.seen = Math.max(0, target.model.count - unread)
@@ -1021,7 +1025,7 @@ async function receiveDeviceHistory(api, db, room, author) {
 
 async function sendDeviceHistory(api, db, room, conversations, device) {
   for (const target of conversations) {
-    if (!target.ready || target.left || target.blockedEpoch || !enrolled(target.model, room.historyPeer)) continue
+    if (!isAvailableConversation(target) || !enrolled(target.model, room.historyPeer)) continue
     const marker = 'history-confirmed:' + device + ':' + target.id
     // A receipt covers one batch. Older messages may arrive after a reply.
     const batches = historyBatches(target.model)
@@ -1065,7 +1069,7 @@ async function syncDeviceHistory(api, db, author, host, activity, self) {
     if (info.author !== author || !enrolled(activity.model, key)) continue
     const device = await sha256(key)
     if (device === self || activity.model.authorized?.[device]?.on !== true ||
-        !conversations.some(t => t.ready && !t.left && !t.blockedEpoch && enrolled(t.model, key) && t.model.messages.length)) continue
+        !conversations.some(t => isAvailableConversation(t) && enrolled(t.model, key) && t.model.messages.length)) continue
     let room = outgoing.get(key)
     if (room) room = await api.sync(room.id)
     const replied = room && Object.values(room.logs).some(log => log.key === key)

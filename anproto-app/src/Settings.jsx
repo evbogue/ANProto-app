@@ -3,6 +3,7 @@ import { Settings as SettingsIcon } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { NativeSelect } from '@/components/ui/native-select'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { PrivateMessagesSetting } from './PrivateMessagesSetting'
@@ -46,13 +47,12 @@ export function Settings({ theme, setTheme, identity, name, open, onOpenChange, 
         </DialogHeader>
         <Field orientation="horizontal" className="items-center justify-between">
           <FieldLabel htmlFor="theme">Appearance</FieldLabel>
-          <select id="theme" value={theme} onChange={event => setTheme(event.target.value)}
-            className="rounded-md border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+          <NativeSelect id="theme" value={theme} onChange={event => setTheme(event.target.value)}>
             <option value="system">System</option>
             <option value="light">Light</option>
             <option value="dark">Dark</option>
             <option value="monokai">Soft Monokai</option>
-          </select>
+          </NativeSelect>
         </Field>
         {identity && <PrivateMessagesSetting key={identity} author={identity} name={name} />}
         <div className="space-y-3 border-t pt-4">
