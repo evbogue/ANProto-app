@@ -1,5 +1,4 @@
 .repo-page { --card-spacing: clamp(.75rem, 2vw, 1.5rem); gap: .65rem; }
-.repo-actions { margin-inline-start: auto; }
 .repo-actions[open] { flex-basis: 100%; }
 .repo-tabs a { min-height: 2.25rem; border-radius: 0; }
 .repo-tabs a[aria-current] { background: transparent; box-shadow: inset 0 -2px currentColor; }

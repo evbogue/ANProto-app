@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import './repository-diff.css'
 import './repository-layout.css'
-import { File, Folder, GitCommitHorizontal, RefreshCw } from 'lucide-react'
+import { CircleHelp, File, Folder, GitCommitHorizontal, HardDrive, Network, RefreshCw, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { copyText } from './copy-text'
 import { Input } from '@/components/ui/input'
@@ -15,7 +15,7 @@ import { readWorkspaceSelection } from '../../shared/client/runtime/workspace-gi
 import { localWorkspaceSelection, readBrowserGit } from './local-git'
 import { RepositoryDownload } from './RepositoryDownload'
 import { gitHref, parseGitRoute } from './git-route.js'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { hash as blockHash, parseManifest, validHash } from '../../shared/vendor/andfs/core.js'
 import { fetchSiteRecord } from './social'
 
@@ -61,6 +61,11 @@ export function Repository({ hash, onDiscuss }) {
           onVersion(data) {
             if (controller.signal.aborted) return
             cached = { hash, attempt, request, data, cached: true }
+            setResult(cached)
+          },
+          onPreview(data) {
+            if (controller.signal.aborted || request.kind !== 'commit' || !data.details || !Array.isArray(data.files)) return
+            cached = { hash, attempt, request, data, cached: true, partial: true }
             setResult(cached)
           },
           onProgress(progress) {
@@ -149,7 +154,8 @@ export function Repository({ hash, onDiscuss }) {
       </CardHeader>
       <CardContent className="min-w-0 space-y-3">
         {loading && !pending && <p className="text-muted-foreground">
-          <span role="status">{data?.behind ? `Showing a verified version, ${data.behind} ${data.behind === 1 ? 'push' : 'pushes'} behind. Getting newer commits…`
+          <span role="status">{current?.partial ? 'Commit verified. Counting changed lines…'
+            : data?.behind ? `Showing a verified version, ${data.behind} ${data.behind === 1 ? 'push' : 'pushes'} behind. Getting newer commits…`
             : data ? 'Checking for newer commits…' : preview?.commit ? 'Loading commit ' + preview.commit.slice(0, 12) + '…' : 'Loading repository…'}</span>
           {!data && download?.hash === hash && download.progress.records && <span> {download.progress.records} signed records read</span>}
         </p>}
@@ -172,7 +178,10 @@ export function Repository({ hash, onDiscuss }) {
                   aria-label={'Permalink at commit ' + revision}>{revision.slice(0, 12)}</a>
               </>}
               {(request.rev || !filesActive) && <RepoLink href={href('overview')}>Latest files</RepoLink>}
-              <CloneCommands repo={request.repo} httpsUrl={cloneUrl} />
+              <div className="ms-auto flex min-w-0 items-start gap-1">
+                <CloneCommands repo={request.repo} httpsUrl={cloneUrl} />
+                <GitHelp />
+              </div>
               <details className="repo-actions">
                 <summary className="w-fit cursor-pointer rounded-md border px-3 py-1 text-sm font-medium">Repository actions</summary>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -427,12 +436,37 @@ function CopyValue({ label, value }) {
   </>
 }
 
+function GitHelp() {
+  return <Dialog>
+    <DialogTrigger asChild>
+      <Button variant="ghost" size="icon" className="rounded-full text-muted-foreground"
+        aria-label="How ANProto Git works" title="How ANProto Git works"><CircleHelp /></Button>
+    </DialogTrigger>
+    <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
+      <DialogHeader>
+        <DialogTitle>Git over ANProto</DialogTitle>
+        <DialogDescription>One push publishes your code and shares the update in the feed.</DialogDescription>
+      </DialogHeader>
+      <ul className="space-y-4 text-sm">
+        {[
+          [ShieldCheck, 'See who pushed', 'Your browser checks the signature and the repository’s writer permissions. The person who pushed can be different from the Git author.'],
+          [Network, 'Follow the same repo across peers', 'Peers share signed updates and Git data. The repository hash stays the same wherever you find it.'],
+          [HardDrive, 'Keep a copy', 'Clone with HTTPS using ordinary Git, or use anproto:// with git-remote-anproto to fetch from peers. A local clone lets you keep working offline.'],
+        ].map(([Icon, title, text]) => <li key={title} className="flex gap-3">
+          <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <div><h3 className="font-medium">{title}</h3><p className="mt-1 leading-relaxed text-muted-foreground">{text}</p></div>
+        </li>)}
+      </ul>
+    </DialogContent>
+  </Dialog>
+}
+
 function CloneCommands({ repo, httpsUrl }) {
   const commands = [
     ['ANProto', 'git clone anproto://' + repo],
     [new URL(httpsUrl).protocol === 'https:' ? 'HTTPS' : 'HTTP', 'git clone ' + httpsUrl],
   ]
-  return <details className="repo-actions">
+  return <details className="min-w-0">
     <summary className="w-fit cursor-pointer rounded-md border px-3 py-1 text-sm font-medium">Clone</summary>
     <div className="mt-2 space-y-3 rounded-lg border p-3">
       {commands.map(([label, command]) => <div key={label} className="space-y-1">
@@ -557,9 +591,12 @@ function diffRows(text) {
   })
 }
 
-function UnifiedDiff({ path, text }) {
+function UnifiedDiff({ path, text, inline }) {
+  // The surrounding file summary already identifies both sides of an inline patch.
+  const start = inline ? text.search(/^@@ -[0-9]/m) : -1
+  if (inline && start === -1 && !text.includes('@@')) return <p>No text changes.</p>
   return <div className="git-diff" role="region" tabIndex={0} aria-label={'Diff for ' + path}>
-    {diffRows(text).map(({ line, style, before, after, marker }, index) => style
+    {diffRows(start > 0 ? text.slice(start) : text).map(({ line, style, before, after, marker }, index) => style
       ? <div key={index} className={style}>{line}</div>
       : <div key={index} className="git-diff-line" data-change={marker}>
         <span className="git-line-number" aria-hidden="true">{before}</span>
@@ -570,6 +607,7 @@ function UnifiedDiff({ path, text }) {
 }
 
 function ChangeCounts({ file }) {
+  if (file.pendingCounts) return <span>Counting lines…</span>
   if (file.diffLimited) return <span>Diff limited</span>
   if (file.binary) return <span>Binary</span>
   return <span className="inline-flex gap-2 font-mono tabular-nums">
@@ -582,7 +620,7 @@ function Patch({ data, showHeading = true }) {
   return <section className="space-y-2">
     {showHeading && <h2 className="break-all font-semibold">{data.path}</h2>}
     {data.patch?.truncated && <p className="text-sm text-muted-foreground">Showing the beginning of this diff.</p>}
-    {data.patch?.text ? <UnifiedDiff path={data.path} text={data.patch.text} />
+    {data.patch?.text ? <UnifiedDiff inline={!showHeading} path={data.path} text={data.patch.text} />
       : <p>{data.file.diffLimited ? 'Diff exceeds the browser preview limit.' : data.file.binary ? 'Binary file changed.' : 'No text changes.'}</p>}
   </section>
 }
@@ -590,7 +628,7 @@ function Patch({ data, showHeading = true }) {
 function InlineCommitDiff({ repo, commit, file, href }) {
   const [patch, setPatch] = useState(null)
   useEffect(() => {
-    if (file.binary || file.diffLimited) return
+    if (file.binary || file.diffLimited || file.patch) return
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)])
     readBrowserGit({ repo, kind: 'diff', path: file.path, rev: commit }, { signal })
@@ -602,11 +640,12 @@ function InlineCommitDiff({ repo, commit, file, href }) {
         if (!controller.signal.aborted) setPatch({ error: true })
       })
     return () => controller.abort()
-  }, [repo, commit, file.path, file.binary, file.diffLimited])
+  }, [repo, commit, file.path, file.binary, file.diffLimited, file.patch])
 
   return <div className="space-y-2 border-t p-3">
     {file.diffLimited ? <p>Diff exceeds the browser preview limit.</p>
       : file.binary ? <p>Binary file changed.</p>
+      : file.patch ? <Patch data={{ file, path: file.path, patch: file.patch }} showHeading={false} />
       : patch?.data ? <Patch data={patch.data} showHeading={false} />
         : <p role="status" className="text-sm text-muted-foreground">{patch?.error ? 'Diff unavailable.' : 'Loading diff…'}</p>}
     <RepoLink href={href}>Open file diff</RepoLink>
@@ -623,7 +662,9 @@ function CommitFile({ file, repo, commit, href, initiallyOpen }) {
         {file.status} · <ChangeCounts file={file} />
       </span>
     </summary>
-    {open && <InlineCommitDiff repo={repo} commit={commit} file={file} href={href} />}
+    {open && (file.pendingCounts
+      ? <p role="status" className="border-t p-3 text-sm text-muted-foreground">Preparing diff…</p>
+      : <InlineCommitDiff repo={repo} commit={commit} file={file} href={href} />)}
   </details>
 }
 

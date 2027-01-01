@@ -4,7 +4,9 @@ import { gitRepositoryDisplayName, gitStore as store } from './git-records'
 import { hash, parseManifest, validHash } from '../../shared/vendor/andfs/core.js'
 import { protocol } from './social'
 import { trackBundles } from './git-download-progress.js'
-import { directoryPage, fileDiff, preview } from './git-view-data.js'
+import { directoryPage, preview } from './git-view-data.js'
+import { commitCandidates, countChanges } from './git-read-plan.js'
+import { readFileDiff } from './git-diff-client.js'
 import { readRecordSyncPage } from '../../shared/vendor/apds/record-sync.js'
 
 // isomorphic-git uses Buffer in its browser build.
@@ -351,9 +353,10 @@ const summarize = ({ oid, commit }) => ({
   parents: commit.parent,
 })
 
-async function changes(options, base, head) {
-  return git.walk({ ...options, trees: [base, head].filter(Boolean).map(ref => git.TREE({ ref })),
+async function changes(options, base, head, onPreview, signal) {
+  const jobs = await git.walk({ ...options, trees: [base, head].filter(Boolean).map(ref => git.TREE({ ref })),
     async map(path, entries) {
+      signal?.throwIfAborted()
       if (path === '.') return
       const [before, after] = base ? entries : [null, entries[0]]
       const previousMode = await before?.mode()
@@ -362,19 +365,21 @@ async function changes(options, base, head) {
       const oldType = await before?.type()
       const newType = await after?.type()
       if (oldType === 'tree' || newType === 'tree') return
-      const previous = oldType === 'blob' ? await before.content() : null
-      const current = newType === 'blob' ? await after.content() : null
       return {
         path,
         newMode: currentMode?.toString(8) ?? '000000',
         status: previousMode === undefined ? 'A' : currentMode === undefined ? 'D' : 'M',
-        ...fileDiff(path, previous, current, false),
+        readContent: async () => [
+          oldType === 'blob' ? await before.content() : null,
+          newType === 'blob' ? await after.content() : null,
+        ],
       }
     },
   })
+  return countChanges(jobs, readFileDiff, onPreview, signal)
 }
 
-async function pathDiff(options, base, head, path) {
+async function pathDiff(options, base, head, path, signal) {
   const parts = path.split('/')
   const filename = parts.pop()
   async function find(oid) {
@@ -390,12 +395,11 @@ async function pathDiff(options, base, head, path) {
   const [before, after] = await Promise.all([find(base), find(head)])
   if (before?.oid === after?.oid && before?.mode === after?.mode) throw missing()
   const content = async entry => entry?.type === 'blob' ? (await git.readBlob({ ...options, oid: entry.oid })).blob : null
-  const [previous, current] = await Promise.all([content(before), content(after)])
   return {
     path,
     newMode: after?.mode ?? '000000',
     status: !before ? 'A' : !after ? 'D' : 'M',
-    ...fileDiff(path, previous, current, true),
+    ...await readFileDiff(path, () => Promise.all([content(before), content(after)]), true, signal),
   }
 }
 
@@ -422,7 +426,7 @@ export async function readBrowserGit(request, options) {
 
 // onVersion receives older verified versions of an unpinned page while newer
 // bundles download. onProgress reports which pieces of each push are saved.
-async function readRepository(request, { signal, localOnly = false, onVersion, onProgress, onHeader } = {}) {
+async function readRepository(request, { signal, localOnly = false, onVersion, onProgress, onHeader, onPreview } = {}) {
   const { repo, kind, path = '' } = request
   if (!repoPattern.test(repo)) throw missing()
   const repoId = canonical(repo)
@@ -512,7 +516,7 @@ async function readRepository(request, { signal, localOnly = false, onVersion, o
       }
       // Newer records may name this commit. Read them before any bundle.
       if (!exact.length && !localOnly && !request.synced) throw pending()
-      for (const entry of new Set([...heads, ...exact])) {
+      for (const entry of kind === 'compare' ? new Set([...heads, ...exact]) : commitCandidates(heads, exact, verified)) {
         if (searched.has(entry.id)) continue
         try {
           await loadUpdate(reader, entry, verified, loaded, signal, localOnly, { onProgress })
@@ -565,7 +569,7 @@ async function readRepository(request, { signal, localOnly = false, onVersion, o
   catch (error) {
     if (!localOnly && error.pending && records.size && commitPattern.test(request.rev) && !request.synced) {
       await refresh(repo).catch(() => {})
-      return readBrowserGit({ ...request, synced: true }, { signal, onProgress, onHeader })
+      return readBrowserGit({ ...request, synced: true }, { signal, onProgress, onHeader, onPreview })
     }
     throw error
   }
@@ -613,10 +617,12 @@ async function readRepository(request, { signal, localOnly = false, onVersion, o
         const details = summarize(await git.readCommit({ ...options, oid: commit }))
         const base = kind === 'compare' ? (await resolve(request.base)).commit : details.parents[0]
         if (path) {
-          const file = await pathDiff(options, base, commit, path)
+          const file = await pathDiff(options, base, commit, path, signal)
           return { ...data, base: { commit: base }, file, patch: file.patch }
         }
-        const files = await changes(options, base, commit)
+        const previewFiles = kind === 'commit' && onPreview
+          ? files => onPreview({ ...data, details, files }) : undefined
+        const files = await changes(options, base, commit, previewFiles, signal)
         if (kind === 'commit') return { ...data, details, files }
         const ancestors = new Set((await git.log({ ...options, ref: base })).map(item => item.oid))
         const commits = (await git.log({ ...options, ref: commit })).filter(item => !ancestors.has(item.oid)).map(summarize)

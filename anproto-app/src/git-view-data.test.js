@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { directoryPage, fileDiff, preview } from './git-view-data.js'
+import { directoryPage, preview } from './git-view-data.js'
+import { fileDiff } from './git-file-diff.js'
 import { gitHref, parseGitRoute } from './git-route.js'
 
 const encode = text => new TextEncoder().encode(text)
