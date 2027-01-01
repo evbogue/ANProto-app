@@ -41,6 +41,10 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
       ...initial, ...initial.draft, draftPhoto: photo.current, mediaOptions, helpOnDemand: true,
       inline: !firstPost, imageRef: initial.image, backgroundRef: initial.background, hasBackground: isProfileBackground(initial.background), draftBackground: backgroundPhoto.current,
       onLinkRowsChange: captureDraft,
+      onBackgroundDraft(original, crop) {
+        backgroundPhoto.current = { original, crop, pending: true }
+        captureDraft()
+      },
       onBackgroundChange(data, file, { original, crop, removed }) {
         backgroundPhoto.current = removed ? { removed: true } : { data, file, original, crop }
         captureDraft()
@@ -71,7 +75,8 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
       key.textContent = shortPublicKey(initial.id)
       identity.append(nameLabel, key)
       heading.append(widget.photo, identity)
-      mount.current.replaceChildren(widget.cover.photo, heading, bioLabel, widget.fields)
+      mount.current.replaceChildren(widget.cover.photo, heading, widget.cover.controls, bioLabel, widget.fields)
+      widget.cover.resumeDraft()
       widget.placeholder.textContent = Array.from(widget.nameInput.value.trim()).slice(0, 2).join('').toUpperCase() || '?'
       if (isProfileBackground(initial.background) && !backgroundPhoto.current) {
         void resolveImageSource({ src: initial.background }, resolvePeerImage, controller.signal, false, mediaOptions)
@@ -91,6 +96,7 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
     }
     return () => {
       controller.abort()
+      widget.destroy()
       window.visualViewport?.removeEventListener('resize', keepNameVisible)
     }
   }, [initial, captureDraft, firstPost])
@@ -115,6 +121,7 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
     try {
       setBusy(true)
       widget.disabled = true
+      await widget.flushPhotoEdits()
       await onSave(firstPost ? { name } : { name, bio: widget.bioInput.value.trim(), links }, photo.current, firstPost ? undefined : backgroundPhoto.current)
     } catch (error) {
       setError(error.message)

@@ -12,7 +12,7 @@ const el = (tag, className, text) => {
 };
 
 // UI only: the consuming frame owns identity, storage and publication.
-export function createProfileEditor({ name = '', bio = '', links = [], imageSrc = '', imageRef = '', photoState = null, draftPhoto, onImageChange, onLinkRowsChange, onBusy, mediaOptions, helpOnDemand = false, inline = false, backgroundSrc = '', backgroundRef = '', hasBackground = false, backgroundState, draftBackground, onBackgroundChange }) {
+export function createProfileEditor({ name = '', bio = '', links = [], imageSrc = '', imageRef = '', photoState = null, draftPhoto, onImageChange, onLinkRowsChange, onBusy, mediaOptions, helpOnDemand = false, inline = false, backgroundSrc = '', backgroundRef = '', hasBackground = false, backgroundState, draftBackground, onBackgroundChange, onBackgroundDraft }) {
   const fields = el('div', 'profile-fields profile-edit-only');
   const field = (title, control) => {
     const label = el('label', 'profile-field');
@@ -33,10 +33,12 @@ export function createProfileEditor({ name = '', bio = '', links = [], imageSrc 
   linksEditor.setLinks(links);
   fields.append(linksEditor.element);
   const avatar = createPhotoEditor({ imageSrc, imageRef, photoState, draftPhoto, onImageChange, onBusy, mediaOptions, helpOnDemand, iconControls: inline });
-  const cover = inline ? createPhotoEditor({ imageSrc: backgroundSrc, imageRef: backgroundRef, photoState: backgroundState, hasImage: hasBackground, draftPhoto: draftBackground, onImageChange: onBackgroundChange, onBusy, mediaOptions, helpOnDemand, cover: true, iconControls: true }) : null;
+  const cover = inline ? createPhotoEditor({ imageSrc: backgroundSrc, imageRef: backgroundRef, photoState: backgroundState, hasImage: hasBackground, draftPhoto: draftBackground, onImageChange: onBackgroundChange, onImageDraft: onBackgroundDraft, onBusy, mediaOptions, helpOnDemand, cover: true, iconControls: true }) : null;
   return {
     fields, photo: avatar.photo, image: avatar.image, placeholder: avatar.placeholder, nameInput, bioInput, linksEditor, cover,
     choosePhoto() { avatar.choosePhoto(); },
+    async flushPhotoEdits() { await cover?.flush(); },
+    destroy() { avatar.destroy(); cover?.destroy(); },
     reset({ name, bio, links, imageSrc, photoState = null }) {
       nameInput.value = name; bioInput.value = bio; linksEditor.setLinks(links); avatar.reset({ imageSrc, photoState });
     },
@@ -48,7 +50,7 @@ export function createProfileEditor({ name = '', bio = '', links = [], imageSrc 
   };
 }
 
-function createPhotoEditor({ imageSrc = '', imageRef = '', hasImage = false, photoState, draftPhoto, onImageChange, onBusy, mediaOptions, helpOnDemand, cover = false, iconControls = false }) {
+function createPhotoEditor({ imageSrc = '', imageRef = '', hasImage = false, photoState, draftPhoto, onImageChange, onImageDraft, onBusy, mediaOptions, helpOnDemand, cover = false, iconControls = false }) {
   if (draftPhoto?.removed) imageRef = '';
   const photo = el('div', 'profile-photo-editor profile-edit-only' + (cover ? ' profile-cover-editor profile-cover-frame' : ''));
   const image = el('img', cover ? 'profile-cover-image' : 'profile-avatar');
@@ -81,94 +83,189 @@ function createPhotoEditor({ imageSrc = '', imageRef = '', hasImage = false, pho
   photo.insertBefore(adjust, upload);
   let originalFile = draftPhoto?.original || null, state = draftPhoto?.removed ? null : draftPhoto || photoState;
   const remove = iconButton('Remove cover', ['m6 6 12 12','M18 6 6 18']); remove.type = 'button';
-  if (cover) { photo.insertBefore(remove, upload); remove.onclick = () => { originalFile = state = null; imageSrc = imageRef = ''; hasImage = false; image.removeAttribute('src'); updateAdjust(); onImageChange(null, null, { removed: true }); delete photoStatus.dataset.error; photoStatus.textContent = 'Cover removed. Save changes to publish.'; }; }
-  const updateAdjust = () => { adjust.hidden = !originalFile && !state?.original && !andfsImageMetadata(imageRef, mediaOptions?.baseURL); remove.hidden = !(state || image.getAttribute('src') || ((imageSrc || hasImage) && !draftPhoto?.removed)); };
+  const coverControls = el('div','profile-cover-position-controls');
+  coverControls.hidden = true;
+  let activeCover, pendingCover, coverVersion = 0, disposed = false, disabled = false, avatarDialog;
+  const setStatus = (text,error = false) => {
+    if (error) photoStatus.dataset.error = 'true'; else delete photoStatus.dataset.error;
+    photoStatus.textContent = text;
+  };
+  const updateAdjust = () => {
+    adjust.hidden = !!activeCover || (!originalFile && !state?.original && !andfsImageMetadata(imageRef, mediaOptions?.baseURL));
+    remove.hidden = !(activeCover || state || image.getAttribute('src') || ((imageSrc || hasImage) && !draftPhoto?.removed));
+    choose.disabled = remove.disabled = disabled;
+    adjust.disabled = disabled || !!pendingCover;
+  };
+  const stopCover = () => {
+    activeCover?.controller.destroy();
+    activeCover?.stage.remove();
+    if (activeCover) URL.revokeObjectURL(activeCover.url);
+    activeCover = null;
+    coverControls.hidden = true;
+    coverControls.replaceChildren();
+  };
+  if (cover) {
+    photo.insertBefore(remove, upload);
+    remove.onclick = () => {
+      ++coverVersion; pendingCover = null; stopCover();
+      originalFile = state = null; imageSrc = imageRef = ''; hasImage = false;
+      image.removeAttribute('src'); updateAdjust();
+      onImageChange(null, null, {removed:true}); setStatus('Cover removed.');
+    };
+  }
   updateAdjust();
   choose.onclick = () => upload.click();
-  const openCrop = async (file, settings = null) => {
-    if (!file || file.size > 32 * 1024 * 1024) { photoStatus.dataset.error = 'true'; photoStatus.textContent = 'Choose an image up to 32 MiB.'; return; }
-    const url = URL.createObjectURL(file), source = new Image();
-    let controller, dialog, closed = false;
+  const valid = file => {
+    if (!file || file.size > 32 * 1024 * 1024) { setStatus('Choose an image up to 32 MiB.',true); return false; }
+    return true;
+  };
+  const stageFor = (label, cls = '') => {
+    const stage=el('div','photo-crop-stage'+cls);
+    stage.tabIndex=0; stage.setAttribute('role','group');
+    stage.setAttribute('aria-label',label+'; use arrow keys to move.');
+    return stage;
+  };
+  const sliderFor = label => {
+    const zoom=el('input'); Object.assign(zoom,{type:'range',min:1,max:6,step:.01,value:1});
+    zoom.setAttribute('aria-label',label);
+    return zoom;
+  };
+  const wire = (stage,zoom,controller) => {
+    zoom.oninput=()=>controller.setZoom(Number(zoom.value));
+    stage.onkeydown=event=>{
+      const moves={ArrowLeft:[-8,0],ArrowRight:[8,0],ArrowUp:[0,-8],ArrowDown:[0,8]};
+      if(moves[event.key]) {event.preventDefault();controller.move(...moves[event.key]);}
+    };
+  };
+  const updateZoom=(zoom,value)=>{
+    zoom.max=Math.max(6,Math.ceil(value.zoom)); zoom.value=value.zoom;
+    zoom.setAttribute('aria-valuetext',Math.round(value.zoom*100)+' percent');
+  };
+  const storeImage = async (result,file) => {
+    const saved=await onImageChange(result.data,result.file,{original:file,crop:result.crop});
+    state=saved || {crop:result.crop}; originalFile=file;
+    image.src=result.data; updateAdjust(); setStatus('');
+  };
+  // The cover itself is the aperture. The selector never opens a second
+  // window and the final image is encoded only when Save profile is pressed.
+  const startCover = (load, settings, newlySelected = false) => {
+    const version=++coverVersion;
+    const task=(async()=>{
+      let stage, url, controller, transferred=false;
+      try {
+        const file=await load();
+        if (disposed || version!==coverVersion || !valid(file)) return;
+        url=URL.createObjectURL(file); const source=new Image();
+        source.src=url; await source.decode();
+        if (disposed || version!==coverVersion) return;
+        stage=stageFor('Position cover',' profile-cover-position-stage');
+        const zoom=sliderFor('Cover zoom');
+        let baseline, dirty=newlySelected, crop;
+        photo.insertBefore(stage,choose);
+        controller=await createPhotoCropper(stage,source,settings,value=>{
+          updateZoom(zoom,value); crop=value.crop;
+          if (!baseline) baseline=crop;
+          else if (crop.matrix.some((v,i)=>Math.abs(v-baseline.matrix[i])>1e-9)) dirty=true;
+          if (dirty && !disabled && activeCover?.stage===stage) onImageDraft?.(file,crop);
+        },{aspectRatio:3,maxWidth:1280,inlineFrame:true});
+        if (disposed || version!==coverVersion) return;
+        stopCover();
+        activeCover={stage,url,controller,file,get dirty(){return dirty}};
+        if (dirty) onImageDraft?.(file,crop);
+        const hint=el('span','profile-cover-position-hint','Drag to move');
+        const label=el('label','profile-cover-zoom-label','Zoom');
+        label.append(zoom); coverControls.replaceChildren(hint,label);
+        coverControls.hidden=false;
+        wire(stage,zoom,controller);
+        stage.inert=coverControls.inert=disabled;
+        transferred=true; // ownership moved to activeCover
+        setStatus('');
+      } catch (error) {
+        if (!disposed && version===coverVersion) setStatus('Could not position this image. Try again.',true);
+      } finally {
+        if(!transferred){controller?.destroy();stage?.remove();if(url)URL.revokeObjectURL(url);}
+      }
+    })();
+    pendingCover=task;
+    updateAdjust();
+    void task.finally(()=>{if(pendingCover===task){pendingCover=null; updateAdjust();}});
+    return task;
+  };
+  const openAvatar = async (file, settings = null) => {
+    if (!valid(file) || disposed) return;
+    const url=URL.createObjectURL(file), source=new Image();
+    let controller, dialog, closed=false;
     try {
-      source.src = url; await source.decode();
-      dialog = el('dialog', 'identity-dialog photo-crop-dialog');
-      const heading = el('h2', '', cover ? 'Position your cover' : 'Position your photo');
-      if (cover) dialog.classList.add('cover-crop-dialog');
-      heading.id = 'photo-crop-' + crypto.randomUUID(); dialog.setAttribute('aria-labelledby', heading.id);
-      const stage = el('div', 'photo-crop-stage'); stage.tabIndex = 0;
-      stage.setAttribute('role', 'group');
-      stage.setAttribute('aria-label', 'Photo framing. Drag to move; use arrow keys to adjust.');
-      const zoom = el('input'); Object.assign(zoom, { type: 'range', min: 1, max: 6, step: .01, value: 1 });
-      const controls = el('div', 'photo-crop-controls');
-      const zoomValue = el('output', 'photo-crop-value');
-      const zoomLabel = el('label', 'profile-field photo-crop-zoom');
-      const zoomHeading = el('span', 'photo-crop-label', 'Zoom'); zoomHeading.append(zoomValue);
-      zoom.setAttribute('aria-label', 'Zoom');
-      zoomLabel.append(zoomHeading, zoom);
-      const changeZoom = (title, delta) => {
-        const button = el('button', 'photo-crop-step', delta < 0 ? '−' : '+');
-        button.type = 'button'; button.setAttribute('aria-label', title);
-        button.disabled = true;
-        button.onclick = () => controller?.setZoom(Math.max(1, Math.min(Number(zoom.max), Number(zoom.value) + delta)));
-        return button;
-      };
-      const zoomOut = changeZoom('Zoom out', -.1), zoomIn = changeZoom('Zoom in', .1);
-      const zoomRow = el('div', 'photo-crop-zoom-row'); zoomRow.append(zoomOut, zoomLabel, zoomIn);
-      controls.append(zoomRow);
-      const reset = el('button', 'photo-crop-reset', 'Reset');
-      reset.type = 'button'; reset.onclick = () => controller?.reset();
-      const actions = el('div', 'profile-actions photo-crop-confirm');
-      const apply = el('button', 'primary-action', cover ? 'Use cover' : 'Use photo'), cancel = el('button', '', 'Cancel crop');
-      apply.type = cancel.type = 'button'; apply.disabled = true; actions.append(reset, cancel, apply);
-      const cropStatus = el('p', 'profile-help'); cropStatus.setAttribute('role', 'status');
-      dialog.append(heading);
-      const positionHint = el('p', 'photo-crop-position-hint', 'Drag to move · pinch to zoom');
-      positionHint.id = heading.id + '-hint'; stage.setAttribute('aria-describedby', positionHint.id);
-      dialog.append(stage, positionHint, controls, actions, cropStatus);
-      let applying = false;
-      dialog.addEventListener('cancel', event => { if (applying) event.preventDefault(); });
-      dialog.addEventListener('close', () => { closed = true; controller?.destroy(); URL.revokeObjectURL(url); dialog.remove(); }, { once: true });
-      cancel.onclick = () => dialog.close();
-      showScopedDialog(dialog, photo);
-      controller = await createPhotoCropper(stage, source, settings, value => {
-        zoom.max = Math.max(6, Math.ceil(value.zoom)); zoom.value = value.zoom;
-        zoomValue.textContent = Math.round(value.zoom * 100) + '%'; zoom.setAttribute('aria-valuetext', zoomValue.textContent);
-        zoomOut.disabled = value.zoom <= 1.001; zoomIn.disabled = value.zoom >= Number(zoom.max) - .001;
-      }, cover ? { aspectRatio: 3, maxWidth: 1280 } : undefined);
-      if (closed) { controller.destroy(); return; }
-      zoom.oninput = () => controller.setZoom(Number(zoom.value));
-      stage.onkeydown = event => {
-        const moves = { ArrowLeft: [-8,0], ArrowRight: [8,0], ArrowUp: [0,-8], ArrowDown: [0,8] };
-        if (moves[event.key]) { event.preventDefault(); controller.move(...moves[event.key]); }
-      };
-      apply.disabled = false;
-      apply.onclick = async () => {
-        if (applying) return;
-        applying = true; onBusy?.(true); apply.disabled = cancel.disabled = true; reset.disabled = true; controls.inert = stage.inert = true;
+      source.src=url; await source.decode();
+      if(disposed) {URL.revokeObjectURL(url);return;}
+      dialog=el('dialog','identity-dialog photo-crop-dialog');
+      avatarDialog=dialog;
+      const heading=el('h2','','Position your photo');
+      heading.id='photo-crop-'+crypto.randomUUID(); dialog.setAttribute('aria-labelledby',heading.id);
+      const stage=stageFor('Position profile photo'), zoom=sliderFor('Zoom');
+      const zoomLabel=el('label','photo-crop-zoom','Zoom'); zoomLabel.append(zoom);
+      const hint=el('p','photo-crop-position-hint','Drag to move · pinch to zoom');
+      const header=el('div','photo-crop-header');
+      const cancel=el('button','photo-crop-dismiss','×'), done=el('button','primary-action','Done');
+      cancel.type=done.type='button';
+      cancel.setAttribute('aria-label','Cancel photo positioning');
+      done.disabled=true; header.append(cancel,heading,done);
+      const status=el('p','profile-help');status.setAttribute('role','status');
+      dialog.append(header,stage,hint,zoomLabel,status);
+      let applying=false;
+      dialog.addEventListener('cancel',event=>{if(applying)event.preventDefault()});
+      dialog.addEventListener('close',()=>{
+        closed=true;controller?.destroy(); URL.revokeObjectURL(url); dialog.remove();
+        if(avatarDialog===dialog) avatarDialog=null;
+      },{once:true});
+      cancel.onclick=()=>dialog.close();
+      showScopedDialog(dialog,photo);
+      controller=await createPhotoCropper(stage,source,settings,value=>updateZoom(zoom,value));
+      if(closed||disposed){controller.destroy();return;}
+      wire(stage,zoom,controller); done.disabled=false;
+      done.onclick=async()=>{
+        if(applying)return;
+        applying=true;done.disabled=cancel.disabled=true;stage.inert=zoomLabel.inert=true;onBusy?.(true);
         try {
-          const result = await controller.export(); cropStatus.textContent = 'Uploading photo…';
-          const saved = await onImageChange(result.data, result.file, { original: file, crop: result.crop, onStatus: text => { cropStatus.textContent = text; } });
-          state = saved || { crop: result.crop }; originalFile = file; image.src = result.data; updateAdjust(); delete photoStatus.dataset.error; photoStatus.textContent = cover ? 'Cover ready. Save changes to publish it.' : 'Photo ready. Save changes to publish it.'; dialog.close();
-        } catch (error) {
-          cropStatus.textContent = error.message || 'Could not upload this photo. Try again.';
-        } finally {
-          applying = false; onBusy?.(false); apply.disabled = cancel.disabled = false; reset.disabled = false; controls.inert = stage.inert = false;
-        }
+          const result=await controller.export();
+          if(disposed) return;
+          await storeImage(result,file); dialog.close();
+        } catch(error){status.textContent=error.message||'Could not position this photo. Try again.';}
+        finally{applying=false;done.disabled=cancel.disabled=false;stage.inert=zoomLabel.inert=false;onBusy?.(false);}
       };
-    } catch {
-      controller?.destroy(); dialog?.close(); URL.revokeObjectURL(url);
-      if (!closed) { photoStatus.dataset.error = 'true'; photoStatus.textContent = 'Could not open this image. Try a different file.'; }
+    }catch(error){
+      controller?.destroy();dialog?.close();URL.revokeObjectURL(url);
+      if(!closed&&!disposed)setStatus('Could not open this image. Try a different file.',true);
     }
   };
-  upload.onchange = () => { const file = upload.files?.[0]; upload.value = ''; if (file) void openCrop(file); };
-  adjust.onclick = async () => {
-    adjust.disabled = true;
-    try { await openCrop(originalFile || await readImageFile(state?.original || imageRef, mediaOptions), (state?.original || originalFile) ? state?.crop : null); }
-    catch { photoStatus.dataset.error = 'true'; photoStatus.textContent = 'Could not retrieve the original photo. Try again.'; }
-    finally { adjust.disabled = false; }
+  upload.onchange=()=>{
+    const file=upload.files?.[0];upload.value='';
+    if(!file)return;
+    if(cover)void startCover(()=>file,null,true);else void openAvatar(file);
   };
-  return { photo, image, placeholder, choosePhoto() { if (!choose.disabled) upload.click(); },
-    set disabled(value) { choose.disabled = adjust.disabled = remove.disabled = value; },
-    reset({ imageSrc: next = '', photoState = null }) { imageSrc = next; image.src = next; state = photoState; originalFile = null; updateAdjust(); photoStatus.textContent = ''; }
+  const original=()=>originalFile || readImageFile(state?.original || imageRef,mediaOptions);
+  const savedSettings=()=>state?.original || originalFile ? state?.crop : null;
+  adjust.onclick=async()=>{
+    if(cover){void startCover(original,savedSettings());return;}
+    adjust.disabled=true;
+    try{await openAvatar(await original(),savedSettings());}catch{setStatus('Could not retrieve the original photo. Try again.',true);}
+    finally{adjust.disabled=disabled;}
+  };
+  return {
+    photo,image,placeholder,controls:coverControls,
+    resumeDraft(){if(cover&&draftPhoto?.pending&&originalFile)void startCover(()=>originalFile,state?.crop,true);},
+    choosePhoto(){if(!choose.disabled)upload.click();},
+    async flush(){
+      if(!cover)return;
+      await pendingCover;
+      if(state?.pending && !activeCover) throw Error('Could not restore the cover draft. Choose the cover again or remove it.');
+      if(activeCover?.dirty) {
+        const current=activeCover;
+        await storeImage(await current.controller.export(),current.file);
+      }
+    },
+    destroy(){disposed=true;++coverVersion;pendingCover=null;stopCover();avatarDialog?.close();},
+    set disabled(value){disabled=value;updateAdjust();coverControls.inert=value;if(activeCover)activeCover.stage.inert=value;},
+    reset({imageSrc:next='',photoState=null}){imageSrc=next;image.src=next;state=photoState;originalFile=null;updateAdjust();setStatus('');}
   };
 }

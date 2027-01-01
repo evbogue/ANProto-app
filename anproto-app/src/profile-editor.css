@@ -45,17 +45,12 @@
 .photo-crop-dialog .photo-crop-stage { @apply relative mx-auto mt-3 aspect-square w-full touch-none cursor-grab overflow-hidden rounded-lg bg-black; }
 .photo-crop-dialog .photo-crop-stage[data-dragging] { @apply cursor-grabbing; }
 .photo-crop-dialog .photo-position-canvas { @apply block h-full w-full; }
-.photo-crop-dialog .photo-crop-controls { @apply grid gap-2; }
-.photo-crop-dialog .photo-crop-zoom-row { @apply grid grid-cols-[2.5rem_minmax(0,1fr)_2.5rem] items-end gap-2; }
-.photo-crop-dialog .photo-crop-step { @apply grid size-10 place-items-center p-0 text-lg; }
-.photo-crop-dialog .photo-crop-label { @apply flex justify-between gap-2 text-sm font-medium; }
-.photo-crop-dialog .photo-crop-value { @apply tabular-nums text-muted-foreground; }
 .photo-crop-dialog .photo-crop-zoom { @apply grid min-w-0 gap-1; }
-.photo-crop-dialog input[type=range] { @apply h-8 w-full cursor-pointer; accent-color:var(--foreground); }
+.photo-crop-dialog input[type=range], .profile-cover-position-controls input[type=range] { @apply h-8 w-full cursor-pointer; accent-color:var(--foreground); }
 .photo-crop-dialog .photo-crop-position-hint { @apply my-2 text-center text-xs text-muted-foreground; }
-.photo-crop-dialog .photo-crop-confirm { @apply mt-4 flex items-center justify-end gap-2; }
-.photo-crop-dialog .photo-crop-confirm .photo-crop-reset { @apply mr-auto border-transparent; }
-.photo-crop-dialog .photo-crop-confirm .primary-action { @apply border-transparent bg-primary text-primary-foreground hover:bg-primary/90; }
+.photo-crop-dialog .photo-crop-header { @apply flex items-center justify-between gap-2; }
+.photo-crop-dialog .photo-crop-dismiss { @apply grid size-9 place-items-center border-transparent p-0 text-xl; }
+.photo-crop-dialog .primary-action { @apply border-transparent bg-primary text-primary-foreground hover:bg-primary/90; }
 
 /* Edit the live profile header, with the photo and text in their actual slots. */
 .profile-inline-card { gap: 0; padding-bottom: 0; }
@@ -118,7 +113,7 @@
 .profile-inline-editor :is(.profile-inline-name input,.profile-inline-bio textarea):focus { border-style:solid; outline:2px solid var(--ring); }
 .profile-inline-editor .profile-links-editor { border:none; padding:0; }
 .profile-inline-actions { margin-top:.75rem; }
-.photo-crop-dialog.cover-crop-dialog .photo-crop-stage { aspect-ratio:4 / 3; }
+
 
 .profile-inline-editor .profile-image-action {
   display:inline-grid;
@@ -136,3 +131,15 @@
 .profile-inline-editor .profile-photo-editor:not(.profile-cover-editor) .profile-image-action {
   width:2.25rem; height:2.25rem;
 }
+
+/* The real cover is the crop window; keep the overlapping identity in place. */
+.profile-inline-editor .profile-cover-position-stage {
+  @apply absolute inset-0 touch-none cursor-grab overflow-hidden;
+}
+.profile-inline-editor .profile-cover-position-stage[data-dragging] { @apply cursor-grabbing; }
+.profile-inline-editor .profile-cover-position-stage canvas { @apply block h-full w-full; }
+.profile-inline-editor .profile-cover-position-controls { @apply grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 rounded-md border border-border p-2 text-sm; }
+.profile-inline-editor .profile-cover-position-controls[hidden] { display:none; }
+.profile-inline-editor .profile-cover-position-hint { @apply text-xs text-muted-foreground; }
+.profile-inline-editor .profile-cover-zoom-label { @apply flex min-w-0 items-center gap-2; }
+.profile-inline-editor .profile-cover-position-controls input[type=range] { @apply min-w-0 flex-1 border-0 bg-transparent p-0; }

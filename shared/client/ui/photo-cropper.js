@@ -1,7 +1,7 @@
 // A fixed photo aperture: move the image underneath it, not a crop rectangle.
 // All geometry is normalized to the aperture width so framing survives resize
 // and remains compatible with the v1 transforms from the previous cropper.
-export async function createPhotoCropper(stage, source, settings, onChange, { aspectRatio = 1, maxWidth = 256 } = {}) {
+export async function createPhotoCropper(stage, source, settings, onChange, { aspectRatio = 1, maxWidth = 256, inlineFrame = false } = {}) {
   await source.decode();
   if (!stage.isConnected) throw new DOMException('Crop cancelled', 'AbortError');
   const sw = source.naturalWidth, sh = source.naturalHeight, h = 1 / aspectRatio;
@@ -46,13 +46,17 @@ export async function createPhotoCropper(stage, source, settings, onChange, { as
     context.restore();
   }
   const size = () => Math.max(1,Math.floor(Math.min(maxWidth,1/scale)+1e-6));
+  const cropSettings = () => {
+    const c=Math.cos(angle), s=Math.sin(angle);
+    return {version:1,source_width:sw,source_height:sh,matrix:[c*scale,s*scale,-s*scale,c*scale,x,y],output_size:size()};
+  };
   function render() {
     if (disposed) return;
     fit();
     const w = stage.clientWidth, ht = stage.clientHeight;
     if (!w || !ht) return;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    const width = Math.min(w-24,(ht-24)*aspectRatio);
+    const width = inlineFrame ? w : Math.min(w-24,(ht-24)*aspectRatio);
     if (width<=0) return;
     const left = (w-width)/2, top = (ht-width*h)/2;
     geometry = { left, top, width, height: width*h };
@@ -63,6 +67,8 @@ export async function createPhotoCropper(stage, source, settings, onChange, { as
     ctx.clearRect(0,0,w,ht);
     ctx.fillStyle = '#151515'; ctx.fillRect(0,0,w,ht);
     ctx.save(); ctx.translate(left,top); drawImage(ctx,width); ctx.restore();
+    // The inline cover already is its final crop window.
+    if (!inlineFrame) {
     // One window, with the outside dimmed rather than an additional preview.
     ctx.beginPath(); ctx.rect(0,0,w,ht);
     if (aspectRatio===1) { ctx.moveTo(w/2+width/2,ht/2); ctx.arc(w/2,ht/2,width/2,0,Math.PI*2); }
@@ -72,7 +78,8 @@ export async function createPhotoCropper(stage, source, settings, onChange, { as
     if (aspectRatio===1) { ctx.moveTo(w/2+width/2,ht/2); ctx.arc(w/2,ht/2,width/2,0,Math.PI*2); }
     else ctx.rect(left,top,width,width*h);
     ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1.5; ctx.stroke();
-    onChange?.({size:size(),zoom:scale/base,angle:angle*180/Math.PI});
+    }
+    onChange?.({size:size(),zoom:scale/base,crop:cropSettings()});
   }
   function zoomTo(value, anchorX=.5, anchorY=h/2) {
     const next = clamp(base*value,minScale(),Math.max(minScale(),base*6));
@@ -141,9 +148,9 @@ export async function createPhotoCropper(stage, source, settings, onChange, { as
       let blob = await new Promise(resolve => output.toBlob(resolve,'image/webp',.85));
       if (blob?.type!=='image/webp') blob=await new Promise(resolve=>output.toBlob(resolve,'image/png'));
       if (!blob) throw Error('Could not create the cropped photo');
-      const ext=blob.type==='image/webp'?'webp':'png', c=Math.cos(angle), s=Math.sin(angle);
+      const ext=blob.type==='image/webp'?'webp':'png';
       return {file:new File([blob],(aspectRatio===1?'profile-photo.':'profile-cover.')+ext,{type:blob.type}),data:output.toDataURL(blob.type,.85),
-        crop:{version:1,source_width:sw,source_height:sh,matrix:[c*scale,s*scale,-s*scale,c*scale,x,y],output_size:width}};
+        crop:cropSettings()};
     },
     destroy() { disposed=true; resize.disconnect(); listeners.abort(); pointers.clear(); canvas.remove(); }
   };

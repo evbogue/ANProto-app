@@ -15,9 +15,15 @@ remain square and capped at 256 pixels. Both variants use the same verified
 media delivery path. A profile without a cover retains its original compact
 header. Static profiles use the same cover geometry and avatar overlap.
 
-The framing control opens the original (or the verified existing AndFS image
-when no original is recorded). Move the original underneath a fixed circular or rectangular aperture;
-areas outside are dimmed. Drag or use the arrow keys to position; pinch,
-scroll, or use the zoom slider and +/- controls to scale. Existing rotation
-metadata is preserved. The visible crop is staged until Save profile; reopening restores the
-saved scale and position instead of recropping the already-cropped file.
+The cover is positioned directly on the profile card: after selecting a
+photo or tapping its position control, drag the cover itself or pinch to
+zoom, with the avatar and name still visible. A contextual zoom slider appears
+only while framing. The avatar uses a larger circular positioning view; Done
+returns to the card without publishing. Use arrow keys or a mouse wheel
+for keyboard and desktop positioning. Existing rotation metadata is preserved.
+
+For either image the original (or the verified existing AndFS image when no
+original is recorded) remains available. The cover is encoded only when
+Save profile is pressed, and pending framing is kept with the profile draft.
+One profile save publishes the changes; Cancel discards them. Reopening
+restores saved scale and position instead of recropping the cropped file.
