@@ -5,6 +5,7 @@ import { fetchConventionalImage, fetchPeerMedia } from './peer-media'
 import { resolvePeerImage } from './peer-sync'
 import { previewMediaStore } from './social'
 import { toast } from 'sonner'
+import { copyText } from './copy-text'
 import { ArrowUpRight, CircleCheck, Copy, Mail, MessageSquare } from 'lucide-react'
 import { Alert, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -31,12 +32,7 @@ export function AuthorProfile({ id, name, profile, blocked, onUnblock, onMessage
   const background = !blocked && isProfileBackground(profile?.background?.value) ? profile.background.value : null
   const links = profile?.links?.value || []
   async function copyKey() {
-    try {
-      await navigator.clipboard.writeText(id)
-      toast.success('Public key copied')
-    } catch {
-      toast.error('Could not copy the public key')
-    }
+    if (!await copyText(id, 'Public key copied')) toast.error('Could not copy the public key')
   }
   if (profileEditor) return <Card className="profile-inline-card">{profileEditor}</Card>
   return (

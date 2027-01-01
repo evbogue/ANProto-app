@@ -12,7 +12,7 @@ const el = (tag, className, text) => {
 };
 
 // UI only: the consuming frame owns identity, storage and publication.
-export function createProfileEditor({ name = '', bio = '', links = [], imageSrc = '', imageRef = '', photoState = null, draftPhoto, onImageChange, onLinkRowsChange, onBusy, mediaOptions, helpOnDemand = false, inline = false, backgroundSrc = '', backgroundRef = '', hasBackground = false, backgroundState, draftBackground, onBackgroundChange, onBackgroundDraft }) {
+export function createProfileEditor({ name = '', bio = '', links = [], imageSrc = '', imageRef = '', photoState = null, draftPhoto, onImageChange, onLinkRowsChange, onBusy, mediaOptions, inline = false, backgroundSrc = '', backgroundRef = '', hasBackground = false, backgroundState, draftBackground, onBackgroundChange, onBackgroundDraft }) {
   const fields = el('div', 'profile-fields profile-edit-only');
   const field = (title, control) => {
     const label = el('label', 'profile-field');
@@ -29,19 +29,15 @@ export function createProfileEditor({ name = '', bio = '', links = [], imageSrc 
   bioInput.rows = 4;
   bioInput.placeholder = 'Tell people a little about yourself';
   bioInput.value = bio;
-  const linksEditor = createProfileLinksEditor({ showHint: !helpOnDemand, compact: helpOnDemand, onRowsChange: onLinkRowsChange });
+  const linksEditor = createProfileLinksEditor({ onRowsChange: onLinkRowsChange });
   linksEditor.setLinks(links);
   fields.append(linksEditor.element);
-  const avatar = createPhotoEditor({ imageSrc, imageRef, photoState, draftPhoto, onImageChange, onBusy, mediaOptions, helpOnDemand, iconControls: inline });
-  const cover = inline ? createPhotoEditor({ imageSrc: backgroundSrc, imageRef: backgroundRef, photoState: backgroundState, hasImage: hasBackground, draftPhoto: draftBackground, onImageChange: onBackgroundChange, onImageDraft: onBackgroundDraft, onBusy, mediaOptions, helpOnDemand, cover: true, iconControls: true }) : null;
+  const avatar = createPhotoEditor({ imageSrc, imageRef, photoState, draftPhoto, onImageChange, onBusy, mediaOptions, iconControls: inline });
+  const cover = inline ? createPhotoEditor({ imageSrc: backgroundSrc, imageRef: backgroundRef, photoState: backgroundState, hasImage: hasBackground, draftPhoto: draftBackground, onImageChange: onBackgroundChange, onImageDraft: onBackgroundDraft, onBusy, mediaOptions, cover: true, iconControls: true }) : null;
   return {
     fields, photo: avatar.photo, image: avatar.image, placeholder: avatar.placeholder, nameInput, bioInput, linksEditor, cover,
-    choosePhoto() { avatar.choosePhoto(); },
     async flushPhotoEdits() { await cover?.flush(); },
     destroy() { avatar.destroy(); cover?.destroy(); },
-    reset({ name, bio, links, imageSrc, photoState = null }) {
-      nameInput.value = name; bioInput.value = bio; linksEditor.setLinks(links); avatar.reset({ imageSrc, photoState });
-    },
     set disabled(value) {
       nameInput.disabled = bioInput.disabled = value;
       avatar.disabled = value; if (cover) cover.disabled = value;
@@ -50,7 +46,7 @@ export function createProfileEditor({ name = '', bio = '', links = [], imageSrc 
   };
 }
 
-function createPhotoEditor({ imageSrc = '', imageRef = '', hasImage = false, photoState, draftPhoto, onImageChange, onImageDraft, onBusy, mediaOptions, helpOnDemand, cover = false, iconControls = false }) {
+function createPhotoEditor({ imageSrc = '', imageRef = '', hasImage = false, photoState, draftPhoto, onImageChange, onImageDraft, onBusy, mediaOptions, cover = false, iconControls = false }) {
   if (draftPhoto?.removed) imageRef = '';
   const photo = el('div', 'profile-photo-editor profile-edit-only' + (cover ? ' profile-cover-editor profile-cover-frame' : ''));
   const image = el('img', cover ? 'profile-cover-image' : 'profile-avatar');
@@ -254,7 +250,6 @@ function createPhotoEditor({ imageSrc = '', imageRef = '', hasImage = false, pho
   return {
     photo,image,placeholder,controls:coverControls,
     resumeDraft(){if(cover&&draftPhoto?.pending&&originalFile)void startCover(()=>originalFile,state?.crop,true);},
-    choosePhoto(){if(!choose.disabled)upload.click();},
     async flush(){
       if(!cover)return;
       await pendingCover;
@@ -266,6 +261,5 @@ function createPhotoEditor({ imageSrc = '', imageRef = '', hasImage = false, pho
     },
     destroy(){disposed=true;++coverVersion;pendingCover=null;stopCover();avatarDialog?.close();},
     set disabled(value){disabled=value;updateAdjust();coverControls.inert=value;if(activeCover)activeCover.stage.inert=value;},
-    reset({imageSrc:next='',photoState=null}){imageSrc=next;image.src=next;state=photoState;originalFile=null;updateAdjust();setStatus('');}
   };
 }

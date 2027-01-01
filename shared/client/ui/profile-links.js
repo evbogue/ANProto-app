@@ -22,13 +22,11 @@ export function createProfileLinkIcon(url) {
   return svg;
 }
 
-export function createProfileLinksEditor({ showHint = true, compact = false, onRowsChange } = {}) {
+export function createProfileLinksEditor({ onRowsChange } = {}) {
   const element = document.createElement('fieldset');
   element.className = 'profile-links-editor profile-edit-only';
   const legend = document.createElement('legend');
   legend.textContent = 'Links';
-  const hint = document.createElement('p');
-  hint.textContent = 'Add your website, projects, and social profiles. Use full URLs starting with https:// or http://.';
   const rows = document.createElement('div');
   const add = document.createElement('button');
   add.type = 'button';
@@ -36,12 +34,10 @@ export function createProfileLinksEditor({ showHint = true, compact = false, onR
   let drafts = [];
   const draw = () => {
     rows.replaceChildren();
-    if (compact) {
-      const empty = drafts.length === 0;
-      element.toggleAttribute('data-empty', empty);
-      legend.hidden = empty;
-      rows.hidden = empty;
-    }
+    const empty = drafts.length === 0;
+    element.toggleAttribute('data-empty', empty);
+    legend.hidden = empty;
+    rows.hidden = empty;
     drafts.forEach((draft, index) => {
       const row = document.createElement('div');
       row.className = 'profile-link-row';
@@ -89,7 +85,6 @@ export function createProfileLinksEditor({ showHint = true, compact = false, onR
   };
   add.onclick = () => { drafts.push({ label: '', url: '' }); draw(); onRowsChange?.(); rows.lastElementChild?.querySelector('input')?.focus(); };
   element.append(legend);
-  if (showHint) element.append(hint);
   element.append(rows, add);
   return {
     element,

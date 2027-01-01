@@ -38,7 +38,7 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
   useLayoutEffect(() => {
     const controller = new AbortController()
     const widget = createProfileEditor({
-      ...initial, ...initial.draft, draftPhoto: photo.current, mediaOptions, helpOnDemand: true,
+      ...initial, ...initial.draft, draftPhoto: photo.current, mediaOptions,
       inline: !firstPost, imageRef: initial.image, backgroundRef: initial.background, hasBackground: isProfileBackground(initial.background), draftBackground: backgroundPhoto.current,
       onLinkRowsChange: captureDraft,
       onBackgroundDraft(original, crop) {

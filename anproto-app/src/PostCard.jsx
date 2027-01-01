@@ -5,7 +5,7 @@ import { ActivityPanel } from './ActivityPanel'
 import { ReactionStrip } from './ReactionStrip'
 import { human } from '../../shared/client/ui/format.js'
 import { useId, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { copyText } from './copy-text'
 import { gitHref } from './git-route.js'
 import { ArrowRight, ChevronDown, ChevronRight, ChevronUp, CodeXml, Copy, Ellipsis, GitBranch, GitCommitHorizontal, Repeat2, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -336,12 +336,7 @@ function GitCardBody({ post, links, destination }) {
 
 function GitCommitRows({ repo, commits }) {
   async function copyHash(hash) {
-    try {
-      await navigator.clipboard.writeText(hash)
-      toast.success('Commit hash copied')
-    } catch {
-      window.prompt('Copy commit hash', hash)
-    }
+    if (!await copyText(hash, 'Commit hash copied')) window.prompt('Copy commit hash', hash)
   }
   return <ul className="git-commit-rows">
     {commits.map(({ hash, subject }) => {

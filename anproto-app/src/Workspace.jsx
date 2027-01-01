@@ -3,6 +3,7 @@ import './repository-diff.css'
 import './repository-layout.css'
 import { File, Folder, GitCommitHorizontal, Plus, RefreshCw, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
+import { copyText } from './copy-text'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -662,13 +663,7 @@ function RepoLink({ href, current, children }) {
 function CopyValue({ label, value }) {
   const [fallback, setFallback] = useState(false)
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(value)
-      setFallback(false)
-      toast.success('Copied')
-    } catch {
-      setFallback(true)
-    }
+    setFallback(!await copyText(value, 'Copied'))
   }
   return <>
     <Button variant="outline" size="sm" onClick={copy}>{label}</Button>

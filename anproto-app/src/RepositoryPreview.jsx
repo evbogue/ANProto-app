@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { common, createLowlight } from 'lowlight'
+import { Button } from '@/components/ui/button'
 import './repository-preview.css'
 
 const highlighter = createLowlight(common)
@@ -35,7 +36,7 @@ export function RepositoryPreview({ text, path, repo, commit, pinned, entries })
     return pinned(!target ? 'overview' : directory ? 'tree' : 'blob', target)
   }
   return <section className="repo-preview min-w-0">
-    {markdown && <button type="button" aria-pressed={source} className="mb-2 rounded-md border px-3 py-1 text-sm" onClick={() => setSource(!source)}>{source ? 'Show preview' : 'Show source'}</button>}
+    {markdown && <Button type="button" variant="outline" size="sm" aria-pressed={source} className="mb-2" onClick={() => setSource(!source)}>{source ? 'Show preview' : 'Show source'}</Button>}
     {markdown && !source ? <article className="repo-markdown">
       <Markdown remarkPlugins={[remarkGfm]} skipHtml urlTransform={urlTransform} components={{
         code: ({ children, className }) => <Code language={className?.replace(/^language-/, '')} text={String(children)} />,

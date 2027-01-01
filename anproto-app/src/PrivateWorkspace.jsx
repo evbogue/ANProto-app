@@ -30,7 +30,6 @@ import { PrivateBadge, PrivateMessage, PrivateTime } from './PrivateMessage'
 import { withThread, privateRequests, acceptRequest, declineRequest, pollPrivateInbox, retryStart, sendMessage, unqueueMessage, markThreadRead, startGroupWith, addPeople, removePerson, leaveThread, parseGroupJoin, requestRejoin, renamePrivateDevice, reviewRejoin, approveRejoin, rejoinWithTicket, isGroup, othersIn, startOf, pendingDevices, authorizeDevice, requestDeviceReview, ownDevices, syncActivityRoom } from './private-browser'
 import { devicesOf, privateMessageLimit, queuedIn, privateDocument, privateWriters } from './private-events'
 
-const field = 'w-full rounded-md border bg-background p-2'
 const section = 'space-y-3 rounded-lg border p-4'
 export default function PrivateWorkspace(props) {
   const route = parseGroupJoin(props.id)
@@ -403,7 +402,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
   const area = (label, value, set) => (
     <label className="block">
       {label}
-      <textarea className={field} value={value} onChange={(e) => set(e.target.value)} />
+      <Textarea className="bg-background" value={value} onChange={(e) => set(e.target.value)} />
     </label>
   )
   const recoverable = [
