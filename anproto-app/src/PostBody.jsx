@@ -12,6 +12,7 @@ import { appendFormattedBlocks, parseMessageBody } from '../../shared/client/ui/
 import { mediaMime } from '../../shared/client/ui/hash-media.js'
 import { gitHref } from './git-route.js'
 import { useImageSlideshow } from './hooks/use-image-slideshow'
+import { postBodyAttachmentKey } from './post-body-render-key.js'
 
 const ImageSlideshow = lazy(() => import('./ImageSlideshow'))
 
@@ -96,7 +97,13 @@ const withoutEmbeds = blocks => blocks.filter(block => !block.youtube)
 export function PostBody({ body, attachment, blocks, quiet = false }) {
   const container = useRef(null)
   const slideshow = useImageSlideshow()
+  const attachmentKey = postBodyAttachmentKey(attachment)
+  const blocksKey = blocks == null ? null : JSON.stringify(blocks)
   useLayoutEffect(() => {
+    // A fresh object or excerpt array can represent exactly the same post.
+    // Rebuilding this subtree would dispose the loaded poster and video.
+    const attachment = JSON.parse(attachmentKey)
+    const blocks = blocksKey === null ? undefined : JSON.parse(blocksKey)
     const target = container.current
     const fragment = target.ownerDocument.createDocumentFragment()
     const playable = isAndFSPlayableMedia(attachment) ? attachment : null
@@ -139,7 +146,7 @@ export function PostBody({ body, attachment, blocks, quiet = false }) {
     }
     if (playable && playable.media_inline !== 'playable') renderAndFSMedia(playable, target, mediaOptions)
     return () => disposeMedia(target)
-  }, [body, attachment, blocks, quiet, slideshow.open])
+  }, [body, attachmentKey, blocksKey, quiet, slideshow.open])
 
   return <>
     <div ref={container} className="preview-post-body overflow-x-auto [overflow-wrap:anywhere]" />

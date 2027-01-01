@@ -70,7 +70,7 @@ export function PostCard({ replies = [], edits, profiles, activity, identity, qu
   const concealed = blocked || muted || hidden
   const reposter = !concealed && reposts[0]
   const visibleGit = !concealed && gitLinks
-  const videoHref = !concealed && directVideoHref(post.parsed)
+  const videoHref = !concealed && directVideoHref(media)
   const displayGitPost = useGitFeedSummary(post, Boolean(visibleGit))
   const push = visibleGit && (git === 'Git push' || !git)
   const destination = visibleGit && <GitDestination post={post} links={gitLinks} repoName={repoName || displayGitPost.gitRepoName} />

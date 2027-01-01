@@ -57,8 +57,8 @@ export function revisionMedia(post, versions = []) {
   const byId = new Map(versions.map(version => [version.id, version]))
   while (row && byId.delete(row.id)) {
     if (isAndFSPlayableMedia(row.parsed)) {
-      const { type, andfs, mime, media_name, media_size, media_url, media_inline, poster } = row.parsed
-      return { ...post.parsed, type, andfs, mime, media_name, media_size, media_url, media_inline, poster }
+      const { type, andfs, mime, media_name, media_size, media_url, media_source, media_inline, poster } = row.parsed
+      return { ...post.parsed, type, andfs, mime, media_name, media_size, media_url, media_source, media_inline, poster }
     }
     row = byId.get(row.parsed.editBase)
   }
