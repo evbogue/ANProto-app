@@ -1,4 +1,5 @@
 import { isProfileBackground } from '../author-profiles.js'
+import { isGitAuthorUpdate } from '../author-chain.js'
 import { an } from '../../vendor/anproto/an.js'
 import { readRecordSyncPage } from '../../vendor/apds/record-sync.js'
 
@@ -22,7 +23,7 @@ export const createArtifactSession = ({ protocol, store, endpoint, apdsSocial = 
     if (!record || typeof record.signature !== 'string' || typeof record.content !== 'string' || record.signature.length > 512 || record.content.length > 2 * 1024 * 1024) throw Error('Invalid artifact')
     const opened = await an.open(record.signature)
     if (!/^\d{13}/.test(opened) || opened.substring(13) !== await an.hash(record.content) || record.id !== await an.hash(record.signature)) throw Error('Artifact verification failed')
-    return record
+    return Number(opened.slice(0, 13))
   }
   const flush = async () => {
     await protocol.put('hashlog', JSON.stringify(await protocol.getHashLog()))
@@ -116,10 +117,25 @@ export const createArtifactSession = ({ protocol, store, endpoint, apdsSocial = 
         .sort((a, b) => Number(b.ts) - Number(a.ts) || String(a.hash).localeCompare(String(b.hash)))
       const inherited = {}
       const candidates = []
+      let latestSocial
       for (const row of history) {
         const parsed = await protocol.parseYaml(row.text || '')
-        if (!parsed || typeof parsed.type === 'string' && parsed.type.startsWith('git-')) continue
-        if (apdsSocial && typeof parsed.body === 'string') candidates.push({ row, previous: parsed.previous })
+        if (!parsed) continue
+        if (typeof parsed.type === 'string' && parsed.type.startsWith('git-')) {
+          if (!isGitAuthorUpdate(parsed)) continue
+          const signature = await protocol.get(row.hash)
+          if (typeof signature !== 'string' || signature.slice(0, 44) !== author) continue
+          let ts
+          try { ts = await verify({ id: row.hash, signature, content: row.text }) }
+          catch { continue }
+          candidates.push({ row: { hash: row.hash, ts }, previous: parsed.authorPrevious })
+          for (const field of ['name', 'image']) {
+            if (!Object.hasOwn(inherited, field) && typeof parsed[field] === 'string') inherited[field] = parsed[field]
+          }
+          continue
+        }
+        latestSocial ||= row.hash
+        if (typeof parsed.body === 'string') candidates.push({ row, previous: parsed.previous })
         for (const field of ['name', 'image', 'bio', 'links', 'image_original', 'image_crop']) {
           if (Object.hasOwn(inherited, field) || !Object.hasOwn(parsed, field)) continue
           if (['name', 'image'].includes(field) && typeof parsed[field] !== 'string') continue
@@ -140,7 +156,7 @@ export const createArtifactSession = ({ protocol, store, endpoint, apdsSocial = 
         .sort((a, b) => Number(b.row.ts) - Number(a.row.ts) || (a.row.hash < b.row.hash ? -1 : 1))[0]
       let previous = tip?.row.hash || await protocol.get('previous')
       if (previous && (await protocol.get(previous))?.substring(0,44) !== author) previous = null
-      if (!apdsSocial) previous ||= history[0]?.hash
+      if (!apdsSocial) previous ||= latestSocial
       for (const field of ['name', 'image']) {
         if (Object.hasOwn(inherited, field) || Object.hasOwn(metadata, field)) continue
         const value = profileFallback[field] || await protocol.get(field)

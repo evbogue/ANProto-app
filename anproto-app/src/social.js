@@ -17,6 +17,7 @@ import { createArchiveSync } from './sync/archive-sync.js'
 import { createArchiveLookup } from './sync/archive-lookup.js'
 import { cacheRecordVerification } from './sync/verified-record-cache.js'
 import { mergeAuthorProfile } from '../../shared/client/author-profiles.js'
+import { isGitAuthorUpdate } from '../../shared/client/author-chain.js'
 import { configuredIdentityDatabase } from './identity-database.js'
 import { deletedPosts, deletedPostsKey, forgetCachedList, isDeletedPost } from './deleted-posts.js'
 
@@ -191,6 +192,7 @@ async function readPublishingHead(author) {
   const signal = AbortSignal.timeout(10000)
   const url = new URL('/gossip/heads/v2', endpoint)
   url.searchParams.set('author', author)
+  url.searchParams.set('includeGit', '1')
   const seen = new Set()
   let latest
   while (true) {
@@ -208,10 +210,12 @@ async function readPublishingHead(author) {
       return head.id
     })
     for (const post of await Promise.all(ids.map(id => fetchSiteRecord(id, signal)))) {
-      if (post?.author !== author || !post.parsed || String(post.parsed.type || '').startsWith('git-')) {
+      if (post?.author !== author || !post.parsed ||
+          (String(post.parsed.type || '').startsWith('git-') && !isGitAuthorUpdate(post.parsed))) {
         throw Error('Could not verify the author head.')
       }
-      if (!latest || newestFirst(post, latest) < 0) latest = post
+      if (!latest || post.timestamp > latest.timestamp ||
+          (post.timestamp === latest.timestamp && post.id < latest.id)) latest = post
     }
     if (!row.more) return latest
     if (!ids.length) throw Error('Invalid author-head continuation.')

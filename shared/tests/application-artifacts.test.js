@@ -287,3 +287,46 @@ test('composer repeats signed author attribution on posts, replies and edits', a
   assert((await yaml.parse(afterCoverClear.content)).background === '')
   assert((await yaml.parse(afterCoverClear.content)).background_original === '')
 })
+
+test('social composer follows the authenticated Git author link across a backdated update', async () => {
+  const { yaml } = await import('../vendor/apds/yaml.js')
+  const keypair = await an.gen()
+  const author = keypair.slice(0, 44)
+  const state = new Map(), blobs = new Map(), history = []
+  const protocol = {
+    keypair: () => keypair, query: () => history, get: key => blobs.get(key),
+    put: (key, value) => blobs.set(key, value), createYaml: yaml.create, parseYaml: yaml.parse,
+    getHashLog: () => [], getOpenedLog: () => history,
+    commitRecord: async record => {
+      blobs.set(record.id, record.signature)
+      history.push({ author, hash: record.id, text: record.content,
+        ts: Number((await an.open(record.signature)).slice(0, 13)) })
+    },
+  }
+  const session = createArtifactSession({
+    protocol, store: { get: key => state.get(key), set: (key, value) => state.set(key, value) },
+    endpoint: 'http://local/api/application', fetchImpl: async (_url, options) =>
+      Response.json({ saved: true, id: JSON.parse(options.body).id }),
+  })
+  const sign = async (fields, timestamp) => {
+    const content = await yaml.create(fields, '')
+    const signature = await an.sign(await an.hash(content), keypair, timestamp)
+    return { id: await an.hash(signature), signature, content }
+  }
+  const now = Date.now()
+  const repo = await sign({ type: 'git-repo', name: 'Repository' }, now - 2000)
+  const post = await sign({ name: 'Current name', image: '' }, now - 100)
+  const update = await sign({
+    type: 'git-update', anbot: 1, repo: { format: 'anproto', id: repo.id },
+    ref: 'refs/heads/master', commit: 'a'.repeat(40), previous: repo.id,
+    authorPrevious: post.id, objectFormat: 'sha1',
+    bundle: { format: 'andfs-v1', id: 'A'.repeat(43) },
+  }, now - 1000)
+  for (const record of [update, post, repo]) await session.ingest(record)
+  await protocol.put('previous', post.id)
+  // A corrupted local cache row must not override the verified tip.
+  history.push({ author, hash: update.id, ts: now + 100, text: update.content.replace(post.id, repo.id) })
+  const reply = await session.publish('Continue after the Git announcement')
+  const parsed = await yaml.parse(reply.content)
+  assert(parsed.previous === update.id && parsed.name === 'Current name' && parsed.image === '')
+})
