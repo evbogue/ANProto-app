@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { pushState, timeLeft, trackBundles } from './git-download-progress.js'
+import { percentDone, pushState, summarize, timeLeft, trackBundles } from './git-download-progress.js'
 
 const piece = (saved, bytes = 1000) => ({ saved, bytes })
 const base = { id: 'base', commit: 'a', full: true, size: 3000, pieces: [piece(true), piece(false), piece(false)] }
@@ -10,6 +10,8 @@ test('counts saved pieces first and estimates from the measured speed', () => {
   let time = 0, state
   const progress = trackBundles([base, push], next => { state = next }, () => time)
   assert.deepEqual([state.saved, state.pieces, state.size, state.bytesLeft, state.secondsLeft], [1, 4, 4000, 3000, null])
+  assert.equal(summarize(state), '1 of 4 pieces saved · waiting for 3 · <0.1 of <0.1 MB')
+  assert.equal(percentDone(state), 25)
   time = 500
   progress.received('base', 1)
   assert.equal(state.secondsLeft, null)
@@ -25,16 +27,19 @@ test('counts saved pieces first and estimates from the measured speed', () => {
   progress.received('push', 0)
   assert.equal(state.secondsLeft, null)
   assert.equal(pushState(state.pushes[1]), 'Saved, checking')
+  assert.equal(summarize(state), 'All 4 pieces saved · <0.1 MB · checking')
+  progress.verified('push', 'Second')
+  assert.equal(summarize(state), 'All 4 pieces saved · <0.1 MB')
 })
 
-test('one full round of pieces is enough to judge the speed', () => {
+test('two full rounds of pieces are enough to judge the speed', () => {
   let time = 0, state
-  const pieces = Array.from({ length: 12 }, () => piece(false))
-  const progress = trackBundles([{ ...base, size: 12000, pieces }], next => { state = next }, () => time)
+  const pieces = Array.from({ length: 24 }, () => piece(false))
+  const progress = trackBundles([{ ...base, size: 24000, pieces }], next => { state = next }, () => time)
   time = 1500
-  for (let i = 0; i < 5; i++) progress.received('base', i)
+  for (let i = 0; i < 11; i++) progress.received('base', i)
   assert.equal(state.secondsLeft, null)
-  progress.received('base', 5)
+  progress.received('base', 11)
   assert.equal(state.secondsLeft, 2)
 })
 
@@ -44,6 +49,7 @@ test('a push without its manifest is listed without an estimate', () => {
   time = 6000
   progress.received('base', 1)
   assert.deepEqual([state.sized, state.secondsLeft], [false, null])
+  assert.equal(summarize(state), '2 pieces saved · waiting for 2 pushes')
   assert.equal(pushState(state.pushes[1]), 'Waiting')
   assert.deepEqual([timeLeft(null), timeLeft(9), timeLeft(61)], ['', 'about 9s left', 'about 2 min left'])
 })

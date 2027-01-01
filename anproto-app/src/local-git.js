@@ -293,7 +293,8 @@ async function trackDownload(plan, signal, onProgress) {
   return trackBundles(await Promise.all(plan.map(async ({ id, timestamp, parsed }) => {
     // Without its manifest a push is listed, but its size is still unknown.
     const manifest = await block(parsed.bundle.id, signal).then(parseManifest).catch(() => null)
-    return { id, timestamp, commit: parsed.commit, full: parsed.bundle.format === 'andfs-v1', size: manifest?.size ?? null,
+    const ready = indexedPacks.get(id)
+    return { id, timestamp, verified: Boolean(ready), subject: ready?.subject ?? '', commit: parsed.commit, full: parsed.bundle.format === 'andfs-v1', size: manifest?.size ?? null,
       pieces: manifest?.chunks.map((chunk, index) => ({
         bytes: Math.min(manifest.chunkSize, manifest.size - index * manifest.chunkSize),
         saved: stored.has('block:' + chunk),
@@ -332,10 +333,11 @@ async function loadUpdate(reader, selected, verified, loaded, signal, localOnly,
     }
     const index = await reader.add(parsed.bundle.id, pack, cached?.index)
     const { commit } = await git.readCommit({ ...reader.options, oid: parsed.commit })
-    if (!cached) rememberPack(record.id, { pack, index, prerequisites })
+    const subject = commit.message.split('\n')[0]
+    if (!cached) rememberPack(record.id, { pack, index, prerequisites, subject })
     loaded.add(record.id)
     await store.set('materialized:' + record.id, true).catch(() => {})
-    progress?.verified(record.id, commit.message.split('\n')[0])
+    progress?.verified(record.id, subject)
     if (position < plan.length - 1) await onLoaded?.(record, plan[position + 1])
   }
 }
@@ -479,14 +481,32 @@ async function readRepository(request, { signal, localOnly = false, onVersion, o
     }
     if (commitPattern.test(rev)) {
       const exact = [...verified.values()].filter(record => record.parsed.commit === rev)
-      const candidates = exact.length ? exact : [...tips, ...verified.values()]
-      for (const entry of new Set(candidates)) {
+      const contains = async (entry, options) => {
+        await git.readCommit({ ...options, oid: rev })
+        return entry.parsed.commit === rev || git.isDescendent({ ...options, oid: entry.parsed.commit, ancestor: rev })
+      }
+      // A tip contains every earlier push, so never download those one by one.
+      const heads = exact.length ? tips.filter(tip => exact.some(({ parsed }) => parsed.ref === tip.parsed.ref)) : tips
+      const searched = new Set()
+      // A comparison needs both commits in the shared reader.
+      if (kind !== 'compare') for (const tip of heads) {
+        try {
+          const cached = await readCached(tip)
+          if (!cached) continue
+          searched.add(cached.entry.id)
+          if (await contains(cached.entry, cached.options)) return { entry: cached.entry, commit: rev, options: cached.options }
+        } catch (error) {
+          signal?.throwIfAborted()
+          if (!error.conflictingTips && error.code !== 'NotFoundError') throw error
+        }
+      }
+      // Newer records may name this commit. Read them before any bundle.
+      if (!exact.length && !localOnly && !request.synced) throw pending()
+      for (const entry of new Set([...heads, ...exact])) {
+        if (searched.has(entry.id)) continue
         try {
           await loadUpdate(reader, entry, verified, loaded, signal, localOnly, { onProgress })
-          await git.readCommit({ ...reader.options, oid: rev })
-          if (entry.parsed.commit === rev || await git.isDescendent({
-            ...reader.options, oid: entry.parsed.commit, ancestor: rev,
-          })) return { entry, commit: rev }
+          if (await contains(entry, reader.options)) return { entry, commit: rev }
         } catch (error) {
           signal?.throwIfAborted()
           if (!error.pending && error.code !== 'NotFoundError') throw error
