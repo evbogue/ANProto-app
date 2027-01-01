@@ -1,5 +1,4 @@
-import { test as nodeTest } from "node:test";
-const test = globalThis.Deno?.test || nodeTest;
+import { test } from "node:test";
 import { createAndFSMediaClient } from "./andfs.js";
 import { createGossipClient } from "./relay.js";
 

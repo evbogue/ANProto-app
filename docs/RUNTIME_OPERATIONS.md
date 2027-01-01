@@ -12,9 +12,9 @@ relay and a dedicated `DATA_DIR`. The main web application starts from
 the repository root with `node serve-app-node.js`.
 
 Run `npm run check`, `npm test`, `npm run test:media`, and `npm run test:server`
-from `shared/`. Run `npm run test:browser` for browser recovery checks. For Deno parity, run `npm run check:deno` and
-`TEST_DENO_PARITY=1 npm run test:server`. The Docker image in `shared/` uses
-`/vapid-public-key` for health and retains VAPID state in its data volume.
+from `shared/`. Run `npm run test:browser` for browser recovery checks. The Docker
+image in `shared/` uses `/vapid-public-key` for health and retains VAPID state
+in its data volume.
 
 Use a separate relay and test identity for workflows that write signed
 records. See the [second-node recovery guide](SECOND_NODE_RECOVERY.md) for

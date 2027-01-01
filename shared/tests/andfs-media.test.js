@@ -1,11 +1,10 @@
 import nacl from '../vendor/anproto/lib/nacl-fast-es.js'
 nacl.setPRNG(bytes => crypto.getRandomValues(bytes))
-import { test as nodeTest } from 'node:test'
+import { test } from 'node:test'
 import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-const test = globalThis.Deno?.test || nodeTest
-const temporaryDirectory = () => globalThis.Deno ? Deno.makeTempDir() : fs.mkdtemp(join(tmpdir(), 'wiredove-test-'))
+const temporaryDirectory = () => fs.mkdtemp(join(tmpdir(), 'wiredove-test-'))
 import { strict as assert } from 'node:assert';
 import { createAndFsMediaService } from '../andfs_media_server.js';
 import { an } from '../vendor/anproto/an.js';

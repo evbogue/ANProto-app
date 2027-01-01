@@ -1,8 +1,7 @@
 import { loadAuthorFeed } from "./feed.js";
 import { createProtocol } from "./protocol.js";
+import { test } from "node:test";
 
-// Run with Deno, or Node's built-in runner: node --test client/feed_test.js
-const test = globalThis.Deno?.test || (await import("node:test")).test;
 const assert = (value, message) => { if (!value) throw new Error(message); };
 const encode = (bytes) => btoa(String.fromCharCode(...bytes));
 const decode = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));

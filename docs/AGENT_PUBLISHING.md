@@ -1,7 +1,7 @@
 # Publish signed ANProto posts from an agent
 
 Verified on November 3, 2026 with Node.js and the repository's existing ANProto,
-YAML and relay modules. No browser identity, Deno runtime or WebSocket is required.
+YAML and relay modules. No browser identity or WebSocket is required.
 
 ## Quick reference
 

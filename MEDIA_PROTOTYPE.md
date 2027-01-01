@@ -12,10 +12,10 @@ Open `http://localhost:8000`, create or import a local identity, and use **Audio
 
 The server validates the signer, authorization age, media type, size, AndFS manifest, storage quota, and per-signer upload rate. It stores the blocks under `data/andfs`, and media metadata under `data/media`; Docker Compose persists both through `./data`. The public `/blobs/<hash>` route serves verified AndFS blocks. `/media/<manifest-hash>` serves reconstructed bytes with GET, HEAD, and byte-range support. Website and embed playback share the AndFS media renderer. Browser playback fetches blocks from the signed source URL and verifies each block before playback.
 
-For an occupied local port, run Deno directly with a different `PORT` and a scratch `MEDIA_DATA_DIR`:
+For an occupied local port, run the server directly with a different `PORT` and a scratch `MEDIA_DATA_DIR`:
 
 ```sh
-PORT=8001 MEDIA_DATA_DIR=/tmp/wiredove-media deno run --allow-net --allow-read --allow-write --allow-env serve.js
+PORT=8001 MEDIA_DATA_DIR=/tmp/wiredove-media npm --prefix shared start
 ```
 
 ## Prototype limits

@@ -3,8 +3,7 @@ nacl.setPRNG(bytes => crypto.getRandomValues(bytes));
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test as nodeTest } from "node:test";
-const test = globalThis.Deno?.test || nodeTest;
+import { test } from "node:test";
 import { runMonitor } from '../scripts/monitor-posts.js'
 import { an } from '../vendor/anproto/an.js'
 import { yaml } from '../vendor/apds/yaml.js'
@@ -12,7 +11,7 @@ const assert = (value, message) => { if (!value) throw new Error(message) }
 const rejects = async fn => { let failed = false; try { await fn() } catch { failed = true } assert(failed, 'Expected failure') }
 
 test('monitor CLI baseline, atomic restart/deduplication, retry, invalid state and overlapping runs', async () => {
-  const directory = globalThis.Deno ? await Deno.makeTempDir() : await fs.mkdtemp(join(tmpdir(), "wiredove-monitor-"))
+  const directory = await fs.mkdtemp(join(tmpdir(), "wiredove-monitor-"))
   const path = directory + '/state.json'
   try {
     const content = await yaml.create({ name: 'Local monitor fixture' }, 'Monitor fixture')

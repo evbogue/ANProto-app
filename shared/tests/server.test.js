@@ -34,10 +34,8 @@ const fixture = async ({ withAPDS = true } = {}) => {
   return { root, data, env, async close() { await apds?.stop(); await fs.rm(root, { recursive: true, force: true }) } }
 }
 
-async function start(f, runtime = 'node') {
-  const executable = runtime === 'node' ? process.execPath : process.env.DENO_EXECUTABLE || 'deno'
-  const args = runtime === 'node' ? [join(repository, 'serve-node.js')] : ['run', ...(process.env.DENO_NODE_MODULES === 'manual' ? ['--node-modules-dir=manual'] : []), ...(process.env.DENO_CACHED_ONLY === '1' ? ['--cached-only'] : []), '--allow-net', '--allow-read', '--allow-write', '--allow-env', join(repository, 'serve.js')]
-  const child = spawn(executable, args, { cwd: f.root, env: f.env, stdio: ['ignore', 'pipe', 'pipe'] })
+async function start(f) {
+  const child = spawn(process.execPath, [join(repository, 'serve-node.js')], { cwd: f.root, env: f.env, stdio: ['ignore', 'pipe', 'pipe'] })
   let logs = ''
   const origin = await new Promise((resolveOrigin, reject) => {
     const timer = setTimeout(() => { child.kill(); reject(Error('Server startup timed out: ' + logs)) }, 30000)
@@ -226,29 +224,16 @@ test('Node HTTP routes, signatures, media, notifications and disk restart', asyn
       }
     })
     await server.stop(); server = null
-    // Deno is optional for Node-only installs; CI explicitly enables parity.
-    const runtimes = process.env.TEST_DENO_PARITY === '1' ? ['deno', 'node'] : ['node']
-    const expectedRecords = [record]
-    for (const runtime of runtimes) {
-      await t.test(`${runtime} restart reads identical keys, archive, media and legacy blobs`, async () => {
-        server = await start(f, runtime)
-        assert.equal((await (await get('/vapid-public-key')).json()).key, publicKey)
-        assert.deepEqual(await fs.readFile(f.env.VAPID_CONFIG_PATH), configBytes)
-        assert.deepEqual(await readAllRecords(get), expectedRecords)
-        assert.deepEqual(new Uint8Array(await (await get('/media/' + attachment.andfs)).arrayBuffer()), original)
-        assert.equal(await (await get('/blobs/' + encodeURIComponent(blobID))).text(), 'historical bytes')
-        assert.deepEqual(JSON.parse(await fs.readFile(join(f.data, 'state.json'), 'utf8')), { lastSeenId: record.id })
-        if (runtime === 'deno') {
-          const content = await yaml.create({ name: 'Deno fixture' }, 'Written through the Deno listener')
-          const signature = await an.sign(await an.hash(content), key)
-          const next = { id: await an.hash(signature), signature, content }
-          assert.equal((await get('/api/application', { method: 'POST', body: JSON.stringify(next) })).status, 200)
-          expectedRecords.push(next)
-          assert.equal((await get('/blobs/' + encodeURIComponent(blobID), { method: 'PUT', body: 'changed bytes' })).status, 405)
-        }
-        await server.stop(); server = null
-      })
-    }
+    await t.test('restart reads identical keys, archive, media and legacy blobs', async () => {
+      server = await start(f)
+      assert.equal((await (await get('/vapid-public-key')).json()).key, publicKey)
+      assert.deepEqual(await fs.readFile(f.env.VAPID_CONFIG_PATH), configBytes)
+      assert.deepEqual(await readAllRecords(get), [record])
+      assert.deepEqual(new Uint8Array(await (await get('/media/' + attachment.andfs)).arrayBuffer()), original)
+      assert.equal(await (await get('/blobs/' + encodeURIComponent(blobID))).text(), 'historical bytes')
+      assert.deepEqual(JSON.parse(await fs.readFile(join(f.data, 'state.json'), 'utf8')), { lastSeenId: record.id })
+      await server.stop(); server = null
+    })
   } finally {
     await server?.stop(); await new Promise(resolve => upstream.close(resolve)); await f.close()
   }
