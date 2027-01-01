@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { AuthorAvatar } from './AuthorAvatar'
 import { useFollows } from './hooks/use-follows'
-import { peopleByActivity, recentlyActive } from './people-ranking'
+import { peopleByActivity, recentlyActive, matchesPerson } from './people-ranking'
 import { shortPublicKey } from './messages'
 
 const publicKey = /^[A-Za-z0-9+/]{43}=$/
@@ -24,7 +24,6 @@ export function ChoosePerson({ title, description, profiles, latestActivity, ide
     try { await start() } finally { setOpening(false) }
   }
   const skip = new Set([identity, ...exclude])
-  const needle = query.trim().toLowerCase()
   const person = (id) => {
     const profile = profiles?.get(id)
     const { inbox, accepts } = profile?.private?.value || {}
@@ -35,7 +34,7 @@ export function ChoosePerson({ title, description, profiles, latestActivity, ide
   for (const id of eligible || profiles?.keys() || []) {
     const name = profiles?.get(id)?.name?.value || (eligible && person(id).name)
     if (skip.has(id) || !name || (!writerSelection && isActive && !isActive(id))) continue
-    if (name.toLowerCase().includes(needle) || id.toLowerCase().includes(needle)) people.push(person(id))
+    if (matchesPerson(query, name, id)) people.push(person(id))
   }
   people.sort((a, b) => a.off - b.off || compare(a, b))
   const pasted = query.trim()

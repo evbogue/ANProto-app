@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, ArrowLeft, ArrowUpRight, CheckCheck, FolderArchive, Mail, MailOpen, MessageSquare, Quote, Repeat2 } from 'lucide-react'
+import { Archive, ArchiveRestore, AtSign, ArrowLeft, ArrowUpRight, CheckCheck, FolderArchive, Mail, MailOpen, MessageSquare, Quote, Repeat2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -10,6 +10,7 @@ import { PostBody } from './PostBody'
 import { AuthorAvatar } from './AuthorAvatar'
 
 const types = {
+  mention: { verb: 'mentioned you', icon: AtSign },
   reply: { verb: 'replied to your post', icon: MessageSquare },
   quote: { verb: 'quoted your post', icon: Quote },
   repost: { verb: 'reposted your post', icon: Repeat2 },
@@ -196,7 +197,7 @@ export function PostActivity({ edits, profiles, identity, activity, loading, swi
         const name = profile?.name?.value || authorName(event)
         const image = profile?.image ? profile.image.value : event.parsed.image
         const { verb, icon: Icon } = types[kind]
-        const hasMessage = kind === 'reply' || kind === 'quote'
+        const hasMessage = kind === 'reply' || kind === 'quote' || kind === 'mention'
         const latest = edits?.get(id)?.[0] || event
         const context = replyExcerpt(post, edits?.get(post.id)?.[0]) || 'View original post'
         const isUnread = !read.has(id)
@@ -244,10 +245,10 @@ export function PostActivity({ edits, profiles, identity, activity, loading, swi
             </div>
           </div>
           {hasMessage ? <div className="min-w-0 space-y-2 pb-2 pt-1 sm:ml-[3.25rem]">
-            <a href={socialHref(post.id)} onClick={() => mark([id])} className="block rounded-r-md border-l-2 border-border bg-muted/50 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground">
+            {kind !== 'mention' && <a href={socialHref(post.id)} onClick={() => mark([id])} className="block rounded-r-md border-l-2 border-border bg-muted/50 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground">
               <span className="block text-xs font-medium">{kind === 'reply' ? 'In reply to' : 'Quoted post'}</span>
               <span className="break-words">{context}</span>
-            </a>
+            </a>}
             <PostBody body={latest.parsed.body} attachment={event.parsed} />
           </div> : <p className="mb-1 ml-12 truncate text-sm text-muted-foreground sm:ml-[3.25rem]">{context}</p>}
         </ActivityRow>

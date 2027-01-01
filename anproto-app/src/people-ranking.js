@@ -16,3 +16,9 @@ export function peopleByActivity(latestActivity, follows) {
       || a.key.localeCompare(b.key)
   }
 }
+
+// The dialog and inline mention picker share the same name/key matching.
+export function matchesPerson(query, name, key) {
+  const needle = query.trim().toLowerCase()
+  return name.toLowerCase().includes(needle) || key.toLowerCase().includes(needle)
+}

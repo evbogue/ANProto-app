@@ -1,0 +1,154 @@
+// Build the app first. From repo root:
+// APDS_TEST_CHECKOUT=/path/to/apds node anproto-app/scripts/test-composer-mentions-browser.mjs
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { chromium } from './isolated-browser.mjs'
+import { seedBrowserIdentity } from '../../shared/tests/fixtures/browser-identity.cjs'
+import { launchAPDS } from '../../shared/tests/fixtures/apds.mjs'
+import { createProtocol } from '../../shared/client/protocol.js'
+import { an } from '../../shared/vendor/anproto/an.js'
+import { yaml } from '../../shared/vendor/apds/yaml.js'
+import nacl from '../../shared/vendor/anproto/lib/nacl-fast-es.js'
+nacl.setPRNG(bytes => crypto.getRandomValues(bytes))
+process.env.APDS_TEST_CHECKOUT ||= resolve('../apds')
+const dir = await mkdtemp(join(tmpdir(), 'mentions-'))
+let relay, app, browser
+try {
+  relay = await launchAPDS(join(dir, 'apds'))
+  const socket = createServer().listen(0, '127.0.0.1')
+  await once(socket, 'listening')
+  const port = socket.address().port
+  await new Promise(done => socket.close(done))
+  const origin = 'http://127.0.0.1:' + port
+  const protocol = createProtocol({ an, yaml })
+  const author = await an.gen()
+  const replier = await an.gen()
+  // Forbid outbound HTTP from the test server; signed fixture posts may only
+  // be delivered to the disposable loopback relay.
+  const localOnly = `const original = globalThis.fetch;
+    globalThis.fetch = (input, options) => {
+      if (new URL(input instanceof Request ? input.url : input).hostname !== '127.0.0.1') {
+        throw Error('Non-local network access in activity fixture');
+      }
+      return original(input, { ...options, redirect: 'error' });
+    };`
+  app = spawn(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(localOnly), 'serve-app-node.js'], { env: {
+    ...process.env, HOST: '127.0.0.1', PORT: String(port), DATA_DIR: join(dir, 'app'),
+    // Use verified HTTP records; the preview test does not exercise WebSocket sync.
+    APDS_ORIGIN: relay.origin, FEED_ROWS_UPSTREAM: relay.origin, ANPROTO_RECORD_SYNC: '0',
+    SITE_FEED_AUTHOR: author.slice(0, 44), PUBLIC_SHARE_ORIGIN: origin,
+    APDS_RELAY_URL: relay.origin.replace('http:', 'ws:'), APDS_ALTERNATE_RELAY_URL: '',
+  } })
+  await new Promise((ready, fail) => {
+    let logs = ''
+    const timeout = setTimeout(() => fail(Error('App startup timed out: ' + logs)), 10000)
+    app.stderr.on('data', chunk => { logs += chunk })
+    app.stdout.on('data', chunk => {
+      logs += chunk
+      if (logs.includes('ANProto App listening on 127.0.0.1:' + port)) { clearTimeout(timeout); ready() }
+    })
+    app.once('error', error => { clearTimeout(timeout); fail(error) })
+    app.once('exit', code => { clearTimeout(timeout); fail(Error('App exited: ' + code + '\n' + logs)) })
+  })
+  async function deliver({ id, signature, content }) {
+    const r = await fetch(origin + '/api/application', { method: 'POST', body: JSON.stringify({ id, signature, content }) })
+    assert.ok(r.ok, await r.text())
+    return id
+  }
+  async function publish(key, body, meta) {
+    return deliver(await protocol.compose(key, body, meta))
+  }
+  const writer = await publish(author, 'Original from Ev', {name:'Ev Bogue'})
+  await publish(replier, 'Hello from the reader', {name:'Reader'})
+  const third = await an.gen()
+  await publish(third, 'Hello from another Ev', {name:'Ev Other'})
+  browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined})
+  const context = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,colorScheme:'dark',serviceWorkers:'block'})
+  await context.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort())
+  await context.routeWebSocket('**/*',r=>r.close())
+  await seedBrowserIdentity(context,origin,replier)
+  const page = await context.newPage()
+  await page.goto(origin+'/app')
+  // Wait for verified profile discovery rather than testing a bare component.
+  await page.getByText('Original from Ev',{exact:true}).first().waitFor({timeout:20000})
+  await page.getByRole('button',{name:'New post',exact:true}).click()
+  const modal = page.locator('[data-composer-dialog]')
+  const editor = modal.getByRole('textbox',{name:'Message'})
+  await editor.fill('Hi @Ev')
+  const picker = modal.getByRole('listbox',{name:'Mention a person'})
+  const ev = picker.getByRole('option',{name:/Ev Bogue/})
+  await ev.waitFor()
+  await picker.getByRole('option',{name:/Ev Other/}).waitFor()
+  if (process.env.PREVIEW) {
+    await page.screenshot({path:join(process.env.PREVIEW,'mention-picker-mobile.png')})
+    await page.setViewportSize({width:1100,height:810})
+    await page.screenshot({path:join(process.env.PREVIEW,'mention-picker-desktop.png')})
+    await page.setViewportSize({width:390,height:844})
+  }
+  await ev.tap()
+  const link = '[@Ev Bogue](#author/' + encodeURIComponent(author.slice(0,44)) + ')'
+  assert.equal(await editor.inputValue(), 'Hi '+link+' ')
+  assert.equal(await picker.count(),0)
+  await editor.press('End')
+  await editor.pressSequentially('and @Ev')
+  await picker.getByRole('option',{name:/Ev Other/}).tap()
+  const other = '[@Ev Other](#author/' + encodeURIComponent(third.slice(0,44)) + ')'
+  assert.equal(await editor.inputValue(), 'Hi '+link+' and '+other+' ')
+  await modal.getByRole('button',{name:'Open distraction-free writing'}).click()
+  const focused = page.getByRole('dialog',{name:'Distraction-free writing'})
+  const focusedEditor = focused.getByRole('textbox',{name:'Message'})
+  await focusedEditor.press('End')
+  await focusedEditor.pressSequentially('again @Ev B')
+  const focusPicker = focused.getByRole('listbox',{name:'Mention a person'})
+  await focusPicker.getByRole('option',{name:/Ev Bogue/}).waitFor()
+  await focusedEditor.press('Enter')
+  assert.ok((await focusedEditor.inputValue()).endsWith('again '+link+' '))
+  await focused.getByRole('button',{name:'Return to composer'}).click()
+  await editor.press('End')
+  await editor.pressSequentially('looking forward to this')
+  await modal.getByRole('button',{name:'Preview',exact:true}).click()
+  const preview=modal.getByRole('region',{name:'Preview · Message'})
+  assert.equal(await preview.getByRole('link',{name:'@Ev Bogue',exact:true}).count(),2)
+  assert.equal(await preview.getByRole('link',{name:'@Ev Other',exact:true}).count(),1)
+  if (process.env.PREVIEW) await page.screenshot({path:join(process.env.PREVIEW,'mention-preview-mobile.png')})
+  await preview.getByRole('button',{name:'Publish',exact:true}).click()
+  await modal.waitFor({state:'hidden',timeout:20000})
+  // A separate signed-in identity sees the mention without having to author
+  // or follow the original conversation.
+  const receiver = await browser.newContext({viewport:{width:1100,height:810},colorScheme:'dark',serviceWorkers:'block'})
+  await receiver.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort())
+  await receiver.routeWebSocket('**/*',r=>r.close())
+  await seedBrowserIdentity(receiver,origin,author)
+  const recipient = await receiver.newPage()
+  await recipient.goto(origin+'/app#activity')
+  const row=recipient.locator('[data-activity-kind=mention]')
+  await row.getByText('Reader mentioned you',{exact:false}).waitFor({timeout:20000})
+  const mentionAnchor=row.getByRole('link',{name:'@Ev Bogue',exact:true}).first()
+  assert.equal(await mentionAnchor.getAttribute('href'), '#author/'+encodeURIComponent(author.slice(0,44)))
+  const href=await row.getByRole('link',{name:'Open mention'}).getAttribute('href')
+  const short=href.slice(1).replace(/\+/g,'-').replace(/\//g,'_').replace(/=$/,'')
+  const staticPage=await fetch(origin+'/'+short)
+  assert.equal(staticPage.status,200)
+  const html=await staticPage.text()
+  const profile=author.slice(0,44).replace(/\+/g,'-').replace(/\//g,'_').replace(/=$/,'')
+  assert.ok(html.includes('href="/'+profile+'" rel="noreferrer">@Ev Bogue</a>'))
+  await mentionAnchor.click()
+  await recipient.getByRole('heading',{name:'Ev Bogue',exact:true}).waitFor({timeout:10000})
+  await receiver.close()
+  await context.close()
+  console.log('PASS: mobile selection, multiple mentions, focused keyboard selection, signed publication, recipient Activity and static profile links.')
+} finally {
+  await browser?.close()
+  if (app && app.exitCode === null && app.signalCode === null) {
+    const exited = once(app, 'exit')
+    app.kill('SIGTERM')
+    await exited
+  }
+  await relay?.stop()
+  await rm(dir, { recursive: true, force: true })
+}

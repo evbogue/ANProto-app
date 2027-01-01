@@ -532,3 +532,22 @@ test('a published draft has credits and a fresh permalink without private revisi
   assert.match(html, /The approved final article/)
   assert.doesNotMatch(html, /Edit history/)
 })
+
+test('a public @ mention links to the exact author profile on signed-out pages', async t => {
+  const dataDir = await fs.mkdtemp(join(tmpdir(), 'anproto-mentions-'))
+  t.after(() => fs.rm(dataDir, { recursive: true, force: true }))
+  const archive = await createApplicationBackend({ dataDir: join(dataDir, 'archive') })
+  const ev = await an.gen()
+  const sender = await an.gen()
+  const profile = await protocol.compose(ev, 'Here I am', { name: 'Ev Bogue' })
+  const mention = await protocol.compose(sender, 'Hey [@Ev Bogue](#author/' + encodeURIComponent(profile.author) + ')', { name: 'Other' })
+  for (const record of [profile, mention]) {
+    const response = await archive.handleRequest(new Request(origin + '/api/application', { method: 'POST', body: JSON.stringify(record) }))
+    assert.equal(response.status, 200)
+  }
+  const share = await createPublicShare({ origin, dataDir, readRecords: archive.readRecords })
+  const response = await share(new Request(origin + '/' + webID(mention.id)))
+  assert.equal(response.status, 200)
+  const html = await response.text()
+  assert.ok(html.includes('<a href="/' + webID(profile.author) + '" rel="noreferrer">@Ev Bogue</a>'))
+})

@@ -4,10 +4,11 @@ import { PostBody } from './PostBody'
 import { Eye, Maximize2, Minimize2, Pencil } from 'lucide-react'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
+import { MentionTextarea } from './MentionTextarea'
 import { ComposerAction } from './ComposerAction'
 import { MediaAttachments, MediaPicker } from './MediaAttachments'
 
-export function FocusedWriting({ field, disabled, preview, action, committing, media, onOpenChange, onExitPreview, ...textProps }) {
+export function FocusedWriting({ field, disabled, preview, action, committing, media, onOpenChange, onExitPreview, mentionPeople, ...textProps }) {
   const { pickerDisabled, positionAtCursor, ...attachmentProps } = media || {}
   const [open, setOpen] = useState(false)
   const [previewing, setPreviewing] = useState(false)
@@ -80,8 +81,10 @@ export function FocusedWriting({ field, disabled, preview, action, committing, m
               ? <PostBody body={textProps.value.trim()} quiet />
               : <p className="text-muted-foreground">Nothing to preview yet.</p>)}
           </section>}
-          <Textarea {...textProps} ref={editor} hidden={previewing}
+          {mentionPeople ? <MentionTextarea {...textProps} editorRef={editor} mentionPeople={mentionPeople} focused hidden={previewing}
             className="mx-auto min-h-0 w-full max-w-3xl flex-1 resize-none rounded-none border-0 bg-transparent px-0 py-2 text-base leading-relaxed shadow-none focus-visible:ring-0 dark:bg-transparent md:text-lg [&[hidden]]:hidden" />
+            : <Textarea {...textProps} ref={editor} hidden={previewing}
+            className="mx-auto min-h-0 w-full max-w-3xl flex-1 resize-none rounded-none border-0 bg-transparent px-0 py-2 text-base leading-relaxed shadow-none focus-visible:ring-0 dark:bg-transparent md:text-lg [&[hidden]]:hidden" />}
           {media && <div className="mx-auto max-h-[35%] w-full max-w-3xl shrink-0 overflow-y-auto has-[ul,p]:border-t has-[ul,p]:pt-2">
             <MediaAttachments {...attachmentProps} input={mediaInput} editor={positionAtCursor ? editor : undefined} showList={!previewing} />
           </div>}

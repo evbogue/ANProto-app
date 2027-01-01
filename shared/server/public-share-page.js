@@ -1,3 +1,4 @@
+import { mentionKey } from '../client/mentions.js'
 import { publicationCredits } from '../client/publication-credits.js'
 import { gitCardLinks, gitCardType, gitPushGroups, gitRepositoryDisplayName, gitFeedRows } from '../client/git-feed.js'
 import { activityPanel, activityLabels } from '../client/ui/activity-panel.js'
@@ -117,7 +118,8 @@ function markdownHTML(blocks, ctx) {
         if (wrap.tag === 'a') {
           const raw = altText(wrap.href)
           const ref = raw.replace(/^\/?#/, '')
-          const url = isMessageHash(ref) ? '/' + webID(ref) : safeLinkURL(raw)
+          const mentioned = mentionKey(raw)
+          const url = mentioned ? '/' + webID(mentioned) : isMessageHash(ref) ? '/' + webID(ref) : safeLinkURL(raw)
           if (url && !url.startsWith('#')) {
             const external = /^https?:\/\//.test(url)
             const title = altText(wrap.title || '')

@@ -21,7 +21,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { Textarea } from '@/components/ui/textarea'
+import { MentionTextarea } from './MentionTextarea'
 import { FocusedWriting } from './FocusedWriting'
 import { ComposerAction } from './ComposerAction'
 import { usePostPages } from './hooks/use-post-pages'
@@ -892,6 +892,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
         : part.text.trim() && <PostBody key={index} body={part.text.trim()} attachment={index === playerIndex ? existingMedia : undefined} />)
     const mediaPreview = layout.trailing.length > 0 && <DraftAttachmentsPreview attachments={layout.trailing} />
     const field = context ? actionField : composer
+    const mentionPeople = { profiles, latestActivity, identity, excluded: key => blocked(key) || moderation.muted?.includes(key) }
     const textProps = {
       'aria-label': label, value: body, placeholder, maxLength: 16000, readOnly: context?.loading,
       onChange: event => context ? updateComposition(context, { body: event.target.value }) : setDraft(event.target.value),
@@ -991,14 +992,14 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
           if (!candidate.profileInitial) reviewHeading.current?.focus({ preventScroll: true })
         }}>
           <PopupBody {...(popup ? { className: "popup-composer-editor" } : {})}>
-            <Textarea {...textProps} className={popup ? "popup-composer-text" : "bg-muted dark:bg-muted"} ref={field} rows={3} />
+            <MentionTextarea {...textProps} mentionPeople={mentionPeople} popup={popup} className={popup ? "popup-composer-text" : "bg-muted dark:bg-muted"} editorRef={field} rows={3} />
             {context?.draftError && <p role="alert" className="text-sm text-destructive">{context.draftError}</p>}
             <PopupBody {...(popup ? { className: "popup-composer-attachments" } : {})}>
               <MediaAttachments key={context?.key || 'draft'} attachments={attachments} onChange={setAttachments} input={mediaInput} editor={field} disabled={attachmentsDisabled} />
             </PopupBody>
           </PopupBody>
           <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
-            <FocusedWriting key={context?.key || 'draft'} {...textProps} field={field} disabled={attachmentsDisabled} preview={focusedPreview}
+            <FocusedWriting key={context?.key || 'draft'} {...textProps} mentionPeople={mentionPeople} field={field} disabled={attachmentsDisabled} preview={focusedPreview}
               media={{ attachments, onChange: setAttachments, positionAtCursor: true, disabled: attachmentsDisabled || focusedProfile }}
               committing={sending} onExitPreview={() => setReview(current => current?.focused ? null : current)}
               action={{ label: sending ? 'Publishing…' : 'Publish', icon: Send,

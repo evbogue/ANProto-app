@@ -1,3 +1,5 @@
+import { mentionKeys } from '../../shared/client/mentions.js'
+
 // Signed operation IDs distinguish late arrivals from already-read activity.
 export function postActivity(messages, identity, { hidden, blocked, muted } = {}) {
   if (!identity) return []
@@ -18,6 +20,16 @@ export function postActivity(messages, identity, { hidden, blocked, muted } = {}
     append('quote', activity?.quotes)
     append('repost', activity?.reposts)
     for (const [emoji, rows] of activity?.reactions || []) append('reaction', rows, emoji)
+  }
+  // A mention can reach someone who never authored the parent. Use the
+  // currently visible revision and avoid a second row for an existing reply.
+  const existing = new Set(items.map(item => item.id))
+  for (const post of messages.posts || []) {
+    if (existing.has(post.id) || ignored.has(post.author) || concealed.has(post.id)) continue
+    const revision = messages.edits?.get(post.id)?.[0] || post
+    if (mentionKeys(revision.parsed.body).includes(identity)) {
+      items.push({ id: post.id, kind: 'mention', event: post, post })
+    }
   }
   return items.sort((a, b) => b.event.timestamp - a.event.timestamp || b.id.localeCompare(a.id))
 }
