@@ -201,7 +201,7 @@ All three domains use the verified release selected by
 | wiredove.net | `anproto-app-wiredove.service` | 8796 | `/root/wiredove/data` |
 | evbogue.com | `anproto-app-evbogue.service` | 8797 | `/var/lib/anproto-app-evbogue` |
 
-Run `git push` through the local publishing remote. Verify the signed
+Run `git push` to the `publish` remote. Verify the signed
 announcement and that the public ANProto App Git replica serves the exact
 published `master` commit. Then run from that checkout:
 
@@ -432,44 +432,52 @@ Check the relay logs with `journalctl -u apds-wiredove.service`.
 
 ## Local Anproto Git publishing
 
-Use the local signed Git writer on port 8793 and APDS on port 9000.
-Start APDS before the writer so ANBot can recover the selected Git bundle.
-Start the ANProto App Git writer from the APDS checkout:
+`git push`, `git pull` and `git clone` exchange signed updates directly with APDS
+peers. There is no writer service. The `publish` remote is
+`anproto://KVK0yrjwSZEeGtWjBKXw-nqnbv0jP95DzDr2u24l9Uo`, handled by
+`git-remote-anproto` from the APDS checkout:
 
 ```sh
-ANBOT_APDS_ORIGIN=http://127.0.0.1:9000 node cli/apds.mjs serve \
-  --data "$HOME/.anbot-wiredove-apds" --host 127.0.0.1 --port 8793 --enable-push \
-  --trystero-room wiredove-KVK0yrjwSZEeGtWjBKXw-nqnbv0jP95DzDr2u24l9Uo
+ln -s "$HOME/Code/apds/cli/git-remote-anproto.mjs" ~/.local/bin/git-remote-anproto
+git config --global --add anproto.peer ws://127.0.0.1:9000
+git config --global --add anproto.peer wss://apds.wiredove.net/
 ```
 
-Start APDS from its checkout:
+Each contributor signs with their own key, and the repository owner's writer
+policy lists who may push. Agents set `ANPROTO_ANNOUNCE_IDENTITY` to their identity
+directory. Otherwise Git uses `anproto.identity`, which on Ev's Mac is the
+owner key in `~/.anbot-wiredove-apds`. Keep that directory and back it up: only
+that key can change the writer policy.
+
+A push prints one line per peer. It succeeds once one peer confirms the exact
+commit. If a peer is listed as pending, run `git push` again to resend the same
+signed record. The signed update appears in the feed by itself, so do not add an
+announcement post.
+
+Start APDS from its checkout if the launch agent is not running:
 
 ```sh
-APDS_DATA_DIR="$HOME/.local/state/apds-wiredove" APDS_PORT=9000 node serve-node.mjs
+APDS_DATA_DIR="$HOME/.local/state/apds-wiredove" APDS_PORT=9000 \
+  APDS_SERVE_GIT_CLONES=1 \
+  APDS_GIT_REPOS=KVK0yrjwSZEeGtWjBKXw-nqnbv0jP95DzDr2u24l9Uo node serve-node.mjs
 ```
 
 To browse the feed and repository, build the app and start it from its checkout:
 
 ```sh
 APDS_ORIGIN=http://127.0.0.1:9000 DATA_DIR="$HOME/.anbot-wiredove-preview" HOST=127.0.0.1 PORT=8794 \
-  WORKSPACE_GIT_UPSTREAM=http://127.0.0.1:8793 \
-  ANPROTO_GIT_UPSTREAM=http://127.0.0.1:8793 \
+  WORKSPACE_GIT_UPSTREAM=http://127.0.0.1:9000 \
+  ANPROTO_GIT_UPSTREAM=http://127.0.0.1:9000 \
   ANPROTO_GIT_REPO=KVK0yrjwSZEeGtWjBKXw-nqnbv0jP95DzDr2u24l9Uo \
   node serve-app-node.js
 ```
 
-Run `git push` from the enrolled `master` checkout. The publisher verifies
-the signed Git ref, submits the announcement directly to APDS, and verifies
-it in the APDS poll. Open the app on port 8794 to see the announcement and
-its workspace commit link. The app can be stopped during a push. APDS stores the signed
-repository records and AndFS bundle blocks. ANBot keeps the local selection,
-signing identity, and rebuildable Git cache.
-The app exposes read-only Git clone and fetch at
+Open the app on port 8794 to see the update and its workspace commit link. The
+app can be stopped during a push. It exposes read-only Git clone and fetch at
 `/git/KVK0yrjwSZEeGtWjBKXw-nqnbv0jP95DzDr2u24l9Uo.git`.
 
-On Ev's Mac, launch agents `net.wiredove.apds-git` and
-`net.wiredove.anbot-git` keep the local services running. Maintain
-`APDS_PEER=wss://apds.wiredove.net/` in the local APDS launch agent. Both
+On Ev's Mac, the launch agent `net.wiredove.apds-git` keeps the local relay
+running. Maintain `APDS_PEER=wss://apds.wiredove.net/` in it. Both
 public APDS hostnames reach the same production store, so configure one peer.
 After a reload, inspect the loaded environment and PID with
 `launchctl print "gui/$(id -u)/net.wiredove.apds-git"` and check the PID's

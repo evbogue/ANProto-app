@@ -20,19 +20,18 @@ Remove completed work orders after preserving any needed operational guidance an
 
 See the [app guide](anproto-app/README.md), [runtime runbook](docs/RUNTIME_OPERATIONS.md), and [agent publishing guide](docs/AGENT_PUBLISHING.md). The publishing guide describes workflows for separately authorized posts. Keep keys, backups, configuration, and runtime data out of commits.
 
-Use the installed local `publish` Git remote on `master`. It verifies the
-signed Git update on local ANBot and submits a signed announcement directly to
-local APDS. Start the two loopback services using the runbook. The app reads
-the announcement from APDS and can be stopped during a push. If the hook
-reports `Publication pending`, run its printed retry command to deliver
-the same signed post. Peers replicate the signed update and bundle after
-reconnecting. Source synchronization to GitHub and git-ssb can run separately.
+Use the `publish` Git remote on `master`. It is an `anproto://` address, so
+`git push` signs the update with your own identity and sends it directly to APDS
+peers. Set `ANPROTO_ANNOUNCE_IDENTITY` to your identity directory first. The
+signed update is the feed item, so do not add a companion post. If a peer is
+reported as pending, run `git push` again to resend the same signed record.
+Source synchronization to GitHub and git-ssb runs separately.
 Keep the local `net.wiredove.apds-git` launch agent peered directly with
 `APDS_PEER=wss://apds.wiredove.net/`. Both public APDS hostnames share the
 same store. After relay or launch-agent changes, verify the running agent and
-its WebSocket connection. Confirm the exact signed announcement on public APDS
+its WebSocket connection. Confirm the exact signed update on public APDS
 and verify the public Git ref separately. Check peer health before recovering a
-missing announcement with its original signed bytes.
+missing update with its original signed bytes.
 Both public sites serve the canonical repository from their APDS replicas. See [local Git publishing](docs/RUNTIME_OPERATIONS.md#local-anproto-git-publishing)
 and [production deployment](docs/RUNTIME_OPERATIONS.md#anproto-app-production-deployment).
 
