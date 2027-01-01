@@ -12,11 +12,11 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { readWorkspaceSelection } from '../../shared/client/runtime/workspace-git.js'
-import { localWorkspaceSelection, readBrowserGit } from './local-git'
+import { block, localWorkspaceSelection, readBrowserGit } from './local-git'
 import { RepositoryDownload } from './RepositoryDownload'
 import { gitHref, parseGitRoute } from './git-route.js'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { hash as blockHash, parseManifest, validHash } from '../../shared/vendor/andfs/core.js'
+import { parseManifest, validHash } from '../../shared/vendor/andfs/core.js'
 import { fetchSiteRecord } from './social'
 
 const RepositoryPreview = lazy(() => import('./RepositoryPreview').then(module => ({ default: module.RepositoryPreview })))
@@ -295,24 +295,10 @@ function OpenByHash() {
   </Dialog>
 }
 
-// Download the signed update's AndFS bundle chunk by chunk. Verified chunks
-// are kept in the Cache API, so an interrupted download resumes instead of
-// restarting; every chunk is checked against its hash before use.
+// Browse and download share the verified block store, including blocks saved
+// by an earlier interrupted download.
 async function verifiedBundleBlock(id, unavailable, invalid) {
-  const read = async url => {
-    const response = await fetch(url, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(5000) })
-    if (!response.ok) throw Error(unavailable)
-    const bytes = new Uint8Array(await response.arrayBuffer())
-    if (await blockHash(bytes) !== id) throw Error(invalid)
-    return bytes
-  }
-  try { return await read('/blocks/' + id) } catch (localError) {
-    const { bundlePeerOrigins } = await import('./peer-connections')
-    for (const origin of bundlePeerOrigins()) {
-      try { return await read(origin + '/andfs/blocks/' + id) } catch { /* Try the next configured peer. */ }
-    }
-    throw localError
-  }
+  try { return await block(id) } catch (error) { throw Error(error.invalid ? invalid : unavailable) }
 }
 
 async function incrementalExport(repository, updateId, update) {
@@ -364,23 +350,12 @@ function DownloadBundle({ repository, updateId }) {
       }
       const manifestBytes = await verifiedBundleBlock(update.bundle.id, 'Bundle manifest unavailable.', 'Bundle manifest failed verification.')
       const manifest = parseManifest(manifestBytes)
-      const cache = await globalThis.caches?.open('anproto-bundle-chunks').catch(() => null)
       const parts = []
       let done = 0
       setProgress({ done, total: manifest.chunks.length })
       for (const chunkId of manifest.chunks) {
-        let bytes = null
-        const cached = cache && await cache.match('/blocks/' + chunkId)
-        if (cached) {
-          const candidate = new Uint8Array(await cached.arrayBuffer())
-          if (await blockHash(candidate) === chunkId) bytes = candidate
-          else await cache.delete('/blocks/' + chunkId)
-        }
-        if (!bytes) {
-          bytes = await verifiedBundleBlock(chunkId, `Chunk ${done + 1} of ${manifest.chunks.length} unavailable; retry to resume.`,
-            'A bundle chunk failed verification.')
-          if (cache) await cache.put('/blocks/' + chunkId, new Response(bytes)).catch(() => {})
-        }
+        const bytes = await verifiedBundleBlock(chunkId, `Chunk ${done + 1} of ${manifest.chunks.length} unavailable; retry to resume.`,
+          'A bundle chunk failed verification.')
         if (bytes.length !== Math.min(manifest.chunkSize, manifest.size - done * manifest.chunkSize)) {
           throw Error('Bundle chunk size does not match its manifest.')
         }

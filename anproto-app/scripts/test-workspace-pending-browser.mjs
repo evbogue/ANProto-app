@@ -27,6 +27,8 @@ let blocked
 let jsonRequests = 0
 let blockRequests = 0
 let inventoryGate
+let feedPages = 0
+let inlinePages = 0
 let browser
 let server
 
@@ -76,8 +78,13 @@ try {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       const ids = searchParams.getAll('id')
       if (ids.length) return res.end(JSON.stringify({ records: records.filter(record => ids.includes(record.id)) }))
+      if (!searchParams.has('repo')) feedPages++
       const generation = '00000000-0000-4000-8000-000000000001'
       const offset = Number(searchParams.get('cursor')?.split(':')[1] || 0)
+      if (searchParams.get('view') === 'git-browser') {
+        inlinePages++
+        return res.end(JSON.stringify({ records: records.slice(offset), more: false, reset: false, cursor: generation + ':' + records.length }))
+      }
       return res.end(JSON.stringify({ ids: records.slice(offset).map(record => record.id), more: false, reset: false, cursor: generation + ':' + records.length }))
     }
     if (pathname.startsWith('/andfs/blocks/')) {
@@ -110,6 +117,9 @@ try {
   blocked = null
   await page.getByText('Incremental fixture', { exact: true }).waitFor()
   await page.getByText('+Second version', { exact: false }).waitFor()
+  assert.ok(inlinePages > 0)
+  assert.equal(feedPages, 0, 'signed-out repository routes should not download the hidden feed')
+  assert.ok(page.workers().some(worker => worker.url().includes('git-pack-worker')))
   await page.getByText('Repository actions', { exact: true }).click()
   await page.getByRole('button', { name: 'Copy clone URL' }).waitFor()
   assert.equal(await page.getByRole('button', { name: /New repository|Add writer|Revoke|Fork|Propose merge|Accept merge/ }).count(), 0)
@@ -139,7 +149,7 @@ try {
   try {
     await page.goto(url)
     await page.getByRole('link', { name: 'Permalink at commit ' + pinned }).waitFor({ timeout: 2500 })
-    await page.getByText('Refreshing repository…').waitFor()
+    await page.getByText('Checking for newer commits…').waitFor()
     assert.equal(blockRequests, requestsBefore, 'opening the cached revision must not request any blocks')
     console.log('Cached Git tree appeared in ' + Math.round(performance.now() - start) + ' ms while inventory was held.')
   } finally {
@@ -158,6 +168,15 @@ try {
   await page.getByText(/signed Git history has conflicting updates/).waitFor()
   assert.equal(await page.getByRole('link', { name: 'docs' }).count(), 0, 'conflicts remove the cached tree')
   assert.equal(jsonRequests, 0)
+  const initialFeedPages = feedPages
+  await Promise.all([
+    page.waitForResponse(response => {
+      const url = new URL(response.url())
+      return url.pathname === '/records/sync' && !url.searchParams.has('repo') && !url.searchParams.has('id')
+    }, { timeout: 5000 }),
+    page.getByRole('link', { name: 'Feed', exact: true }).first().click(),
+  ])
+  assert.ok(feedPages > initialFeedPages, 'opening the feed resumes sync')
   console.log('Verified pinned pending recovery, incremental bundle, diff, tree, offline file, cached-first refresh and signed conflict.')
 } finally {
   await browser?.close()

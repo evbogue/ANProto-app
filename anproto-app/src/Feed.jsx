@@ -122,7 +122,7 @@ function useVirtualPage({ target, threadRows, visiblePage, blocked, sentReplies,
   }, [target, threadRows, visiblePage, blocked, sentReplies, searching, byId])
 }
 
-export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setView, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, onPeopleActivityChange, draft, setDraft, postDraftKey, closePostDraft, onShareDraft, composer, onChooseKey, reactionTarget, onReactionClosed, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange, deletedDraftKey, resumeComposition, onResumeComposition }) {
+export function Feed({ siteApp, readOnly, deferFeedSync, active, view, setView, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, onPeopleActivityChange, draft, setDraft, postDraftKey, closePostDraft, onShareDraft, composer, onChooseKey, reactionTarget, onReactionClosed, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange, deletedDraftKey, resumeComposition, onResumeComposition }) {
   const [draftAttachments, setDraftAttachments] = useState([])
   const draftMediaInput = useRef(null)
   const actionMediaInput = useRef(null)
@@ -560,7 +560,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
   }, [identity, readOnly, rememberPublication])
 
   useEffect(() => {
-    if (waitingForIdentity) return
+    if (deferFeedSync) return
     const controller = new AbortController()
     let timer
     let running = false
@@ -621,7 +621,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [attempt, readOnly, siteApp, waitingForIdentity])
+  }, [attempt, readOnly, siteApp, deferFeedSync])
 
   function openProfileEditor(draft) {
     setProfileEdit({

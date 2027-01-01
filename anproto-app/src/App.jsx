@@ -690,7 +690,8 @@ export default function App() {
           <SidebarInset className="min-w-0">
             {!privateView && !readOnly && <DeleteRequest />}
             <section aria-label="Social feed" hidden={repository || peers || about || privateView} className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">
-              <Feed key={String(readOnly)} siteApp={siteApp} readOnly={readOnly} waitingForIdentity={remotePreviewFeed && identity === undefined && !identityError}
+              <Feed key={String(readOnly)} siteApp={siteApp} readOnly={readOnly} deferFeedSync={(repository && !identity && !composerOpen) ||
+                  (remotePreviewFeed && identity === undefined && !identityError)}
                 view={feedView} setView={setFeedView}
                 active={!repository && !peers && !about && !privateView} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile} onProfilesChange={setProfiles} onPeopleActivityChange={setLatestActivity}
                 draft={draft} setDraft={setDraft} postDraftKey={postDraftKey} closePostDraft={closePostDraft} composer={composer}

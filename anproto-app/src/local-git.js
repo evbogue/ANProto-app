@@ -1,12 +1,14 @@
-import git from 'isomorphic-git'
+import * as git from 'isomorphic-git'
 import { Buffer } from 'buffer/'
 import { gitRepositoryDisplayName, gitStore as store } from './git-records'
 import { hash, parseManifest, validHash } from '../../shared/vendor/andfs/core.js'
 import { protocol } from './social'
+import { createVerifiedBlockReader } from './git-bundle-blocks.js'
 import { trackBundles } from './git-download-progress.js'
 import { directoryPage, preview } from './git-view-data.js'
 import { commitCandidates, countChanges } from './git-read-plan.js'
 import { readFileDiff } from './git-diff-client.js'
+import { indexPackInWorker } from './git-pack-client.js'
 import { readRecordSyncPage } from '../../shared/vendor/apds/record-sync.js'
 
 // isomorphic-git uses Buffer in its browser build.
@@ -35,7 +37,7 @@ async function syncRecords(repo, onRecords) {
       const response = await fetch('/records/sync?' + params, { signal: AbortSignal.timeout(15000), cache: 'no-store' })
       if (!response.ok) throw pending()
       return response.json()
-    }, cursor, { repo, parallel: 6 })
+    }, cursor, { repo, parallel: 6, gitBrowser: true, hasRecord: id => records.has(id) })
     // A prefetched page can fail before the loop awaits it.
     page.catch(() => {})
     return page
@@ -161,26 +163,18 @@ function selectRecords(records, repoId) {
   return { repository, verified, tips, selectTip }
 }
 
-async function block(id, signal, localOnly) {
+const readBlock = createVerifiedBlockReader({ store, hash,
+  getOrigins: async () => (await import('./peer-connections')).bundlePeerOrigins() })
+
+export async function block(id, signal, localOnly) {
   signal?.throwIfAborted()
-  const key = 'block:' + id
-  let bytes = await store.get(key)
-  if (bytes && await hash(bytes) === id) return bytes
-  if (localOnly) throw pending()
-  const { bundlePeerOrigins } = await import('./peer-connections')
-  for (const url of ['/andfs/blocks/' + id, '/blocks/' + id, ...bundlePeerOrigins().map(origin => origin + '/andfs/blocks/' + id)]) {
-    try {
-      const timeout = AbortSignal.timeout(20000)
-      const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-        credentials: 'omit', redirect: 'error' })
-      if (!response.ok) continue
-      bytes = new Uint8Array(await response.arrayBuffer())
-      if (await hash(bytes) !== id) continue
-      await store.set(key, bytes)
-      return await store.get(key)
-    } catch { signal?.throwIfAborted() }
+  if (!validHash(id)) throw Error('Invalid Git block hash')
+  try {
+    return await readBlock(id, { signal, localOnly })
+  } catch (error) {
+    signal?.throwIfAborted()
+    throw Object.assign(pending(), { invalid: error.invalid })
   }
-  throw pending()
 }
 
 async function readPack(update, signal, localOnly, onPiece) {
@@ -277,13 +271,17 @@ function packReader() {
   const options = { fs, dir: '/', gitdir: '/git', cache: {} }
   return {
     options,
-    async add(id, pack, index) {
+    async add(id, pack, index, signal) {
       const filepath = 'git/objects/pack/pack-' + id
       files.set('/' + filepath + '.pack', pack)
-      if (index) files.set('/' + filepath + '.idx', index)
-      else {
-        try { await git.indexPack({ ...options, filepath: filepath + '.pack' }) }
-        catch (error) { files.delete('/' + filepath + '.pack'); throw error }
+      try {
+        index ??= await indexPackInWorker(pack, signal)
+        signal?.throwIfAborted()
+        if (index) files.set('/' + filepath + '.idx', index)
+        else await git.indexPack({ ...options, filepath: filepath + '.pack' })
+      } catch (error) {
+        files.delete('/' + filepath + '.pack')
+        throw error
       }
       return files.get('/' + filepath + '.idx')
     },
@@ -333,7 +331,7 @@ async function loadUpdate(reader, selected, verified, loaded, signal, localOnly,
           !await git.isDescendent({ ...reader.options, oid: parsed.bundle.baseCommit, ancestor: prerequisite }))
         throw Error('Git bundle prerequisite is outside its signed base')
     }
-    const index = await reader.add(parsed.bundle.id, pack, cached?.index)
+    const index = await reader.add(parsed.bundle.id, pack, cached?.index, signal)
     const { commit } = await git.readCommit({ ...reader.options, oid: parsed.commit })
     const subject = commit.message.split('\n')[0]
     if (!cached) rememberPack(record.id, { pack, index, prerequisites, subject })

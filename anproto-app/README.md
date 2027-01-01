@@ -91,6 +91,13 @@ Use a seeded local APDS replica and substitute your public key to preview your
 real feed. Disable the homepage by leaving `SITE_FEED_AUTHOR` unset.
 
 
+Signed-out readers opening Git links defer the hidden social feed until
+they open it or compose. The browser requests repository metadata inline
+when the relay supports it and accepts older ID pages. It shares verified
+blocks with full bundle downloads and builds pack indexes in a worker.
+If workers are unavailable or an index needs bases from another pack,
+the repository reader builds that index locally.
+
 Workspace renders repository views from verified APDS records and AndFS
 blocks saved in IndexedDB. The first visit to a revision may need network
 access to fill the local store. Once the app shell and revision have loaded,
