@@ -6,6 +6,8 @@ import { resolveImageSource } from '../../shared/client/ui/image-source.js'
 import { fetchConventionalImage, fetchPeerMedia } from './peer-media'
 import { resolvePeerImage } from './peer-sync'
 import { previewMediaStore } from './social'
+import { shortPublicKey } from './messages'
+import { isProfileBackground } from '../../shared/client/author-profiles.js'
 import './profile-editor.css'
 
 const mediaOptions = { store: previewMediaStore, fetchImpl: fetchPeerMedia, fetchFile: fetchConventionalImage }
@@ -17,15 +19,19 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
   const mount = useRef(null)
   const editor = useRef(null)
   const photo = useRef(initial.draft?.photo || null)
+  const backgroundPhoto = useRef(initial.draft?.backgroundPhoto || null)
 
   const captureDraft = useCallback(() => {
-    if (!onDraft) return
     const widget = editor.current
+    if (!widget) return
+    if (widget.placeholder) widget.placeholder.textContent = Array.from(widget.nameInput.value.trim()).slice(0, 2).join('').toUpperCase() || '?'
+    if (!onDraft) return
     onDraft(initial.id, {
       name: widget.nameInput.value,
       bio: widget.bioInput.value,
       links: widget.linksEditor.getDraftLinks(),
       photo: photo.current,
+      backgroundPhoto: backgroundPhoto.current,
     })
   }, [initial.id, onDraft])
 
@@ -33,7 +39,12 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
     const controller = new AbortController()
     const widget = createProfileEditor({
       ...initial, ...initial.draft, draftPhoto: photo.current, mediaOptions, helpOnDemand: true,
+      inline: !firstPost, hasBackground: isProfileBackground(initial.background), draftBackground: backgroundPhoto.current,
       onLinkRowsChange: captureDraft,
+      onBackgroundChange(data, file, { original, crop, removed }) {
+        backgroundPhoto.current = removed ? { removed: true } : { data, file, original, crop }
+        captureDraft()
+      },
       onImageChange(data, file, { original, crop }) {
         photo.current = { data, file, original, crop }
         captureDraft()
@@ -45,8 +56,29 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
     }
     if (initial.draft) widget.linksEditor.setDraftLinks(initial.draft.links)
     editor.current = widget
-    mount.current.replaceChildren(widget.photo, widget.fields)
-    widget.nameInput.focus({ preventScroll: true })
+    if (!firstPost) {
+      const heading = document.createElement('div')
+      heading.className = 'profile-layout profile-layout--covered'
+      const identity = document.createElement('div')
+      identity.className = 'profile-identity'
+      const nameLabel = widget.nameInput.closest('label')
+      nameLabel.classList.add('profile-inline-name')
+      const bioLabel = widget.bioInput.closest('label')
+      bioLabel.classList.add('profile-inline-bio')
+      const key = document.createElement('code')
+      key.className = 'profile-inline-key'
+      key.title = initial.id
+      key.textContent = shortPublicKey(initial.id)
+      identity.append(nameLabel, key)
+      heading.append(widget.photo, identity)
+      mount.current.replaceChildren(widget.cover.photo, heading, bioLabel, widget.fields)
+      widget.placeholder.textContent = Array.from(widget.nameInput.value.trim()).slice(0, 2).join('').toUpperCase() || '?'
+      if (isProfileBackground(initial.background) && !backgroundPhoto.current) {
+        void resolveImageSource({ src: initial.background }, resolvePeerImage, controller.signal, false, mediaOptions)
+          .then(src => { if (src && !controller.signal.aborted && !backgroundPhoto.current) widget.cover.image.src = src }).catch(() => {})
+      }
+    } else mount.current.replaceChildren(widget.photo, widget.fields)
+    if (firstPost) widget.nameInput.focus({ preventScroll: true })
     function keepNameVisible() {
       if (document.activeElement === widget.nameInput) widget.nameInput.scrollIntoView({ block: 'nearest' })
     }
@@ -83,7 +115,7 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
     try {
       setBusy(true)
       widget.disabled = true
-      await onSave(firstPost ? { name } : { name, bio: widget.bioInput.value.trim(), links }, photo.current)
+      await onSave(firstPost ? { name } : { name, bio: widget.bioInput.value.trim(), links }, photo.current, firstPost ? undefined : backgroundPhoto.current)
     } catch (error) {
       setError(error.message)
     } finally {
@@ -94,14 +126,14 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
 
   return (
     <>
-      <div className="min-h-0 space-y-4 overflow-y-auto px-4 pb-4">
-        <form id={formId} className="preview-profile-editor space-y-4" noValidate onInput={captureDraft} onSubmit={save}>
+      <div className={firstPost ? "min-h-0 space-y-4 overflow-y-auto px-4 pb-4" : "min-w-0 space-y-4 px-4"}>
+        <form id={formId} className={"preview-profile-editor space-y-4" + (firstPost ? "" : " profile-inline-editor")} noValidate onInput={captureDraft} onSubmit={save}>
           <div ref={mount} className="space-y-4" />
           {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
         </form>
         {children}
       </div>
-      <div className="flex shrink-0 gap-2 border-t px-4 py-3">
+      <div className={"flex shrink-0 gap-2 border-t px-4 py-3" + (firstPost ? "" : " profile-inline-actions")}>
         <Button type="submit" form={formId} disabled={busy || disabled}>{busy ? 'Saving…' : firstPost ? 'Use profile' : 'Save profile'}</Button>
         <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>{firstPost ? 'Skip' : 'Cancel'}</Button>
       </div>

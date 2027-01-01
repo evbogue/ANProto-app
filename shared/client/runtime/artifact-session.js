@@ -1,3 +1,4 @@
+import { isProfileBackground } from '../author-profiles.js'
 import { an } from '../../vendor/anproto/an.js'
 import { readRecordSyncPage } from '../../vendor/apds/record-sync.js'
 
@@ -123,8 +124,17 @@ export const createArtifactSession = ({ protocol, store, endpoint, apdsSocial = 
         if (apdsSocial && typeof parsed.body === 'string') candidates.push({ row, previous: parsed.previous })
         for (const field of ['name', 'image', 'bio', 'links', 'image_original', 'image_crop']) {
           if (Object.hasOwn(inherited, field) || !Object.hasOwn(parsed, field)) continue
-          if ((field === 'name' || field === 'image') && typeof parsed[field] !== 'string') continue
+          if (['name', 'image'].includes(field) && typeof parsed[field] !== 'string') continue
           inherited[field] = parsed[field]
+        }
+        // A cover and its framing metadata must come from the same standalone
+        // signed record. Never revive an older crop after a clear or replacement.
+        if (!Object.hasOwn(inherited, 'background') && !parsed.edit && !parsed.reply && !parsed.replyHash &&
+            !parsed.replyto && !parsed.replyTo && !parsed.type &&
+            (isProfileBackground(parsed.background) || parsed.background === '')) {
+          inherited.background = parsed.background
+          inherited.background_original = parsed.background && isProfileBackground(parsed.background_original) ? parsed.background_original : ''
+          inherited.background_crop = inherited.background_original && parsed.background_crop ? parsed.background_crop : null
         }
       }
       const referenced = new Set(candidates.map(item => item.previous))

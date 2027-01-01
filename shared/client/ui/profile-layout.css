@@ -46,3 +46,54 @@
     flex-basis: 100%;
   }
 }
+
+/* The same full-width 3:1 cover and avatar overlap on static and app pages. */
+.profile-cover-frame {
+  position: relative;
+  aspect-ratio: 3 / 1;
+  margin: -1rem -1rem 0;
+  overflow: hidden;
+  border-radius: .75rem .75rem 0 0;
+  background: var(--muted);
+}
+.profile-cover-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.profile-layout--covered {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "avatar controls" "identity identity";
+  align-items: end;
+  gap: .75rem 1rem;
+  --profile-cover-overlap: 2rem;
+  margin-top: calc(-1 * var(--profile-cover-overlap));
+}
+.profile-layout--covered > :first-child {
+  grid-area: avatar;
+  align-self: start;
+}
+.profile-layout--covered > .profile-identity {
+  grid-area: identity;
+}
+.profile-layout--covered > .profile-controls,
+.profile-layout--covered > button {
+  grid-area: controls;
+  justify-content: flex-end;
+  padding-top: var(--profile-cover-overlap);
+}
+.profile-layout--covered > :first-child:not(.profile-photo-editor) {
+  box-shadow: 0 0 0 4px var(--card);
+  background: var(--card);
+}
+
+@media (min-width: 640px) {
+  .profile-layout--covered { --profile-cover-overlap: 2.5rem; }
+}
+/* CardContent has a 1rem flex gap; static cards do not. */
+[data-slot="card-content"] > .profile-layout--covered {
+  margin-top: calc(-1 * (var(--profile-cover-overlap) + 1rem));
+}

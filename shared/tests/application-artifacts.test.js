@@ -255,7 +255,8 @@ test('composer repeats signed author attribution on posts, replies and edits', a
     endpoint: 'http://local/api/application', fetchImpl: async (_url, options) =>
       Response.json({ saved: true, id: JSON.parse(options.body).id }),
   })
-  const profile = await session.publish('', { name: 'Current name', image, bio: 'Current bio' })
+  const background = '/#' + 'b'.repeat(43), backgroundOriginal = '/#' + 'c'.repeat(43)
+  const profile = await session.publish('', { name: 'Current name', image, bio: 'Current bio', background, background_original: backgroundOriginal, background_crop: { version: 1 } })
   history[0].ts = 1
   history.unshift({ author, hash: 'git', ts: Date.now() + 1000, text: await yaml.create({ type: 'git-repo', name: 'Repository name' }, '') })
   const original = await session.publish('Original post', {}, undefined, { name: 'Stale name' })
@@ -264,10 +265,23 @@ test('composer repeats signed author attribution on posts, replies and edits', a
   for (const record of [original, reply, edit]) {
     const parsed = await yaml.parse(record.content)
     assert(parsed.name === 'Current name' && parsed.image === image && parsed.bio === 'Current bio')
+    assert(parsed.background === background)
+    assert(parsed.background_original === backgroundOriginal)
   }
   assert((await yaml.parse(original.content)).previous === profile.id)
   const cleared = await session.publish('', { name: 'Current name', image: '' })
   const afterClear = await session.publish('Post after clearing avatar')
   assert((await yaml.parse(cleared.content)).image === '')
   assert((await yaml.parse(afterClear.content)).image === '')
+  // A newer independently signed cover with no saved crop must not inherit
+  // another image's original. Ordinary posts retain the latest cover.
+  const replacement = '/#' + 'd'.repeat(43)
+  history.unshift({ author, hash: 'replacement', ts: Date.now() + 2000, text: await yaml.create({ background: replacement }, '') })
+  const afterReplacement = await session.publish('Post after changing cover')
+  assert((await yaml.parse(afterReplacement.content)).background === replacement)
+  assert((await yaml.parse(afterReplacement.content)).background_original === '')
+  history.unshift({ author, hash: 'clear-cover', ts: Date.now() + 3000, text: await yaml.create({ background: '' }, '') })
+  const afterCoverClear = await session.publish('Post after clearing cover')
+  assert((await yaml.parse(afterCoverClear.content)).background === '')
+  assert((await yaml.parse(afterCoverClear.content)).background_original === '')
 })

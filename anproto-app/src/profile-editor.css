@@ -55,3 +55,84 @@
 .photo-crop-help summary { @apply grid size-7 cursor-pointer list-none place-items-center rounded-full border border-input font-medium; }
 .photo-crop-help summary::-webkit-details-marker { display: none; }
 .photo-crop-help p { @apply absolute top-full right-0 z-10 mt-1 w-40 rounded-md border border-input bg-popover p-2 shadow-md; }
+
+/* Edit the live profile header, with the photo and text in their actual slots. */
+.profile-inline-card { gap: 0; padding-bottom: 0; }
+.profile-inline-editor .profile-cover-editor {
+  display: block;
+  position: relative;
+  background: var(--muted);
+  text-align: right;
+  padding: .75rem;
+}
+.profile-inline-editor .profile-cover-image { position: absolute; inset: 0; }
+.profile-inline-editor .profile-cover-image:not([src]), .profile-inline-editor .profile-cover-image[src=""] { display: none; }
+.profile-inline-editor .profile-cover-editor button {
+  position: relative;
+  z-index: 1;
+  margin-left: .25rem;
+  margin-bottom: .25rem;
+  background: var(--card);
+  color: var(--card-foreground);
+}
+.profile-inline-editor .profile-cover-editor .profile-help {
+  position: absolute;
+  right: .75rem;
+  bottom: .5rem;
+  background: var(--card);
+  padding: .25rem .5rem;
+  border-radius: .25rem;
+}
+.profile-inline-editor .profile-layout--covered { margin-top: calc(-1 * var(--profile-cover-overlap)); }
+.profile-inline-editor .profile-photo-editor:not(.profile-cover-editor) {
+  grid-column: 1 / -1;
+  display: flex;
+  min-width: 0;
+  align-items: flex-end;
+  gap: .5rem;
+}
+.profile-inline-editor .profile-photo-editor:not(.profile-cover-editor) :is(.profile-avatar,.profile-avatar-placeholder) {
+  flex: none;
+  width: 4rem;
+  height: 4rem;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px var(--card);
+  background: var(--muted);
+}
+@media(min-width:640px) {
+  .profile-inline-editor .profile-photo-editor:not(.profile-cover-editor) :is(.profile-avatar,.profile-avatar-placeholder) {
+    width:5rem; height:5rem;
+  }
+}
+.preview-profile-editor .profile-avatar-placeholder { display:none; }
+.profile-inline-editor .profile-avatar-placeholder { display:grid; place-items:center; font-size:1.25rem; }
+.profile-inline-editor .profile-photo-editor:has(.profile-avatar[src]:not([src=""])) .profile-avatar-placeholder { display:none; }
+.profile-inline-editor .profile-photo-editor .profile-help:empty { display:none; }
+.profile-inline-editor .profile-photo-editor button[hidden], .profile-inline-editor .profile-photo-editor input[hidden] { display:none; }
+.profile-inline-editor .profile-inline-name > span, .profile-inline-editor .profile-inline-bio > span { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
+.profile-inline-editor .profile-inline-name input { font-size:1.5rem; font-weight:600; line-height:1.25; padding:.125rem .25rem; margin-left:-.25rem; }
+.profile-inline-editor .profile-inline-key { display:block; font-size:.75rem; color:var(--muted-foreground); margin-top:.25rem; }
+.profile-inline-editor .profile-inline-bio textarea { field-sizing:content; min-height:3rem; resize:vertical; padding:.25rem; margin-left:-.25rem; }
+.profile-inline-editor :is(.profile-inline-name input,.profile-inline-bio textarea) { background:transparent; border:1px dashed var(--border); }
+.profile-inline-editor :is(.profile-inline-name input,.profile-inline-bio textarea):focus { border-style:solid; outline:2px solid var(--ring); }
+.profile-inline-editor .profile-links-editor { border:none; padding:0; }
+.profile-inline-actions { margin-top:.75rem; }
+.photo-crop-dialog.cover-crop-dialog .photo-crop-stage { max-width:100%; aspect-ratio:3 / 1; }
+.photo-crop-dialog.cover-crop-dialog .photo-crop-preview { width:min(100%, 384px); height:auto; aspect-ratio:3 / 1; border-radius:.5rem; }
+
+.profile-inline-editor .profile-image-action {
+  display:inline-grid;
+  place-items:center;
+  width:2.5rem;
+  height:2.5rem;
+  padding:0 !important;
+  border-radius:.5rem;
+  background:var(--card);
+  color:var(--card-foreground);
+}
+.profile-inline-editor .profile-photo-editor .profile-help:not([data-error]) {
+  position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0);
+}
+.profile-inline-editor .profile-photo-editor:not(.profile-cover-editor) .profile-image-action {
+  width:2.25rem; height:2.25rem;
+}

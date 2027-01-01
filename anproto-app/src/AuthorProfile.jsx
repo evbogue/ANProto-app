@@ -1,3 +1,9 @@
+import { useEffect, useState } from 'react'
+import { isProfileBackground } from '../../shared/client/author-profiles.js'
+import { resolveImageSource } from '../../shared/client/ui/image-source.js'
+import { fetchConventionalImage, fetchPeerMedia } from './peer-media'
+import { resolvePeerImage } from './peer-sync'
+import { previewMediaStore } from './social'
 import { toast } from 'sonner'
 import { ArrowUpRight, CircleCheck, Copy, Mail, MessageSquare } from 'lucide-react'
 import { Alert, AlertTitle } from '@/components/ui/alert'
@@ -8,8 +14,21 @@ import { PostBody } from './PostBody'
 import { shortPublicKey } from './messages'
 import { ShareLink } from './ShareLink'
 
-export function AuthorProfile({ id, name, profile, blocked, onUnblock, onMessage, onPrivate, followControl, profileEditControl, messageDisabled, saveStatus, headingRef }) {
+function ProfileBackground({ reference }) {
+  const [src, setSrc] = useState(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    void resolveImageSource({ src: reference }, resolvePeerImage, controller.signal, false,
+      { store: previewMediaStore, fetchImpl: fetchPeerMedia, fetchFile: fetchConventionalImage })
+      .then(value => { if (!controller.signal.aborted) setSrc(value) }).catch(() => {})
+    return () => controller.abort()
+  }, [reference])
+  return <div className="profile-cover-frame">{src && <img className="profile-cover-image" src={src} alt="" decoding="async" />}</div>
+}
+
+export function AuthorProfile({ id, name, profile, blocked, onUnblock, onMessage, onPrivate, followControl, profileEditControl, profileEditor, messageDisabled, saveStatus, headingRef }) {
   const accepts = profile?.private?.value.accepts
+  const background = !blocked && isProfileBackground(profile?.background?.value) ? profile.background.value : null
   const links = profile?.links?.value || []
   async function copyKey() {
     try {
@@ -19,10 +38,12 @@ export function AuthorProfile({ id, name, profile, blocked, onUnblock, onMessage
       toast.error('Could not copy the public key')
     }
   }
+  if (profileEditor) return <Card className="profile-inline-card">{profileEditor}</Card>
   return (
     <Card>
       <CardContent className="flex flex-col gap-4">
-        <div className="profile-layout">
+        {background && <ProfileBackground key={background} reference={background} />}
+        <div className={"profile-layout" + (background ? " profile-layout--covered" : "")}>
           <AuthorAvatar name={name} image={blocked ? undefined : profile?.image?.value}
             className="size-16 sm:size-20" fallbackClassName="text-xl" />
           <div className="profile-identity space-y-1">

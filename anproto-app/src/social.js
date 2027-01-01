@@ -344,10 +344,10 @@ const mediaKey = (author, id) => 'media-upload:' + author + ':' + id
 
 async function deliverMedia(record, store, apds) {
   const author = record.signature.slice(0, 44)
-  const { body, andfs, image, image_original: original, poster } = await yaml.parse(record.content)
+  const { body, andfs, image, image_original: original, background, background_original: backgroundOriginal, poster } = await yaml.parse(record.content)
   const ids = referencedAndFS(body)
   if (andfs) ids.add(andfs)
-  for (const reference of [image, original, poster]) {
+  for (const reference of [image, original, background, backgroundOriginal, poster]) {
     if (typeof reference === 'string' && /^\/#[-_A-Za-z0-9]{43}$/.test(reference)) ids.add(reference.slice(2))
   }
   const jobs = []
@@ -405,12 +405,13 @@ async function stageMedia(file, files, store, author) {
   return media
 }
 
-async function withProfilePhoto(metadata, photo, store, author) {
+async function withProfilePhoto(metadata, photo, store, author, field = 'image') {
+  if (photo?.removed) return { ...metadata, [field]: '', [field + '_original']: '', [field + '_crop']: null }
   if (!photo) return metadata
   const files = await openLocalFiles()
   const original = await stageMedia(photo.original, files, store, author)
   const crop = await stageMedia(photo.file, files, store, author)
-  return { ...metadata, image: crop.media_url, image_original: original.media_url, image_crop: photo.crop }
+  return { ...metadata, [field]: crop.media_url, [field + '_original']: original.media_url, [field + '_crop']: photo.crop }
 }
 
 // What the profile says about private messages rides along with the next post or
@@ -453,15 +454,15 @@ export async function readLocalProfile(author) {
   return profile.author === author ? profile : null
 }
 
-export async function publishProfile(hosted, author, metadata, photo) {
+export async function publishProfile(hosted, author, metadata, photo, backgroundPhoto) {
   return navigator.locks.request(databaseName(hosted), async () => {
     const { apds, session, store } = await openWriter(hosted)
     if (!author || await apds.pubkey() !== author) throw Error('This identity cannot edit the profile.')
     if ((await store.get('outbox'))?.length) throw Error('Retry the pending publication before saving your profile.')
     await restorePublishingHead(hosted, author, { apds, session, store })
-    if (!photo) {
+    {
       const local = await readLocalProfile(author)
-      for (const field of ['image', 'image_original']) {
+      for (const field of [...(!photo ? ['image', 'image_original'] : []), ...(!backgroundPhoto ? ['background', 'background_original'] : [])]) {
         const reference = metadata[field]
         if (!/^\/#[-_A-Za-z0-9]{43}$/.test(reference) || reference !== local?.parsed[field]) continue
         const files = await openLocalFiles()
@@ -469,7 +470,8 @@ export async function publishProfile(hosted, author, metadata, photo) {
         await stageMedia(new File([bytes], 'profile-photo', { type: imageMime(bytes) }), files, store, author)
       }
     }
-    return publishSocial(session, store, author, '', await withProfilePhoto(metadata, photo, store, author))
+    const withAvatar = await withProfilePhoto(metadata, photo, store, author)
+    return publishSocial(session, store, author, '', await withProfilePhoto(withAvatar, backgroundPhoto, store, author, 'background'))
   })
 }
 

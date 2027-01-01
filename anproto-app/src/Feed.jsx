@@ -48,7 +48,7 @@ import { bootstrapAuthor } from './bootstrap-author'
 import { isDeletedPost } from './deleted-posts'
 import { gitCardType, gitPushGroups, gitRepositoryId } from './git-records'
 import { EditAuthorProfile } from './EditAuthorProfile'
-import { ProfileEditorPopover } from './ProfileEditorPopover'
+import { ProfileEditorButton, InlineProfileEditor } from './InlineProfileEditor'
 import { AuthorProfile } from './AuthorProfile'
 import { isProfileUpdate } from '../../shared/client/ui/profile-update.js'
 import { isMessageHash } from '../../shared/client/protocol.js'
@@ -631,6 +631,8 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
       links: profile?.links?.value || [],
       image: profile?.image?.value,
       photoState: profile?.photoState,
+      background: profile?.background?.value,
+      backgroundState: profile?.backgroundState,
       draft,
     })
   }
@@ -650,18 +652,19 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     location.hash = socialHref(key)
   }
 
-  async function saveProfile(metadata, photo) {
+  async function saveProfile(metadata, photo, backgroundPhoto) {
     if (readOnly || !editingProfile || busy || pending !== false) {
       throw Error('Profile editing is unavailable.')
     }
     setBusy('profile')
     setNotice(null)
     try {
-      const { image, photoState } = profileEdit
+      const { image, photoState, background, backgroundState } = profileEdit
       if (!photo && image) {
         metadata = { ...metadata, image, image_original: photoState?.original || '', image_crop: photoState?.crop || null }
       }
-      const result = await publishProfile(hosted, profileEdit.id, metadata, photo)
+      if (!backgroundPhoto && background) metadata = { ...metadata, background, background_original: backgroundState?.original || '', background_crop: backgroundState?.crop || null }
+      const result = await publishProfile(hosted, profileEdit.id, metadata, photo, backgroundPhoto)
       const waiting = result.relayed === false
       setPending(waiting ? { postId: null } : false)
       onNameChange(metadata.name)
@@ -1114,12 +1117,10 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
               } catch (error) { toast.error(error.message) }
             } : undefined}
             saveStatus={profileSaveStatus?.id === route.id && ownProfilePage ? profileSaveStatus.message : ''}
-            profileEditControl={ownProfilePage && (
-              <ProfileEditorPopover open={editingProfile} saving={busy === 'profile'} identity={identity} initial={profileEdit}
-                onOpen={() => openProfileEditor(profileDrafts.current.get(identity))} onClose={() => setProfileEdit(null)}
-                onCancel={() => discardProfileDraft(identity)} onDraft={storeProfileDraft} onSave={saveProfile}
-                onRestore={restoreProfileIdentity} busy={Boolean(busy)} canSave={!readOnly && pending === false} />
-            )}
+            profileEditControl={ownProfilePage && <ProfileEditorButton onOpen={() => openProfileEditor(profileDrafts.current.get(identity))} />}
+            profileEditor={ownProfilePage && editingProfile && profileEdit && <InlineProfileEditor identity={identity}
+              initial={profileEdit} onCancel={() => discardProfileDraft(identity)} onDraft={storeProfileDraft} onSave={saveProfile}
+              onRestore={restoreProfileIdentity} busy={Boolean(busy)} canSave={!readOnly && pending === false} />}
             messageDisabled={Boolean(busy) || pending !== false}
             onUnblock={() => toggleModeration('blocked', route.id)} />
         : !showingActivity && <h2 className={route && route.kind !== 'message' ? 'font-semibold' : 'sr-only'}>{searching ? 'Search results' : route?.kind === 'message' ? 'Thread' : route ? 'Lookup' : 'Feed'}</h2>}

@@ -321,7 +321,7 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
       parsed: { ...(gitCardType(profiles.get(id).parsed) === 'Git push' ? {
         name: profiles.get(id).parsed.name, image: profiles.get(id).parsed.image
       } : {}), ...Object.fromEntries(Object.entries(authorProfiles.get(signedID(id)) || {})
-        .filter(([field]) => field !== 'photoState').map(([field, entry]) => [field, entry.value])) },
+        .filter(([field]) => field !== 'photoState' && field !== 'backgroundState').map(([field, entry]) => [field, entry.value])) },
     } : null
     if (!post && !profile) return notFound()
     if (issue) {
@@ -490,6 +490,7 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
     const avatarPaths = new Map(await Promise.all([...avatarItems.values()].map(async item =>
       [item.id, await photo(profileOf(item).image?.value) || await photo(item.parsed.image)])))
     const profileAvatar = profile ? await resolveAvatarPath(profile.parsed.image) : null
+    const profileBackground = profile ? await resolveAvatarPath(profile.parsed.background) : null
     const authorProfilesPlain = Object.fromEntries([...authorProfiles].map(([author, profile]) => [author, {
       name: profile.name?.value, image: profile.image?.value, bio: profile.bio?.value, private: profile.private?.value,
     }]))
@@ -510,7 +511,7 @@ export async function createPublicShare({ origin, appOrigin, dataDir, readRecord
     const html = renderSharePage({ canonicalOrigin, canonical, shareLinks,
       id: signedID(id), post: displayed, profile, ancestors: displayedAncestors, replies: displayedReplies,
       repliesTotal, missingParent, items: displayedItems, nextBefore, authorProfiles: authorProfilesPlain,
-      webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, posterPaths, avatarPaths, profileAvatar,
+      webID, appHref, homepage, sitePage, browserDatabase, previewImage, imagePaths, playbackPaths, posterPaths, avatarPaths, profileAvatar, profileBackground,
       authorAvatar: displayed ? avatarPaths.get(displayed.id) : null })
     return new Response(request.method === 'HEAD' ? null : html, {
       headers: {

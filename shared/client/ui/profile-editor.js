@@ -11,7 +11,7 @@ const el = (tag, className, text) => {
 };
 
 // UI only: the consuming frame owns identity, storage and publication.
-export function createProfileEditor({ name = '', bio = '', links = [], imageSrc = '', photoState = null, draftPhoto, onImageChange, onLinkRowsChange, onBusy, mediaOptions, helpOnDemand = false }) {
+export function createProfileEditor({ name = '', bio = '', links = [], imageSrc = '', photoState = null, draftPhoto, onImageChange, onLinkRowsChange, onBusy, mediaOptions, helpOnDemand = false, inline = false, backgroundSrc = '', hasBackground = false, backgroundState, draftBackground, onBackgroundChange }) {
   const fields = el('div', 'profile-fields profile-edit-only');
   const field = (title, control) => {
     const label = el('label', 'profile-field');
@@ -31,11 +31,40 @@ export function createProfileEditor({ name = '', bio = '', links = [], imageSrc 
   const linksEditor = createProfileLinksEditor({ showHint: !helpOnDemand, compact: helpOnDemand, onRowsChange: onLinkRowsChange });
   linksEditor.setLinks(links);
   fields.append(linksEditor.element);
-  const photo = el('div', 'profile-photo-editor profile-edit-only');
-  const image = el('img', 'profile-avatar');
-  image.src = draftPhoto?.data || imageSrc;
-  image.alt = 'Profile photo preview';
-  const choose = el('button', '', 'Change photo');
+  const avatar = createPhotoEditor({ imageSrc, photoState, draftPhoto, onImageChange, onBusy, mediaOptions, helpOnDemand, iconControls: inline });
+  const cover = inline ? createPhotoEditor({ imageSrc: backgroundSrc, photoState: backgroundState, hasImage: hasBackground, draftPhoto: draftBackground, onImageChange: onBackgroundChange, onBusy, mediaOptions, helpOnDemand, cover: true, iconControls: true }) : null;
+  return {
+    fields, photo: avatar.photo, image: avatar.image, placeholder: avatar.placeholder, nameInput, bioInput, linksEditor, cover,
+    choosePhoto() { avatar.choosePhoto(); },
+    reset({ name, bio, links, imageSrc, photoState = null }) {
+      nameInput.value = name; bioInput.value = bio; linksEditor.setLinks(links); avatar.reset({ imageSrc, photoState });
+    },
+    set disabled(value) {
+      nameInput.disabled = bioInput.disabled = value;
+      avatar.disabled = value; if (cover) cover.disabled = value;
+      linksEditor.disabled = value;
+    }
+  };
+}
+
+function createPhotoEditor({ imageSrc = '', hasImage = false, photoState, draftPhoto, onImageChange, onBusy, mediaOptions, helpOnDemand, cover = false, iconControls = false }) {
+  const photo = el('div', 'profile-photo-editor profile-edit-only' + (cover ? ' profile-cover-editor profile-cover-frame' : ''));
+  const image = el('img', cover ? 'profile-cover-image' : 'profile-avatar');
+  if (!draftPhoto?.removed && (draftPhoto?.data || imageSrc)) image.src = draftPhoto?.data || imageSrc;
+  image.alt = cover ? 'Profile background preview' : 'Profile photo preview';
+  const placeholder = el('span', 'profile-avatar-placeholder', ''); placeholder.setAttribute('aria-hidden', 'true');
+  const iconButton = (label, paths) => {
+    const control = el('button', iconControls ? 'profile-image-action' : '', label);
+    if (iconControls) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      for (const [key, value] of Object.entries({ viewBox: '0 0 24 24', width: '18', height: '18', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(key, value);
+      for (const d of paths) { const path = document.createElementNS(svg.namespaceURI, 'path'); path.setAttribute('d', d); svg.append(path); }
+      control.replaceChildren(svg); control.setAttribute('aria-label', label); control.title = label;
+    }
+    control.type = 'button';
+    return control;
+  };
+  const choose = iconButton(cover ? 'Change cover' : 'Change photo', ['M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z','M15 13a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z']);
   choose.type = 'button';
   const upload = el('input');
   upload.type = 'file';
@@ -44,26 +73,30 @@ export function createProfileEditor({ name = '', bio = '', links = [], imageSrc 
   const photoStatus = el('p', 'profile-help');
   photoStatus.setAttribute('role', 'status');
   photo.append(image, choose, upload, photoStatus);
-  const adjust = el('button', '', 'Adjust crop'); adjust.type = 'button';
+  if (!cover) photo.insertBefore(placeholder, image);
+  const adjust = iconButton(cover ? 'Reposition cover' : 'Adjust crop', ['M6 2v14a2 2 0 0 0 2 2h14','M2 6h14a2 2 0 0 1 2 2v14']); adjust.type = 'button';
   photo.insertBefore(adjust, upload);
-  let originalFile = draftPhoto?.original || null, state = draftPhoto || photoState;
-  const updateAdjust = () => { adjust.hidden = !originalFile && !state?.original; };
+  let originalFile = draftPhoto?.original || null, state = draftPhoto?.removed ? null : draftPhoto || photoState;
+  const remove = iconButton('Remove cover', ['m6 6 12 12','M18 6 6 18']); remove.type = 'button';
+  if (cover) { photo.insertBefore(remove, upload); remove.onclick = () => { originalFile = state = null; imageSrc = ''; hasImage = false; image.removeAttribute('src'); updateAdjust(); onImageChange(null, null, { removed: true }); delete photoStatus.dataset.error; photoStatus.textContent = 'Cover removed. Save changes to publish.'; }; }
+  const updateAdjust = () => { adjust.hidden = !originalFile && !state?.original; remove.hidden = !(state || image.getAttribute('src') || ((imageSrc || hasImage) && !draftPhoto?.removed)); };
   updateAdjust();
   choose.onclick = () => upload.click();
   const openCrop = async (file, settings = null) => {
-    if (!file || file.size > 32 * 1024 * 1024) { photoStatus.textContent = 'Choose an image up to 32 MiB.'; return; }
+    if (!file || file.size > 32 * 1024 * 1024) { photoStatus.dataset.error = 'true'; photoStatus.textContent = 'Choose an image up to 32 MiB.'; return; }
     const url = URL.createObjectURL(file), source = new Image();
     let controller, dialog, closed = false;
     try {
       source.src = url; await source.decode();
       dialog = el('dialog', 'identity-dialog photo-crop-dialog');
-      const heading = el('h2', '', 'Frame your photo');
+      const heading = el('h2', '', cover ? 'Frame your cover' : 'Frame your photo');
+      if (cover) dialog.classList.add('cover-crop-dialog');
       heading.id = 'photo-crop-' + crypto.randomUUID(); dialog.setAttribute('aria-labelledby', heading.id);
       const stage = el('div', 'photo-crop-stage'); stage.tabIndex = 0;
       stage.setAttribute('role', 'group');
       stage.setAttribute('aria-label', 'Photo framing. Drag to move; use arrow keys to adjust.');
-      const preview = el('canvas', 'photo-crop-preview'); preview.width = preview.height = 192;
-      preview.setAttribute('aria-label', 'Circular profile photo preview');
+      const preview = el('canvas', 'photo-crop-preview'); preview.width = cover ? 384 : 192; preview.height = cover ? 128 : 192;
+      preview.setAttribute('aria-label', cover ? 'Profile cover preview' : 'Circular profile photo preview');
       const size = el('p', 'profile-help'); size.setAttribute('role', 'status');
       const zoom = el('input'); Object.assign(zoom, { type: 'range', min: 1, max: 6, step: .01, value: 1 });
       const angle = el('input'); Object.assign(angle, { type: 'range', min: -180, max: 180, step: .1, value: 0 });
@@ -77,7 +110,7 @@ export function createProfileEditor({ name = '', bio = '', links = [], imageSrc 
         const button = el('button', '', title); button.type = 'button'; button.onclick = run; turns.append(button);
       }
       const actions = el('div', 'profile-actions photo-crop-confirm');
-      const apply = el('button', 'primary-action', 'Use photo'), cancel = el('button', '', 'Cancel crop');
+      const apply = el('button', 'primary-action', cover ? 'Use cover' : 'Use photo'), cancel = el('button', '', 'Cancel crop');
       apply.type = cancel.type = 'button'; apply.disabled = true; actions.append(apply, cancel);
       const cropStatus = el('p', 'profile-help'); cropStatus.setAttribute('role', 'status');
       const instructions = el('p', 'profile-help', 'Drag or pinch to frame your photo. Adjust the angle to straighten it.');
@@ -101,8 +134,8 @@ export function createProfileEditor({ name = '', bio = '', links = [], imageSrc 
       controller = await createPhotoCropper(stage, preview, source, settings, value => {
         zoom.value = value.zoom; angle.value = value.angle; angleValue.textContent = `${value.angle.toFixed(1)}°`;
         angle.setAttribute('aria-valuetext', `${value.angle.toFixed(1)} degrees`);
-        size.textContent = `Saved photo: ${value.size} × ${value.size} pixels. Original kept at ${source.naturalWidth} × ${source.naturalHeight}.`;
-      });
+        size.textContent = `Saved photo: ${value.size} × ${cover ? Math.round(value.size / 3) : value.size} pixels. Original kept at ${source.naturalWidth} × ${source.naturalHeight}.`;
+      }, cover ? { aspectRatio: 3, maxWidth: 1280 } : undefined);
       if (closed) { controller.destroy(); return; }
       zoom.oninput = () => controller.setZoom(Number(zoom.value));
       angle.oninput = () => controller.setAngle(Number(angle.value));
@@ -117,8 +150,7 @@ export function createProfileEditor({ name = '', bio = '', links = [], imageSrc 
         try {
           const result = await controller.export(); cropStatus.textContent = 'Uploading photo…';
           const saved = await onImageChange(result.data, result.file, { original: file, crop: result.crop, onStatus: text => { cropStatus.textContent = text; } });
-          state = saved || { crop: result.crop }; originalFile = file; updateAdjust();
-          image.src = result.data; photoStatus.textContent = 'Photo ready. Save changes to publish it.'; dialog.close();
+          state = saved || { crop: result.crop }; originalFile = file; image.src = result.data; updateAdjust(); delete photoStatus.dataset.error; photoStatus.textContent = cover ? 'Cover ready. Save changes to publish it.' : 'Photo ready. Save changes to publish it.'; dialog.close();
         } catch (error) {
           cropStatus.textContent = error.message || 'Could not upload this photo. Try again.';
         } finally {
@@ -127,29 +159,18 @@ export function createProfileEditor({ name = '', bio = '', links = [], imageSrc 
       };
     } catch {
       controller?.destroy(); dialog?.close(); URL.revokeObjectURL(url);
-      if (!closed) photoStatus.textContent = 'Could not open this image. Try a different file.';
+      if (!closed) { photoStatus.dataset.error = 'true'; photoStatus.textContent = 'Could not open this image. Try a different file.'; }
     }
   };
   upload.onchange = () => { const file = upload.files?.[0]; upload.value = ''; if (file) void openCrop(file); };
   adjust.onclick = async () => {
     adjust.disabled = true;
     try { await openCrop(originalFile || await readImageFile(state.original, mediaOptions), state?.crop); }
-    catch { photoStatus.textContent = 'Could not retrieve the original photo. Try again.'; }
+    catch { photoStatus.dataset.error = 'true'; photoStatus.textContent = 'Could not retrieve the original photo. Try again.'; }
     finally { adjust.disabled = false; }
   };
-  return {
-    fields, photo, image, nameInput, bioInput, linksEditor,
-    choosePhoto() { if (!choose.disabled) upload.click(); },
-    reset({ name, bio, links, imageSrc, photoState = null }) {
-      nameInput.value = name;
-      bioInput.value = bio;
-      linksEditor.setLinks(links);
-      image.src = imageSrc; state = photoState; originalFile = null; updateAdjust();
-      photoStatus.textContent = '';
-    },
-    set disabled(value) {
-      nameInput.disabled = bioInput.disabled = choose.disabled = adjust.disabled = value;
-      linksEditor.disabled = value;
-    }
+  return { photo, image, placeholder, choosePhoto() { if (!choose.disabled) upload.click(); },
+    set disabled(value) { choose.disabled = adjust.disabled = remove.disabled = value; },
+    reset({ imageSrc: next = '', photoState = null }) { imageSrc = next; image.src = next; state = photoState; originalFile = null; updateAdjust(); photoStatus.textContent = ''; }
   };
 }
