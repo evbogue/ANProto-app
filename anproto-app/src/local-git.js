@@ -178,20 +178,20 @@ async function readPack(update, signal, localOnly) {
   const header = decoder.decode(bundle.subarray(0, 65536))
   const end = header.indexOf('\n\n')
   const [version, ...lines] = header.slice(0, end).split('\n')
-  const prerequisites = lines.filter(line => line.startsWith('-')).map(line => line.slice(1, 41))
+  const prerequisites = lines.filter(line => line.startsWith('-')).map(line => /^-([0-9a-f]{40})(?: |$)/.exec(line)?.[1])
   const heads = lines.filter(line => !line.startsWith('-') && !line.startsWith('@'))
   const base = update.bundle.baseCommit
   if (end < 0 || !['# v2 git bundle', '# v3 git bundle'].includes(version) ||
       !heads.includes(update.commit + ' ' + update.ref) ||
       heads.some(line => line !== update.commit + ' ' + update.ref && line !== update.commit + ' HEAD') ||
-      (base ? prerequisites.length !== 1 || prerequisites[0] !== base : prerequisites.length !== 0)) {
+      (prerequisites.some(id => !id) || (base ? !prerequisites.includes(base) : prerequisites.length !== 0))) {
     throw Error('Git bundle does not match its signed update')
   }
   // Git header comments can contain UTF-8. Find the byte offset independently.
   const start = new TextEncoder().encode(header.slice(0, end + 2)).length
   const pack = bundle.subarray(start)
   if (decoder.decode(pack.subarray(0, 4)) !== 'PACK') throw Error('Invalid Git pack')
-  return pack
+  return { pack, prerequisites }
 }
 
 // Reuse verified pack files and their generated indexes within this page session.
@@ -278,10 +278,17 @@ async function loadUpdate(reader, selected, verified, loaded, signal, localOnly)
     const { parsed } = record
     signal?.throwIfAborted()
     const cached = cachedPack(record.id)
-    const pack = cached?.pack ?? await readPack(parsed, signal, localOnly)
+    const { pack, prerequisites } = cached ?? await readPack(parsed, signal, localOnly)
+    // Like the native APDS reader, accept additional boundary commits only
+    // when the already verified signed base contains them (merge history).
+    for (const prerequisite of prerequisites) {
+      if (prerequisite !== parsed.bundle.baseCommit &&
+          !await git.isDescendent({ ...reader.options, oid: parsed.bundle.baseCommit, ancestor: prerequisite }))
+        throw Error('Git bundle prerequisite is outside its signed base')
+    }
     const index = await reader.add(parsed.bundle.id, pack, cached?.index)
     await git.readCommit({ ...reader.options, oid: parsed.commit })
-    if (!cached) rememberPack(record.id, { pack, index })
+    if (!cached) rememberPack(record.id, { pack, index, prerequisites })
     loaded.add(record.id)
     await store.set('materialized:' + record.id, true).catch(() => {})
   }
