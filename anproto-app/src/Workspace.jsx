@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { readWorkspaceSelection } from '../../shared/client/runtime/workspace-git.js'
 import { localWorkspaceSelection, readBrowserGit } from './local-git'
+import { RepositoryDownload } from './RepositoryDownload'
 import { gitHref, parseGitRoute } from './git-route.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { hash as blockHash, parseManifest, validHash } from '../../shared/vendor/andfs/core.js'
@@ -25,7 +26,6 @@ export function Repository({ hash, onDiscuss }) {
   const [result, setResult] = useState(null)
   const [download, setDownload] = useState(null)
   useEffect(() => {
-    setDownload(null)
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120000)])
     async function load() {
@@ -52,7 +52,6 @@ export function Repository({ hash, onDiscuss }) {
             setResult(cached)
           }
         }
-        let percent
         const data = await readBrowserGit(request, {
           signal,
           onVersion(data) {
@@ -60,11 +59,8 @@ export function Repository({ hash, onDiscuss }) {
             cached = { hash, attempt, request, data, cached: true }
             setResult(cached)
           },
-          onBytes(received, size) {
-            const next = Math.floor(received / size * 100)
-            if (size < 1048576 || next === percent || controller.signal.aborted) return
-            percent = next
-            setDownload({ hash, percent, size })
+          onProgress(progress) {
+            if (!controller.signal.aborted) setDownload({ hash, progress })
           },
         })
         if (!controller.signal.aborted) setResult({ hash, attempt, data, request })
@@ -137,9 +133,9 @@ export function Repository({ hash, onDiscuss }) {
         {loading && !pending && <p className="text-muted-foreground">
           <span role="status">{data?.behind ? `Showing a verified version, ${data.behind} ${data.behind === 1 ? 'push' : 'pushes'} behind. Getting newer commits…`
             : data ? 'Checking for newer commits…' : 'Loading repository…'}</span>
-          {download?.hash === hash && download.percent < 100 &&
-            <span> {download.percent}% of {Math.ceil(download.size / 1048576)} MB</span>}
+          {!data && download?.hash === hash && download.progress.records && <span> {download.progress.records} signed records read</span>}
         </p>}
+        {download?.hash === hash && download.progress.pushes && <RepositoryDownload progress={download.progress} />}
         {pending && <div role="status" className="space-y-1 rounded-lg border p-3 text-sm">
           <p className="font-medium">{request?.rev
             ? 'We couldn’t find the Git data for this revision.'

@@ -4,6 +4,7 @@ import { createTwoFilesPatch, diffLines } from 'diff'
 import { gitRepositoryDisplayName, gitStore as store } from './git-records'
 import { hash, parseManifest, validHash } from '../../shared/vendor/andfs/core.js'
 import { protocol } from './social'
+import { trackBundles } from './git-download-progress.js'
 import { readRecordSyncPage } from '../../shared/vendor/apds/record-sync.js'
 
 // isomorphic-git uses Buffer in its browser build.
@@ -18,7 +19,7 @@ const missing = () => Object.assign(Error('Git path not found'), { status: 404 }
 const conflict = tips => Object.assign(Error('Conflicting signed Git history'), { conflictingTips: tips.sort() })
 
 const synchronizations = new Map()
-async function syncRecords(repo) {
+async function syncRecords(repo, onRecords) {
   // This repo filter is just a selection of the ordinary record inventory.
   // Keep the verified index and its cursor together; on a reset replay the
   // scope before exposing the new snapshot.
@@ -51,6 +52,7 @@ async function syncRecords(repo) {
       if (id === canonical(repo)) records.set(record.id, record)
     }
     cursor = page.cursor
+    if (page.records.length) onRecords?.(records.size)
     if (!page.more) break
     await store.set(partialKey, { records, cursor })
   }
@@ -62,9 +64,9 @@ async function syncRecords(repo) {
   await store.delete(partialKey)
 }
 
-function refresh(repo) {
+function refresh(repo, onRecords) {
   if (!synchronizations.has(repo)) {
-    synchronizations.set(repo, syncRecords(repo).finally(() => synchronizations.delete(repo)))
+    synchronizations.set(repo, syncRecords(repo, onRecords).finally(() => synchronizations.delete(repo)))
   }
   return synchronizations.get(repo)
 }
@@ -179,12 +181,11 @@ async function block(id, signal, localOnly) {
   throw pending()
 }
 
-async function readPack(update, signal, localOnly, onBytes) {
+async function readPack(update, signal, localOnly, onPiece) {
   const manifest = parseManifest(await block(update.bundle.id, signal, localOnly))
   if (manifest.size > 256 * 1024 * 1024) throw Error('Git bundle exceeds the browser size limit')
   const bundle = new Uint8Array(manifest.size)
   let next = 0
-  let received = 0
   async function readChunks() {
     while (next < manifest.chunks.length) {
       const index = next++
@@ -193,8 +194,7 @@ async function readPack(update, signal, localOnly, onBytes) {
         const offset = index * manifest.chunkSize
         if (bytes.length !== Math.min(manifest.chunkSize, manifest.size - offset)) throw Error('Invalid Git bundle chunk size')
         bundle.set(bytes, offset)
-        received += bytes.length
-        onBytes?.(received, manifest.size)
+        onPiece?.(index)
       } catch (error) { next = manifest.chunks.length; throw error }
     }
   }
@@ -288,6 +288,19 @@ function packReader() {
   }
 }
 
+async function trackDownload(plan, signal, onProgress) {
+  const stored = new Set(await store.keys(IDBKeyRange.bound('block:', 'block:\uffff')))
+  return trackBundles(await Promise.all(plan.map(async ({ id, timestamp, parsed }) => {
+    // Without its manifest a push is listed, but its size is still unknown.
+    const manifest = await block(parsed.bundle.id, signal).then(parseManifest).catch(() => null)
+    return { id, timestamp, commit: parsed.commit, full: parsed.bundle.format === 'andfs-v1', size: manifest?.size ?? null,
+      pieces: manifest?.chunks.map((chunk, index) => ({
+        bytes: Math.min(manifest.chunkSize, manifest.size - index * manifest.chunkSize),
+        saved: stored.has('block:' + chunk),
+      })) ?? [] }
+  })), onProgress)
+}
+
 // The bundles an update still needs, oldest first.
 function bundlePlan(selected, verified, loaded) {
   const plan = []
@@ -302,13 +315,14 @@ function bundlePlan(selected, verified, loaded) {
   return plan.reverse()
 }
 
-async function loadUpdate(reader, selected, verified, loaded, signal, localOnly, { onLoaded, onBytes } = {}) {
+async function loadUpdate(reader, selected, verified, loaded, signal, localOnly, { onLoaded, onProgress } = {}) {
   const plan = bundlePlan(selected, verified, loaded)
+  const progress = onProgress && plan.length && await trackDownload(plan, signal, onProgress)
   for (const [position, record] of plan.entries()) {
     const { parsed } = record
     signal?.throwIfAborted()
     const cached = cachedPack(record.id)
-    const { pack, prerequisites } = cached ?? await readPack(parsed, signal, localOnly, onBytes)
+    const { pack, prerequisites } = cached ?? await readPack(parsed, signal, localOnly, piece => progress?.received(record.id, piece))
     // Like the native APDS reader, accept additional boundary commits only
     // when the already verified signed base contains them (merge history).
     for (const prerequisite of prerequisites) {
@@ -317,10 +331,11 @@ async function loadUpdate(reader, selected, verified, loaded, signal, localOnly,
         throw Error('Git bundle prerequisite is outside its signed base')
     }
     const index = await reader.add(parsed.bundle.id, pack, cached?.index)
-    await git.readCommit({ ...reader.options, oid: parsed.commit })
+    const { commit } = await git.readCommit({ ...reader.options, oid: parsed.commit })
     if (!cached) rememberPack(record.id, { pack, index, prerequisites })
     loaded.add(record.id)
     await store.set('materialized:' + record.id, true).catch(() => {})
+    progress?.verified(record.id, commit.message.split('\n')[0])
     if (position < plan.length - 1) await onLoaded?.(record, plan[position + 1])
   }
 }
@@ -398,8 +413,8 @@ export async function readBrowserGit(request, options) {
 }
 
 // onVersion receives older verified versions of an unpinned page while newer
-// bundles download. onBytes reports the bundle being downloaded.
-async function readRepository(request, { signal, localOnly = false, onVersion, onBytes } = {}) {
+// bundles download. onProgress reports which pieces of each push are saved.
+async function readRepository(request, { signal, localOnly = false, onVersion, onProgress } = {}) {
   const { repo, kind, path = '' } = request
   if (!repoPattern.test(repo)) throw missing()
   const repoId = canonical(repo)
@@ -407,7 +422,7 @@ async function readRepository(request, { signal, localOnly = false, onVersion, o
   let records = await readRecords()
   // Retain previously verified data when the transport is offline.
   if (!localOnly && (!records.size || !request.rev || !commitPattern.test(request.rev))) {
-    await refresh(repo).catch(() => {})
+    await refresh(repo, records => onProgress?.({ records })).catch(() => {})
     records = await readRecords()
   }
   const { repository, verified, tips, selectTip } = selectRecords(records, repoId)
@@ -459,7 +474,7 @@ async function readRepository(request, { signal, localOnly = false, onVersion, o
       const pin = rev.slice(7)
       const entry = verified.get(repoPattern.test(pin) ? canonical(pin) : pin)
       if (!entry) throw pending()
-      await loadUpdate(reader, entry, verified, loaded, signal, localOnly)
+      await loadUpdate(reader, entry, verified, loaded, signal, localOnly, { onProgress })
       return { entry, commit: entry.parsed.commit, pinnedUpdate: entry.id }
     }
     if (commitPattern.test(rev)) {
@@ -467,7 +482,7 @@ async function readRepository(request, { signal, localOnly = false, onVersion, o
       const candidates = exact.length ? exact : [...tips, ...verified.values()]
       for (const entry of new Set(candidates)) {
         try {
-          await loadUpdate(reader, entry, verified, loaded, signal, localOnly)
+          await loadUpdate(reader, entry, verified, loaded, signal, localOnly, { onProgress })
           await git.readCommit({ ...reader.options, oid: rev })
           if (entry.parsed.commit === rev || await git.isDescendent({
             ...reader.options, oid: entry.parsed.commit, ancestor: rev,
@@ -505,7 +520,7 @@ async function readRepository(request, { signal, localOnly = false, onVersion, o
           if (cached) await show(cached.entry, cached.options)
         }
       }
-      await loadUpdate(reader, entry, verified, loaded, signal, false, { onBytes,
+      await loadUpdate(reader, entry, verified, loaded, signal, false, { onProgress,
         onLoaded: show && (async (older, newer) => {
           if (await stored(newer.id)) return
           await checkHistory(older)
@@ -520,7 +535,7 @@ async function readRepository(request, { signal, localOnly = false, onVersion, o
   catch (error) {
     if (!localOnly && error.pending && records.size && commitPattern.test(request.rev) && !request.synced) {
       await refresh(repo).catch(() => {})
-      return readBrowserGit({ ...request, synced: true }, { signal })
+      return readBrowserGit({ ...request, synced: true }, { signal, onProgress })
     }
     throw error
   }
