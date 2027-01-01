@@ -92,20 +92,15 @@ function createPhotoEditor({ imageSrc = '', imageRef = '', hasImage = false, pho
     try {
       source.src = url; await source.decode();
       dialog = el('dialog', 'identity-dialog photo-crop-dialog');
-      const heading = el('h2', '', cover ? 'Frame your cover' : 'Frame your photo');
+      const heading = el('h2', '', cover ? 'Position your cover' : 'Position your photo');
       if (cover) dialog.classList.add('cover-crop-dialog');
       heading.id = 'photo-crop-' + crypto.randomUUID(); dialog.setAttribute('aria-labelledby', heading.id);
       const stage = el('div', 'photo-crop-stage'); stage.tabIndex = 0;
       stage.setAttribute('role', 'group');
       stage.setAttribute('aria-label', 'Photo framing. Drag to move; use arrow keys to adjust.');
-      const preview = el('canvas', 'photo-crop-preview'); preview.width = cover ? 384 : 192; preview.height = cover ? 128 : 192;
-      preview.setAttribute('aria-label', cover ? 'Profile cover preview' : 'Circular profile photo preview');
-      const size = el('p', 'profile-help'); size.setAttribute('role', 'status');
       const zoom = el('input'); Object.assign(zoom, { type: 'range', min: 1, max: 6, step: .01, value: 1 });
-      const angle = el('input'); Object.assign(angle, { type: 'range', min: -180, max: 180, step: .1, value: 0 });
       const controls = el('div', 'photo-crop-controls');
       const zoomValue = el('output', 'photo-crop-value');
-      const angleValue = el('output', 'photo-crop-value');
       const zoomLabel = el('label', 'profile-field photo-crop-zoom');
       const zoomHeading = el('span', 'photo-crop-label', 'Zoom'); zoomHeading.append(zoomValue);
       zoom.setAttribute('aria-label', 'Zoom');
@@ -119,49 +114,29 @@ function createPhotoEditor({ imageSrc = '', imageRef = '', hasImage = false, pho
       };
       const zoomOut = changeZoom('Zoom out', -.1), zoomIn = changeZoom('Zoom in', .1);
       const zoomRow = el('div', 'photo-crop-zoom-row'); zoomRow.append(zoomOut, zoomLabel, zoomIn);
-      const angleLabel = el('label', 'profile-field photo-crop-angle');
-      const angleHeading = el('span', 'photo-crop-label', 'Angle'); angleHeading.append(angleValue);
-      angle.setAttribute('aria-label', 'Angle'); angleLabel.append(angleHeading, angle);
-      controls.append(zoomRow, angleLabel);
-      const turns = el('div', 'profile-actions');
-      for (const [title, run] of [['Rotate left 90°', () => controller.rotate(-90)], ['Rotate right 90°', () => controller.rotate(90)], ['Reset crop', () => controller.reset()]]) {
-        const button = el('button', '', title); button.type = 'button'; button.onclick = run; turns.append(button);
-      }
+      controls.append(zoomRow);
+      const reset = el('button', 'photo-crop-reset', 'Reset');
+      reset.type = 'button'; reset.onclick = () => controller?.reset();
       const actions = el('div', 'profile-actions photo-crop-confirm');
       const apply = el('button', 'primary-action', cover ? 'Use cover' : 'Use photo'), cancel = el('button', '', 'Cancel crop');
-      apply.type = cancel.type = 'button'; apply.disabled = true; actions.append(apply, cancel);
+      apply.type = cancel.type = 'button'; apply.disabled = true; actions.append(reset, cancel, apply);
       const cropStatus = el('p', 'profile-help'); cropStatus.setAttribute('role', 'status');
-      const instructions = el('p', 'profile-help', 'Use arrow keys to position, and adjust the angle to straighten the image.');
-      if (helpOnDemand) {
-        const header = el('div', 'photo-crop-header');
-        const help = el('details', 'photo-crop-help');
-        const trigger = el('summary', '', '?');
-        trigger.setAttribute('aria-label', 'About framing your photo');
-        help.append(trigger, instructions);
-        header.append(heading, help);
-        dialog.append(header);
-      } else {
-        dialog.append(heading, instructions);
-      }
-      const positionHint = el('p', 'photo-crop-position-hint', 'Drag to position · pinch to zoom');
+      dialog.append(heading);
+      const positionHint = el('p', 'photo-crop-position-hint', 'Drag to move · pinch to zoom');
       positionHint.id = heading.id + '-hint'; stage.setAttribute('aria-describedby', positionHint.id);
-      dialog.append(stage, positionHint, controls, preview, turns, size, actions, cropStatus);
+      dialog.append(stage, positionHint, controls, actions, cropStatus);
       let applying = false;
       dialog.addEventListener('cancel', event => { if (applying) event.preventDefault(); });
       dialog.addEventListener('close', () => { closed = true; controller?.destroy(); URL.revokeObjectURL(url); dialog.remove(); }, { once: true });
       cancel.onclick = () => dialog.close();
       showScopedDialog(dialog, photo);
-      controller = await createPhotoCropper(stage, preview, source, settings, value => {
+      controller = await createPhotoCropper(stage, source, settings, value => {
         zoom.max = Math.max(6, Math.ceil(value.zoom)); zoom.value = value.zoom;
         zoomValue.textContent = Math.round(value.zoom * 100) + '%'; zoom.setAttribute('aria-valuetext', zoomValue.textContent);
         zoomOut.disabled = value.zoom <= 1.001; zoomIn.disabled = value.zoom >= Number(zoom.max) - .001;
-        angle.value = value.angle; angleValue.textContent = `${value.angle.toFixed(1)}°`;
-        angle.setAttribute('aria-valuetext', `${value.angle.toFixed(1)} degrees`);
-        size.textContent = `Saved photo: ${value.size} × ${cover ? Math.round(value.size / 3) : value.size} pixels. Original kept at ${source.naturalWidth} × ${source.naturalHeight}.`;
       }, cover ? { aspectRatio: 3, maxWidth: 1280 } : undefined);
       if (closed) { controller.destroy(); return; }
       zoom.oninput = () => controller.setZoom(Number(zoom.value));
-      angle.oninput = () => controller.setAngle(Number(angle.value));
       stage.onkeydown = event => {
         const moves = { ArrowLeft: [-8,0], ArrowRight: [8,0], ArrowUp: [0,-8], ArrowDown: [0,8] };
         if (moves[event.key]) { event.preventDefault(); controller.move(...moves[event.key]); }
@@ -169,7 +144,7 @@ function createPhotoEditor({ imageSrc = '', imageRef = '', hasImage = false, pho
       apply.disabled = false;
       apply.onclick = async () => {
         if (applying) return;
-        applying = true; onBusy?.(true); apply.disabled = cancel.disabled = true; controls.inert = turns.inert = stage.inert = true;
+        applying = true; onBusy?.(true); apply.disabled = cancel.disabled = true; reset.disabled = true; controls.inert = stage.inert = true;
         try {
           const result = await controller.export(); cropStatus.textContent = 'Uploading photo…';
           const saved = await onImageChange(result.data, result.file, { original: file, crop: result.crop, onStatus: text => { cropStatus.textContent = text; } });
@@ -177,7 +152,7 @@ function createPhotoEditor({ imageSrc = '', imageRef = '', hasImage = false, pho
         } catch (error) {
           cropStatus.textContent = error.message || 'Could not upload this photo. Try again.';
         } finally {
-          applying = false; onBusy?.(false); apply.disabled = cancel.disabled = false; controls.inert = turns.inert = stage.inert = false;
+          applying = false; onBusy?.(false); apply.disabled = cancel.disabled = false; reset.disabled = false; controls.inert = stage.inert = false;
         }
       };
     } catch {

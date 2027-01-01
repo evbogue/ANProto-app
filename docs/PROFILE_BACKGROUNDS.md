@@ -16,7 +16,8 @@ media delivery path. A profile without a cover retains its original compact
 header. Static profiles use the same cover geometry and avatar overlap.
 
 The framing control opens the original (or the verified existing AndFS image
-when no original is recorded). Drag or use the arrow keys to position the
-image, pinch or use the zoom slider and +/- controls to scale, and optionally
-rotate. The visible crop is staged until Save profile; reopening restores the
+when no original is recorded). Move the original underneath a fixed circular or rectangular aperture;
+areas outside are dimmed. Drag or use the arrow keys to position; pinch,
+scroll, or use the zoom slider and +/- controls to scale. Existing rotation
+metadata is preserved. The visible crop is staged until Save profile; reopening restores the
 saved scale and position instead of recropping the already-cropped file.
