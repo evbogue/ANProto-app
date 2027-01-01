@@ -17,8 +17,13 @@ export function peopleByActivity(latestActivity, follows) {
   }
 }
 
-// The dialog and inline mention picker share the same name/key matching.
-export function matchesPerson(query, name, key) {
+// Each picker decides which names are eligible and how to rank the matches.
+export function searchPeople(keys, query, nameFor) {
   const needle = query.trim().toLowerCase()
-  return name.toLowerCase().includes(needle) || key.toLowerCase().includes(needle)
+  const matches = []
+  for (const key of keys) {
+    const name = nameFor(key)
+    if (name && (name.toLowerCase().includes(needle) || key.toLowerCase().includes(needle))) matches.push({ key, name })
+  }
+  return matches
 }

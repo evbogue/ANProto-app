@@ -12,36 +12,49 @@ const el = (tag, className, text) => {
 };
 
 // UI only: the consuming frame owns identity, storage and publication.
-export function createProfileEditor({ name = '', bio = '', links = [], imageSrc = '', imageRef = '', photoState = null, draftPhoto, onImageChange, onLinkRowsChange, onBusy, mediaOptions, inline = false, backgroundSrc = '', backgroundRef = '', hasBackground = false, backgroundState, draftBackground, onBackgroundChange, onBackgroundDraft }) {
+export function createProfileEditor({ name = '', bio = '', links = [], imageSrc = '', imageRef = '', photoState = null, draftPhoto, onImageChange, onLinkRowsChange, onBusy, mediaOptions, inline = false, authorKey = '', keyLabel = '', backgroundSrc = '', backgroundRef = '', hasBackground = false, backgroundState, draftBackground, onBackgroundChange, onBackgroundDraft }) {
   const fields = el('div', 'profile-fields profile-edit-only');
-  const field = (title, control) => {
-    const label = el('label', 'profile-field');
+  const field = (title, control, className = '') => {
+    const label = el('label', 'profile-field' + (className ? ' ' + className : ''));
     label.append(el('span', '', title), control);
-    fields.append(label);
-    return control;
+    return label;
   };
-  const nameInput = field('Display name', el('input'));
+  const nameInput = el('input');
+  const nameLabel = field('Display name', nameInput, inline ? 'profile-inline-name' : '');
+  if (!inline) fields.append(nameLabel);
   nameInput.value = name;
   nameInput.required = true;
   nameInput.maxLength = 100;
   nameInput.autocomplete = 'nickname';
-  const bioInput = field('Bio (optional)', el('textarea'));
-  bioInput.rows = 4;
-  bioInput.placeholder = 'Tell people a little about yourself';
-  bioInput.value = bio;
-  const linksEditor = createProfileLinksEditor({ onRowsChange: onLinkRowsChange });
-  linksEditor.setLinks(links);
-  fields.append(linksEditor.element);
   const avatar = createPhotoEditor({ imageSrc, imageRef, photoState, draftPhoto, onImageChange, onBusy, mediaOptions, iconControls: inline });
   const cover = inline ? createPhotoEditor({ imageSrc: backgroundSrc, imageRef: backgroundRef, photoState: backgroundState, hasImage: hasBackground, draftPhoto: draftBackground, onImageChange: onBackgroundChange, onImageDraft: onBackgroundDraft, onBusy, mediaOptions, cover: true, iconControls: true }) : null;
+  let bioInput, linksEditor, layout;
+  if (inline) {
+    bioInput = el('textarea');
+    const bioLabel = field('Bio (optional)', bioInput, 'profile-inline-bio');
+    bioInput.rows = 4;
+    bioInput.placeholder = 'Tell people a little about yourself';
+    bioInput.value = bio;
+    linksEditor = createProfileLinksEditor({ onRowsChange: onLinkRowsChange });
+    linksEditor.setLinks(links);
+    fields.append(linksEditor.element);
+    const heading = el('div', 'profile-layout profile-layout--covered');
+    const identity = el('div', 'profile-identity');
+    const key = el('code', 'profile-inline-key', keyLabel);
+    key.title = authorKey;
+    identity.append(nameLabel, key);
+    heading.append(avatar.photo, identity);
+    layout = [cover.photo, heading, cover.controls, bioLabel, fields];
+  } else layout = [avatar.photo, fields];
   return {
-    fields, photo: avatar.photo, image: avatar.image, placeholder: avatar.placeholder, nameInput, bioInput, linksEditor, cover,
+    layout, image: avatar.image, placeholder: avatar.placeholder, nameInput, bioInput, linksEditor, cover,
     async flushPhotoEdits() { await cover?.flush(); },
     destroy() { avatar.destroy(); cover?.destroy(); },
     set disabled(value) {
-      nameInput.disabled = bioInput.disabled = value;
+      nameInput.disabled = value;
+      if (bioInput) bioInput.disabled = value;
       avatar.disabled = value; if (cover) cover.disabled = value;
-      linksEditor.disabled = value;
+      if (linksEditor) linksEditor.disabled = value;
     }
   };
 }

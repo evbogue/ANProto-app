@@ -6,7 +6,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/u
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { AuthorAvatar } from './AuthorAvatar'
-import { peopleByActivity, recentlyActive } from './people-ranking'
+import { peopleByActivity, recentlyActive, searchPeople } from './people-ranking'
 import { authorName, shortPublicKey } from './messages'
 
 export function FollowButton({ selected, onClick, name }) {
@@ -17,30 +17,24 @@ export function FollowButton({ selected, onClick, name }) {
 export function ChoosePeople({ authors, profiles, messages, latestActivity, identity, moderation, follows, choose, empty = false }) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
-  const needle = query.trim().toLowerCase()
-  const rows = []
   const isActive = recentlyActive(latestActivity)
-  if (open) for (const id of authors) {
-    if (id === identity || moderation.blocked?.includes(id) || !isActive(id)) continue
-    const profile = profiles.get(id)
+  const rows = open ? searchPeople(authors, query, id => {
+    if (id === identity || moderation.blocked?.includes(id) || !isActive(id)) return
     const posts = messages.byAuthor.get(id)
-    const name = profile?.name?.value || (posts?.length ? authorName(posts[0]) : shortPublicKey(id))
-    if (!name.toLowerCase().includes(needle) && !id.toLowerCase().includes(needle)) continue
-    const post = !moderation.muted?.includes(id) && posts?.find(p => !moderation.hidden?.includes(p.id))
+    return profiles.get(id)?.name?.value || (posts?.length ? authorName(posts[0]) : shortPublicKey(id))
+  }).sort(peopleByActivity(latestActivity, follows)) : []
+  const people = rows.map(({ key: id, name }) => {
+    const post = !moderation.muted?.includes(id) && messages.byAuthor.get(id)?.find(p => !moderation.hidden?.includes(p.id))
     const snippet = post && (messages.edits.get(post.id)?.[0] || post).parsed.body
-    rows.push({ key: id, name, image: profile?.image?.value, snippet })
-  }
-  rows.sort(peopleByActivity(latestActivity, follows))
-  const people = rows.map(({ key: id, name, image, snippet }) => (
-    <li key={id} className="flex items-center gap-2 border-b py-3">
-      <AuthorAvatar name={name} image={image} />
+    return <li key={id} className="flex items-center gap-2 border-b py-3">
+      <AuthorAvatar name={name} image={profiles.get(id)?.image?.value} />
       <div className="min-w-0 flex-1"><div className="truncate font-medium">{name}</div>
         <code className="text-xs text-muted-foreground" title={id}>{shortPublicKey(id)}</code>
         {typeof snippet === 'string' && <p className="truncate text-sm">{snippet}</p>}
       </div>
       <FollowButton name={name} selected={follows.has(id)} onClick={() => choose(id, !follows.has(id))} />
     </li>
-  ))
+  })
   const trigger = <Tooltip>
     <TooltipTrigger asChild>
       <SheetTrigger asChild>

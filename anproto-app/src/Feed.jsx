@@ -876,7 +876,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
     const reviewing = reviewMatches && !review.focused
     const focusedReview = reviewMatches && review.focused ? review : null
     const composerProfile = reviewMatches ? review.profile : null
-    const promptForProfile = reviewing && review.profileInitial && review.profile === undefined
+    const promptForProfile = reviewMatches && review.profileInitial && review.profile === undefined
     const writers = (context ? context.writers : draftWriters) || []
     const writerNames = writers.map(key => profiles.get(key)?.name?.value || key.slice(0, 12)).join(', ')
     const publicationDisabled = !identity || !hasContent || attachmentsDisabled || pending !== false
@@ -895,6 +895,17 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
         ? <DraftAttachmentsPreview key={index} attachments={[part.attachment]} />
         : part.text.trim() && <PostBody key={index} body={part.text.trim()} attachment={index === playerIndex ? existingMedia : undefined} />)
     const mediaPreview = layout.trailing.length > 0 && <DraftAttachmentsPreview attachments={layout.trailing} />
+    const previewContent = <>
+      {bodyPreview}
+      {!editing && writerNames && <p className="break-words text-sm">Writer access: {writerNames}</p>}
+      {mediaPreview}
+    </>
+    const profileEditor = promptForProfile && <>
+      <h2 id="first-post-profile-heading" className="px-4 font-semibold">Add a name and profile photo</h2>
+      <EditAuthorProfile firstPost initial={review.profileInitial}
+        onSave={(metadata, photo) => setComposerProfile({ metadata, photo })}
+        onCancel={() => setComposerProfile(null)} />
+    </>
     const field = context ? actionField : composer
     const mentionPeople = { profiles, latestActivity, identity, excluded: key => blocked(key) || moderation.muted?.includes(key) }
     const textProps = {
@@ -919,19 +930,12 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
       await submit(context, false, { publicationReview: candidate, onStaged: close })
     }
 
-    const focusedProfile = focusedReview?.profileInitial && focusedReview.profile === undefined
+    const focusedProfile = promptForProfile && review.focused
     const focusedNotice = notice && notice.postId === context?.post?.id
     const focusedPreview = focusedProfile ? (
-      <div onSubmit={event => event.stopPropagation()}>
-        <h2 className="px-4 font-semibold">Add a name and profile photo</h2>
-        <EditAuthorProfile firstPost initial={focusedReview.profileInitial}
-          onSave={(metadata, photo) => setComposerProfile({ metadata, photo })}
-          onCancel={() => setComposerProfile(null)} />
-      </div>
+      <div onSubmit={event => event.stopPropagation()}>{profileEditor}</div>
     ) : (hasContent || editing || focusedNotice) ? <>
-      {bodyPreview}
-      {!editing && writerNames && <p className="break-words text-sm">Writer access: {writerNames}</p>}
-      {mediaPreview}
+      {previewContent}
       {focusedNotice && <Alert variant="destructive" role="alert"><AlertDescription>{notice.message}</AlertDescription></Alert>}
     </> : undefined
     return (
@@ -958,12 +962,9 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
               }}>{profileName}</a>
           </p>
         )}
-        {promptForProfile ? (
+        {reviewing && promptForProfile ? (
           <section aria-labelledby="first-post-profile-heading" className={popup ? "popup-composer-profile space-y-2 rounded-lg border pt-3" : "space-y-2 rounded-lg border pt-3"}>
-            <h2 id="first-post-profile-heading" className="px-4 font-semibold">Add a name and profile photo</h2>
-            <EditAuthorProfile firstPost initial={review.profileInitial}
-              onSave={(metadata, photo) => setComposerProfile({ metadata, photo })}
-              onCancel={() => setComposerProfile(null)} />
+            {profileEditor}
           </section>
         ) : reviewing ? (
           <section className={popup ? "popup-composer-stage" : "space-y-3"} aria-label={`Preview · ${label}`}>
@@ -971,9 +972,7 @@ export function Feed({ siteApp, readOnly, waitingForIdentity, active, view, setV
               {context ? `Preview · ${label}` : 'Preview'}
             </h2>
             <PopupBody {...(popup ? { className: "popup-composer-preview-body" } : {})}>
-              {bodyPreview}
-              {!editing && writerNames && <p className="break-words text-sm">Writer access: {writerNames}</p>}
-              {mediaPreview}
+              {previewContent}
             </PopupBody>
             <div className={popup ? "popup-composer-actions flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"}>
               <ComposerAction label="Back to editing" icon={ArrowLeft} disabled={Boolean(busy)} onClick={() => {

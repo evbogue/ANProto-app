@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { peopleByActivity, recentlyActive } from './people-ranking.js'
+import { peopleByActivity, recentlyActive, searchPeople } from './people-ranking.js'
 
 test('people active within 30 days rank by day, then follows, then recency', () => {
   const now = Date.UTC(2026, 11, 28, 18)
@@ -22,4 +22,13 @@ test('people active within 30 days rank by day, then follows, then recency', () 
   assert.deepEqual(people.map(({ key }) => key), [
     'followedToday', 'newest', 'olderToday', 'followedYesterday', 'atCutoff',
   ])
+})
+
+test('search matches names and keys in input order and skips ineligible keys', () => {
+  const names = new Map([['key-a', 'Alice'], ['key-b', null], ['key-c', 'Calico']])
+  const search = query => searchPeople(names.keys(), query, key => names.get(key)).map(row => row.key)
+  assert.deepEqual(search(' ALI '), ['key-a', 'key-c'])
+  assert.deepEqual(search('KEY-C'), ['key-c'])
+  assert.deepEqual(search('key-b'), [])
+  assert.deepEqual(search(''), ['key-a', 'key-c'])
 })

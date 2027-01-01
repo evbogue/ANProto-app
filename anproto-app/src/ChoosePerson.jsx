@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { AuthorAvatar } from './AuthorAvatar'
 import { useFollows } from './hooks/use-follows'
-import { peopleByActivity, recentlyActive, matchesPerson } from './people-ranking'
+import { peopleByActivity, recentlyActive, searchPeople } from './people-ranking'
 import { shortPublicKey } from './messages'
 
 const publicKey = /^[A-Za-z0-9+/]{43}=$/
@@ -30,12 +30,10 @@ export function ChoosePerson({ title, description, profiles, latestActivity, ide
     return { key: id, name: profile?.name?.value || nameFor?.(id) || shortPublicKey(id), image: profile?.image?.value, inbox, off: !writerSelection && accepts === 'none' }
   }
   const [selected, setSelected] = useState(() => initialKeys.map(person))
-  const people = []
-  for (const id of eligible || profiles?.keys() || []) {
-    const name = profiles?.get(id)?.name?.value || (eligible && person(id).name)
-    if (skip.has(id) || !name || (!writerSelection && isActive && !isActive(id))) continue
-    if (matchesPerson(query, name, id)) people.push(person(id))
-  }
+  const people = searchPeople(eligible || profiles?.keys() || [], query, id => {
+    if (skip.has(id) || (!writerSelection && isActive && !isActive(id))) return
+    return profiles?.get(id)?.name?.value || (eligible && person(id).name)
+  }).map(({ key }) => person(key))
   people.sort((a, b) => a.off - b.off || compare(a, b))
   const pasted = query.trim()
   if (publicKey.test(pasted) && (!eligible || eligible.includes(pasted)) && !skip.has(pasted) && !people.some(({ key }) => key === pasted)) people.unshift(person(pasted))

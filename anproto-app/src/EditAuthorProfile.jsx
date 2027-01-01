@@ -28,8 +28,8 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
     if (!onDraft) return
     onDraft(initial.id, {
       name: widget.nameInput.value,
-      bio: widget.bioInput.value,
-      links: widget.linksEditor.getDraftLinks(),
+      bio: widget.bioInput?.value || '',
+      links: widget.linksEditor?.getDraftLinks() || [],
       photo: photo.current,
       backgroundPhoto: backgroundPhoto.current,
     })
@@ -39,7 +39,7 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
     const controller = new AbortController()
     const widget = createProfileEditor({
       ...initial, ...initial.draft, draftPhoto: photo.current, mediaOptions,
-      inline: !firstPost, imageRef: initial.image, backgroundRef: initial.background, hasBackground: isProfileBackground(initial.background), draftBackground: backgroundPhoto.current,
+      inline: !firstPost, authorKey: initial.id, keyLabel: shortPublicKey(initial.id), imageRef: initial.image, backgroundRef: initial.background, hasBackground: isProfileBackground(initial.background), draftBackground: backgroundPhoto.current,
       onLinkRowsChange: captureDraft,
       onBackgroundDraft(original, crop) {
         backgroundPhoto.current = { original, crop, pending: true }
@@ -54,35 +54,17 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
         captureDraft()
       },
     })
-    if (firstPost) {
-      widget.bioInput.closest('label')?.remove()
-      widget.linksEditor.element.remove()
-    }
-    if (initial.draft) widget.linksEditor.setDraftLinks(initial.draft.links)
+    if (initial.draft) widget.linksEditor?.setDraftLinks(initial.draft.links)
     editor.current = widget
+    mount.current.replaceChildren(...widget.layout)
     if (!firstPost) {
-      const heading = document.createElement('div')
-      heading.className = 'profile-layout profile-layout--covered'
-      const identity = document.createElement('div')
-      identity.className = 'profile-identity'
-      const nameLabel = widget.nameInput.closest('label')
-      nameLabel.classList.add('profile-inline-name')
-      const bioLabel = widget.bioInput.closest('label')
-      bioLabel.classList.add('profile-inline-bio')
-      const key = document.createElement('code')
-      key.className = 'profile-inline-key'
-      key.title = initial.id
-      key.textContent = shortPublicKey(initial.id)
-      identity.append(nameLabel, key)
-      heading.append(widget.photo, identity)
-      mount.current.replaceChildren(widget.cover.photo, heading, widget.cover.controls, bioLabel, widget.fields)
       widget.cover.resumeDraft()
       widget.placeholder.textContent = Array.from(widget.nameInput.value.trim()).slice(0, 2).join('').toUpperCase() || '?'
       if (isProfileBackground(initial.background) && !backgroundPhoto.current) {
         void resolveImageSource({ src: initial.background }, resolvePeerImage, controller.signal, false, mediaOptions)
           .then(src => { if (src && !controller.signal.aborted && !backgroundPhoto.current) widget.cover.image.src = src }).catch(() => {})
       }
-    } else mount.current.replaceChildren(widget.photo, widget.fields)
+    }
     if (firstPost) widget.nameInput.focus({ preventScroll: true })
     function keepNameVisible() {
       if (document.activeElement === widget.nameInput) widget.nameInput.scrollIntoView({ block: 'nearest' })
@@ -115,7 +97,7 @@ export function EditAuthorProfile({ initial, onSave, onCancel, onDraft, disabled
       }
       if (!firstPost) links = widget.linksEditor.getLinks()
     } catch (error) {
-      if (!widget.linksEditor.showLinkError(error)) setError(error.message)
+      if (!widget.linksEditor?.showLinkError(error)) setError(error.message)
       return
     }
     try {

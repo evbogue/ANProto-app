@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useMemo, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Textarea } from '@/components/ui/textarea'
 import { AuthorAvatar } from './AuthorAvatar'
-import { peopleByActivity, matchesPerson } from './people-ranking'
+import { peopleByActivity, searchPeople } from './people-ranking'
 import { shortPublicKey } from './messages'
 import { useFollows } from './hooks/use-follows'
 import { insertMention, mentionQuery } from './composer-mentions'
@@ -20,14 +20,11 @@ export function MentionTextarea({ mentionPeople, editorRef, focused, popup, valu
   const people = useMemo(() => {
     if (!range || !profiles) return []
     const needle = range.query.toLowerCase()
-    const rows = []
-    for (const [key, profile] of profiles) {
-      if (key === identity || excluded?.(key) || !isMessageHash(key)) continue
-      const name = profile?.name?.value
-      if (typeof name !== 'string' || !name.trim()) continue
-      if (matchesPerson(needle, name, key))
-        rows.push({ key, name, image: profile?.image?.value })
-    }
+    const rows = searchPeople(profiles.keys(), needle, key => {
+      if (key === identity || excluded?.(key) || !isMessageHash(key)) return
+      const name = profiles.get(key)?.name?.value
+      return typeof name === 'string' && name.trim() && name
+    }).map(row => ({ ...row, image: profiles.get(row.key)?.image?.value }))
     if (isMessageHash(range.query) && range.query !== identity && !excluded?.(range.query)
         && !rows.some(row => row.key === range.query)) rows.push({ key: range.query, name: shortPublicKey(range.query) })
     const compare = peopleByActivity(latestActivity || new Map(), follows)
