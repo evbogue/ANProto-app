@@ -61,17 +61,36 @@ try {
   git('config', 'user.name', 'Git fixture')
   await mkdir(join(dir, 'docs'))
   await writeFile(join(dir, 'docs', 'example.txt'), 'First version\n')
-  git('add', 'docs')
+  await mkdir(join(dir, 'untouched'))
+  await writeFile(join(dir, 'untouched', 'large.bin'), Buffer.alloc(200000))
+  await writeFile(join(dir, 'z.txt'), 'Old extra file\n')
+  git('add', 'docs', 'untouched', 'z.txt')
   git('commit', '-m', 'Initial fixture')
   const first = await update()
   records.push(first)
   await writeFile(join(dir, 'docs', 'example.txt'), 'Second version\n')
+  await writeFile(join(dir, 'z.txt'), 'Changed extra file\n')
   git('commit', '-am', 'Incremental fixture')
   const second = await update(first, first.parsed.commit)
   records.push(second)
   blocked = second.parsed.bundle.id
+  const requested = new Set()
+  let objectMode = 'available'
   server = createServer(async (req, res) => {
     const { pathname, searchParams } = new URL(req.url, 'http://localhost')
+    if (pathname === '/api/git/' + repo + '/objects') {
+      if (objectMode === 'unsupported') return res.writeHead(404).end()
+      const ids = searchParams.has('history')
+        ? git('rev-list', '--max-count=64', searchParams.get('oid')).split('\n')
+        : searchParams.getAll('oid')
+      const objects = ids.map(oid => {
+        requested.add(oid)
+        const type = git('cat-file', '-t', oid)
+        const content = objectMode === 'bad' ? 'YmFk' : execFileSync('git', ['cat-file', type, oid], { cwd: dir }).toString('base64')
+        return { oid, type, content }
+      })
+      return res.end(JSON.stringify({ objects }))
+    }
     if (pathname.startsWith('/api/git/')) jsonRequests++
     if (pathname === '/records/sync') {
       if (inventoryGate) await inventoryGate
@@ -110,10 +129,39 @@ try {
   const page = await context.newPage()
   const url = 'http://127.0.0.1:' + server.address().port + '/#workspace/git/' + repo
   const pinned = second.parsed.commit
+  const sparse = await browser.newPage()
+  sparse.setDefaultTimeout(8000)
+  await sparse.goto(url + '/tree/docs?rev=' + pinned)
+  await sparse.getByRole('link', { name: 'example.txt' }).waitFor()
+  assert.deepEqual(requested, new Set([pinned, git('rev-parse', 'HEAD^{tree}'), git('rev-parse', 'HEAD:docs')]))
+  await sparse.goto(url + '/commit?rev=' + pinned)
+  await sparse.getByText('+Second version', { exact: false }).waitFor()
+  const deferred = git('rev-parse', 'HEAD:z.txt')
+  assert.ok(!requested.has(deferred))
+  assert.ok(!requested.has(git('rev-parse', 'HEAD:untouched')))
+  await sparse.locator('summary').filter({ hasText: 'z.txt' }).click()
+  await sparse.getByText('+Changed extra file', { exact: false }).waitFor()
+  assert.ok(requested.has(deferred))
+  await sparse.goto(url + '/commits?rev=' + pinned)
+  await sparse.getByText('Initial fixture', { exact: true }).first().waitFor()
+  await sparse.goto(url)
+  await sparse.getByRole('link', { name: 'docs' }).waitFor()
+  await sparse.goto(url + '/blob/docs/example.txt?rev=' + pinned)
+  await sparse.getByText('Second version', { exact: true }).waitFor()
+  await waitForOfflineShell(sparse)
+  await sparse.context().setOffline(true)
+  await sparse.reload()
+  await sparse.getByText('Second version', { exact: true }).waitFor()
+  await sparse.close()
+  assert.equal(blockRequests, 0)
+  assert.ok(!requested.has(git('rev-parse', 'HEAD:untouched/large.bin')))
+  console.log('Verified selective tree, lazy patches, history, overview and offline file without bundles.')
+  objectMode = 'bad'
   const pending = page.getByText("We couldn’t find the Git data for this revision.")
   await page.goto(url + '/commit?rev=' + pinned)
   await pending.waitFor()
   assert.equal(await page.getByText('Initial fixture', { exact: true }).filter({ visible: true }).count(), 0)
+  objectMode = 'unsupported'
   blocked = null
   await page.getByText('Incremental fixture', { exact: true }).waitFor()
   await page.getByText('+Second version', { exact: false }).waitFor()

@@ -6,10 +6,10 @@ import { createAndFsMediaService } from '../andfs_media_server.js'
 import { createApdsRecordStore } from './apds-record-store.js'
 import { createPublicShare } from './public-share.js'
 import { createVideoStills } from './video-still.js'
-import { gitTransportMethod } from './git-read.js'
+import { gitObjectsQuery, gitTransportMethod } from './git-read.js'
 import { createStaticHandler } from './static.js'
 
-const workspaceGitRead = /^\/api\/git\/[A-Za-z0-9_-]+\/(overview|tree|blob|refs|commits|commit|diff|compare|bundle)$/
+const workspaceGitRead = /^\/api\/git\/[A-Za-z0-9_-]+\/(overview|tree|blob|refs|commits|commit|diff|compare|bundle|objects)$/
 const workspaceGitRaw = /^\/git\/[A-Za-z0-9_-]+\/raw\/.+/
 
 function workspaceGitPage(url) {
@@ -49,6 +49,11 @@ export function createWorkspaceGitGateway(value) {
   }
   return async request => {
     const url = new URL(request.url)
+    const objects = gitObjectsQuery(url)
+    if (objects !== null) {
+      if (request.method !== 'GET') return new Response(null, { status: 405, headers: { allow: 'GET' } })
+      if (!objects) return new Response(null, { status: 400 })
+    }
     if (['GET', 'HEAD'].includes(request.method)) {
       const legacy = /^\/(?:refs$|commits$|tree(?:\/|$)|blob\/|commit\/|raw\/|compare\/)/
       if (legacy.test(url.pathname)) {

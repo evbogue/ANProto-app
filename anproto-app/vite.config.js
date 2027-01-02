@@ -1,4 +1,4 @@
-import { gitTransportMethod } from '../shared/server/git-read.js'
+import { gitObjectsQuery, gitTransportMethod } from '../shared/server/git-read.js'
 import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
@@ -64,15 +64,37 @@ export default defineConfig(({ mode }) => {
     ['/api/private-threads/', '/api/private-inbox/', '/records/sync', '/gossip/heads/v2', '/andfs/blocks', '/api/notifications', '/vapid-public-key', '/api/application', '/sync/status', '/posts']
       .map(path => [path, { target: backend, changeOrigin: true }]),
   )
-  proxy['^/(api/)?git/'] = {
-    target: gitBackend, changeOrigin: true,
+  const gitProxy = target => ({
+    target, changeOrigin: true,
     bypass(request) {
       const url = new URL(request.url, 'http://localhost')
+      const objects = gitObjectsQuery(url)
+      if (objects !== null) {
+        if (request.method !== 'GET') return false
+        return objects ? undefined : false
+      }
       const method = gitTransportMethod(url)
       if (method !== null) return request.method === method ? undefined : false
       if (!['GET', 'HEAD'].includes(request.method) || url.pathname.endsWith('/accept-proposal')) return false
     },
+  })
+  if (env.ANPROTO_GIT_REPOSITORIES) {
+    const repositories = JSON.parse(env.ANPROTO_GIT_REPOSITORIES)
+    if (!repositories || typeof repositories !== 'object' || Array.isArray(repositories)) {
+      throw new Error('ANPROTO_GIT_REPOSITORIES must map full repository IDs to upstream origins')
+    }
+    for (const [id, origin] of Object.entries(repositories)) {
+      if (!/^[A-Za-z0-9_-]{43}$/.test(id) || id === sourceRepo || typeof origin !== 'string') {
+        throw new Error('Invalid or duplicate repository in ANPROTO_GIT_REPOSITORIES')
+      }
+      const url = new URL(origin)
+      if (!['http:', 'https:'].includes(url.protocol) || url.href !== url.origin + '/') {
+        throw new Error('Git upstream must be an HTTP(S) origin')
+      }
+      proxy['^/(?:api/)?git/' + id + '(?:\\.git)?/'] = gitProxy(url.origin)
+    }
   }
+  proxy['^/(api/)?git/'] = gitProxy(gitBackend)
   proxy['^/media/[A-Za-z0-9_-]{43}$'] = { target: backend, changeOrigin: true }
 
   proxy['/api/media'] = { target: backend, changeOrigin: true }

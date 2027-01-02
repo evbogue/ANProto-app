@@ -3,6 +3,8 @@ import { Buffer } from 'buffer/'
 import { gitRepositoryDisplayName, gitStore as store } from './git-records'
 import { hash, parseManifest, validHash } from '../../shared/vendor/andfs/core.js'
 import { protocol } from './social'
+import { changedEntries } from './git-object-plan.js'
+import { createObjectReader } from './git-object-reader.js'
 import { createVerifiedBlockReader } from './git-bundle-blocks.js'
 import { trackBundles } from './git-download-progress.js'
 import { directoryPage, preview } from './git-view-data.js'
@@ -352,28 +354,24 @@ const summarize = ({ oid, commit }) => ({
 })
 
 async function changes(options, base, head, onPreview, signal) {
-  const jobs = await git.walk({ ...options, trees: [base, head].filter(Boolean).map(ref => git.TREE({ ref })),
-    async map(path, entries) {
-      signal?.throwIfAborted()
-      if (path === '.') return
-      const [before, after] = base ? entries : [null, entries[0]]
-      const previousMode = await before?.mode()
-      const currentMode = await after?.mode()
-      if (previousMode === currentMode && await before?.oid() === await after?.oid()) return null
-      const oldType = await before?.type()
-      const newType = await after?.type()
-      if (oldType === 'tree' || newType === 'tree') return
-      return {
-        path,
-        newMode: currentMode?.toString(8) ?? '000000',
-        status: previousMode === undefined ? 'A' : currentMode === undefined ? 'D' : 'M',
-        readContent: async () => [
-          oldType === 'blob' ? await before.content() : null,
-          newType === 'blob' ? await after.content() : null,
-        ],
-      }
-    },
-  })
+  const entries = await changedEntries(base, head,
+    async oid => (await git.readTree({ ...options, oid })).tree, signal)
+  const jobs = entries.map(({ before, after, ...file }) => ({
+    ...file,
+    readContent: () => Promise.all([before, after].map(async oid =>
+      oid ? (await git.readBlob({ ...options, oid })).blob : null)),
+  }))
+  if (options.setHistoryMode) {
+    // A collapsed row needs only its name and status. Opening it resolves
+    // the path again from the same pinned commit, even after a branch moves.
+    const files = entries.map(({ path, status, newMode }) => ({ path, status, newMode, deferred: true }))
+    if (onPreview && jobs.length) {
+      const [first] = await countChanges(jobs.slice(0, 1), readFileDiff,
+        ([pending]) => onPreview([pending, ...files.slice(1)]), signal)
+      files[0] = first
+    }
+    return files
+  }
   return countChanges(jobs, readFileDiff, onPreview, signal)
 }
 
@@ -437,7 +435,7 @@ async function readRepository(request, { signal, localOnly = false, onVersion, o
   }
   const { repository, verified, tips, selectTip } = selectRecords(records, repoId)
   // Show signed repository metadata while the browser assembles Git objects.
-  // The requested commit still needs to be resolved against the actual pack.
+  // The requested commit still needs to be resolved against verified Git objects.
   onHeader?.({ name: gitRepositoryDisplayName(repo, repository.parsed.name),
     commit: commitPattern.test(request.rev) ? request.rev : null })
   const reader = packReader()
@@ -483,6 +481,38 @@ async function readRepository(request, { signal, localOnly = false, onVersion, o
     return null
   }
   const defaultRef = repository.parsed.defaultRef || (ownerRefs.size === 1 ? [...ownerRefs][0] : 'refs/heads/master')
+  // The relay supplies bytes only. Every root below comes from the locally
+  // authorized graph. A pasted hash without an exact signed update must
+  // first be proven reachable through verified parent links.
+  async function resolveObjects(rev, options) {
+    if (rev?.startsWith('update:')) {
+      const pin = rev.slice(7)
+      const entry = verified.get(repoPattern.test(pin) ? canonical(pin) : pin)
+      if (!entry) throw pending()
+      return { entry, commit: entry.parsed.commit, pinnedUpdate: entry.id, options }
+    }
+    if (commitPattern.test(rev)) {
+      const exact = [...verified.values()].find(record => record.parsed.commit === rev)
+      if (exact) return { entry: exact, commit: rev, options }
+      options.setHistoryMode(true)
+      for (const entry of tips) {
+        if (await git.isDescendent({ ...options, oid: entry.parsed.commit, ancestor: rev })) {
+          return { entry, commit: rev, options }
+        }
+      }
+      throw pending()
+    }
+    if (/^[0-9a-f]{7,39}$/i.test(rev || '')) throw Object.assign(Error('A full commit hash is required'), { status: 400 })
+    const ref = rev ? (rev.startsWith('refs/') ? rev : 'refs/heads/' + rev) : defaultRef
+    const { entry, policy } = selectTip(ref)
+    if (!entry && (rev || (!policy && verified.size))) throw pending()
+    if (entry) {
+      options.setHistoryMode(true)
+      await checkHistory(entry, options, new Set())
+    }
+    return { entry, policy, commit: entry?.parsed.commit ?? null, options }
+  }
+
   async function resolve(rev) {
     if (rev?.startsWith('update:')) {
       const pin = rev.slice(7)
@@ -562,6 +592,26 @@ async function readRepository(request, { signal, localOnly = false, onVersion, o
     }
     return { entry, policy, commit: entry?.parsed.commit ?? null }
   }
+  const target = kind === 'compare' ? request.head : request.rev
+  // Reuse a complete verified pack locally before asking a relay for loose objects.
+  const candidate = commitPattern.test(target)
+    ? [...verified.values()].find(entry => entry.parsed.commit === target)
+    : !target ? selectTip(defaultRef).entry : null
+  const packed = candidate && await store.get('materialized:' + candidate.id)
+  const objects = createObjectReader({ repo, store, signal, localOnly: localOnly || packed })
+  try {
+    const selected = await resolveObjects(target, objects)
+    objects.setHistoryMode(kind === 'commits')
+    if (selected.commit) await git.readCommit({ ...objects, oid: selected.commit })
+    const result = await view(selected)
+    if (!objects.failed()) return result
+  } catch (error) {
+    signal?.throwIfAborted()
+    // A missing object, unsupported endpoint or corrupt response can be
+    // recovered independently through signed AndFS bundles. A real branch
+    // conflict must never be mistaken for a transport failure.
+    if (!objects.failed() && !error.pending) throw error
+  }
   let selected
   try { selected = await resolve(kind === 'compare' ? request.head : request.rev) }
   catch (error) {
@@ -613,15 +663,24 @@ async function readRepository(request, { signal, localOnly = false, onVersion, o
       case 'diff':
       case 'compare': {
         const details = summarize(await git.readCommit({ ...options, oid: commit }))
-        const base = kind === 'compare' ? (await resolve(request.base)).commit : details.parents[0]
+        const base = kind === 'compare'
+          ? (await (options.setHistoryMode ? resolveObjects(request.base, options) : resolve(request.base))).commit
+          : details.parents[0]
+        options.setHistoryMode?.(false)
+        if (kind === 'compare' && options.setHistoryMode) await git.readCommit({ ...options, oid: base })
         if (path) {
           const file = await pathDiff(options, base, commit, path, signal)
           return { ...data, base: { commit: base }, file, patch: file.patch }
         }
         const previewFiles = kind === 'commit' && onPreview
-          ? files => onPreview({ ...data, details, files }) : undefined
+          ? files => { if (!options.failed?.()) onPreview({ ...data, details, files }) } : undefined
         const files = await changes(options, base, commit, previewFiles, signal)
         if (kind === 'commit') return { ...data, details, files }
+        if (base === commit || (details.parents.length === 1 && details.parents[0] === base)) {
+          const commits = base === commit ? [] : [details]
+          return { ...data, base: { commit: base }, files, totalFiles: files.length, commits, totalCommits: commits.length }
+        }
+        options.setHistoryMode?.(true)
         const ancestors = new Set((await git.log({ ...options, ref: base })).map(item => item.oid))
         const commits = (await git.log({ ...options, ref: commit })).filter(item => !ancestors.has(item.oid)).map(summarize)
         return { ...data, base: { commit: base }, files, totalFiles: files.length, commits: commits.slice(0, 50), totalCommits: commits.length }

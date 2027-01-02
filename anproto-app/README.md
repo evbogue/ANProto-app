@@ -98,8 +98,16 @@ blocks with full bundle downloads and builds pack indexes in a worker.
 If workers are unavailable or an index needs bases from another pack,
 the repository reader builds that index locally.
 
-Workspace renders repository views from verified APDS records and AndFS
-blocks saved in IndexedDB. The first visit to a revision may need network
+Workspace starts with locally verified signed updates and requests Git
+objects by ID from supporting relays. The relay sees the requested IDs.
+The browser hashes each object with its Git header and follows verified
+commit, parent and tree links. It checks cached objects again on read.
+Directory views skip file contents, the overview also reads the README,
+and commit pages fetch patches as files open. History requests can include
+up to 64 connected commits. Older relays, unavailable objects, invalid
+responses and objects over 4 MiB fall back to verified AndFS bundles.
+
+IndexedDB stores verified objects and blocks. The first visit to a revision may need network
 access to fill the local store. Once the app shell and revision have loaded,
 the same pinned link can reload offline. Missing data leaves the pin pending.
 Branch views report conflicting signed updates or invalid ancestry. The

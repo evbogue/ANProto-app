@@ -522,7 +522,7 @@ function ChangedFiles({ files, fileHref }) {
       <a className="break-all underline underline-offset-4" href={fileHref(file.path)}>
         {file.oldPath ? file.oldPath + ' → ' : ''}{file.path}
       </a>
-      <span className="text-muted-foreground">{file.status} · <ChangeCounts file={file} /></span>
+      <span className="text-muted-foreground">{file.status}{!file.deferred && <> · <ChangeCounts file={file} /></>}</span>
     </li>)}
   </ul>
 }
@@ -600,7 +600,7 @@ function Patch({ data, showHeading = true }) {
   </section>
 }
 
-function InlineCommitDiff({ repo, commit, file, href }) {
+function InlineCommitDiff({ repo, commit, file, href, onLoaded }) {
   const [patch, setPatch] = useState(null)
   useEffect(() => {
     if (file.binary || file.diffLimited || file.patch) return
@@ -609,13 +609,15 @@ function InlineCommitDiff({ repo, commit, file, href }) {
     readBrowserGit({ repo, kind: 'diff', path: file.path, rev: commit }, { signal })
       .then(data => {
         if (signal.aborted) return
-        setPatch(data.revision.commit === commit && data.path === file.path ? { data } : { error: true })
+        if (data.revision.commit !== commit || data.path !== file.path) return setPatch({ error: true })
+        setPatch({ data })
+        if (file.deferred) onLoaded(data.file)
       })
       .catch(() => {
         if (!controller.signal.aborted) setPatch({ error: true })
       })
     return () => controller.abort()
-  }, [repo, commit, file.path, file.binary, file.diffLimited, file.patch])
+  }, [repo, commit, file.path, file.binary, file.diffLimited, file.patch, file.deferred, onLoaded])
 
   return <div className="space-y-2 border-t p-3">
     {file.diffLimited ? <p>Diff exceeds the browser preview limit.</p>
@@ -627,19 +629,21 @@ function InlineCommitDiff({ repo, commit, file, href }) {
   </div>
 }
 
-function CommitFile({ file, repo, commit, href, initiallyOpen }) {
+function CommitFile({ file: initialFile, repo, commit, href, initiallyOpen }) {
   const [open, setOpen] = useState(initiallyOpen)
+  const [loaded, setLoaded] = useState(null)
+  const file = initialFile.deferred && loaded ? loaded : initialFile
   return <details open={open} onToggle={event => setOpen(event.currentTarget.open)}
     className="min-w-0 rounded-md border">
     <summary className="cursor-pointer break-all px-3 py-2 text-sm font-medium">
       {file.oldPath ? file.oldPath + ' → ' : ''}{file.path}
       <span className="ml-2 whitespace-nowrap font-normal text-muted-foreground">
-        {file.status} · <ChangeCounts file={file} />
+        {file.status}{!file.deferred && <> · <ChangeCounts file={file} /></>}
       </span>
     </summary>
     {open && (file.pendingCounts
       ? <p role="status" className="border-t p-3 text-sm text-muted-foreground">Preparing diff…</p>
-      : <InlineCommitDiff repo={repo} commit={commit} file={file} href={href} />)}
+      : <InlineCommitDiff onLoaded={setLoaded} repo={repo} commit={commit} file={file} href={href} />)}
   </details>
 }
 
