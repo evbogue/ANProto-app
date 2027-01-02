@@ -181,6 +181,7 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
     }
   }
   const group = thread ? isGroup(thread, author) : false
+  const headerPeer = !group && !devicing && !requesting ? thread?.peer : null
   const personal = Boolean(thread && !thread.peer && !othersIn(thread, author).length &&
     (thread.personalDraft || ['Drafts', 'Personal draft'].includes(thread.model.title)))
   const withKeys = (keys) => keys.map((key) => ({ key, name: publicName(key), inbox: profileOf(key)?.private?.value?.inbox }))
@@ -456,11 +457,12 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
         </Button>}
       </> : <>
         {group && <span className="flex size-8 items-center justify-center rounded-full bg-muted"><Users aria-hidden="true" className="size-4" /></span>}
-        {!group && thread?.peer && <a href={permalinkHref(thread.peer)} aria-label={'Profile for ' + publicName(thread.peer)}>
-          <AuthorAvatar name={publicName(thread.peer)} image={profileOf(thread.peer)?.image?.value} />
-        </a>}
-        <h1 className="text-xl font-semibold">
-          {devicing ? 'Devices' : requesting ? 'Message requests' : heading || 'Private conversation'}
+        <h1 className={headerPeer ? 'min-w-0 text-sm font-semibold' : 'text-xl font-semibold'}>
+          {headerPeer ? <a href={permalinkHref(headerPeer)}
+            className="flex min-w-0 items-center gap-3 rounded-md hover:underline focus-visible:underline">
+            <AuthorAvatar className="shrink-0" name={publicName(headerPeer)} image={profileOf(headerPeer)?.image?.value} />
+            <span className="break-all">{heading}</span>
+          </a> : devicing ? 'Devices' : requesting ? 'Message requests' : heading || 'Private conversation'}
         </h1>
         {personal ? <span className="text-sm text-muted-foreground"><Lock className="mr-1 inline size-3" />Only you</span> : <PrivateBadge />}
         {devicing ? <HelpPopover label="About devices">
