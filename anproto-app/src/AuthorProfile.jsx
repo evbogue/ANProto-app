@@ -28,6 +28,7 @@ function ProfileBackground({ reference }) {
 }
 
 export function AuthorProfile({ id, name, profile, blocked, onUnblock, onMessage, onPrivate, followControl, profileEditControl, profileEditor, messageDisabled, saveStatus, headingRef }) {
+  const [opening, setOpening] = useState(false)
   const accepts = profile?.private?.value.accepts
   const background = !blocked && isProfileBackground(profile?.background?.value) ? profile.background.value : null
   const links = profile?.links?.value || []
@@ -57,7 +58,11 @@ export function AuthorProfile({ id, name, profile, blocked, onUnblock, onMessage
                 {onPrivate && accepts !== 'none' &&
                   <Button variant="outline" size="sm"
                     title={`Private conversation with ${name}`}
-                    onClick={() => onPrivate()}><Mail /> Message</Button>}
+                    disabled={opening} aria-busy={opening}
+                    onClick={async () => {
+                      setOpening(true)
+                      try { await onPrivate() } finally { setOpening(false) }
+                    }}><Mail /> {opening ? 'Opening…' : 'Message'}</Button>}
                 {profileEditControl}
                 {onMessage && <Button variant="outline" size="icon-sm" aria-label="Write public post mentioning them" title="Write public post mentioning them"
                   disabled={messageDisabled} onClick={onMessage}><MessageSquare /></Button>}

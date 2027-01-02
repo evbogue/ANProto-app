@@ -254,6 +254,11 @@ export default function App() {
   const peers = hash === 'peers'
   const about = hash === 'about'
   const privateView = hash.startsWith('private/')
+  const [openingPrivate, setOpeningPrivate] = useState(null)
+  useEffect(() => {
+    if (openingPrivate && (identity !== openingPrivate.author || location.hash !== '#private/' + openingPrivate.thread.id))
+      setOpeningPrivate(null)
+  }, [hash, identity, openingPrivate])
   const [threadList, setThreadList] = useState(null)
   const [profiles, setProfiles] = useState(null)
   const [latestActivity, setLatestActivity] = useState(() => new Map())
@@ -690,7 +695,7 @@ export default function App() {
           <SidebarInset className="min-w-0">
             {!privateView && !readOnly && <DeleteRequest />}
             <section aria-label="Social feed" hidden={repository || peers || about || privateView} className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">
-              <Feed key={String(readOnly)} siteApp={siteApp} readOnly={readOnly} deferFeedSync={(repository && !identity && !composerOpen) ||
+              <Feed onPrivateReady={(author, thread) => setOpeningPrivate({ author, thread })} key={String(readOnly)} siteApp={siteApp} readOnly={readOnly} deferFeedSync={(repository && !identity && !composerOpen) ||
                   (remotePreviewFeed && identity === undefined && !identityError)}
                 view={feedView} setView={setFeedView}
                 active={!repository && !peers && !about && !privateView} hash={hash} name={name} onNameChange={setName} identity={identity} onIdentityChange={setIdentity} onOwnProfileChange={setOwnProfile} onProfilesChange={setProfiles} onPeopleActivityChange={setLatestActivity}
@@ -705,7 +710,8 @@ export default function App() {
                 onChooseKey={identity === undefined && !identityError ? undefined : () => setChoosingKey(true)} />
             </section>
             {privateView && <Suspense fallback={<p role="status">Opening private workspace…</p>}>
-              <PrivateWorkspace key={identity + hash} id={hash.slice(8)} author={identity} profiles={profiles} choose={() => setChoosingKey(true)} draftEntry={privateDrafts.get(hash.slice(8))} />
+              <PrivateWorkspace initialThread={openingPrivate?.author === identity && openingPrivate?.thread.id === hash.slice(8) ? openingPrivate.thread : null}
+                key={identity + hash} id={hash.slice(8)} author={identity} profiles={profiles} choose={() => setChoosingKey(true)} draftEntry={privateDrafts.get(hash.slice(8))} />
             </Suspense>}
             {about && (
               <section className="mx-auto w-full min-w-0 max-w-2xl p-4 sm:p-6">

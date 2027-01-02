@@ -83,6 +83,20 @@ const send = (who, id, text) => as(who, (author) => app.withThread(author, (api)
 const read = async (who, id) =>
   (await as(who, (author) => app.withThread(author, (api) => api.sync(id)))).model.messages.map((m) => m.text)
 
+test('profile opens a writable conversation before invitation delivery and reuses it', async (t) => {
+  const state = relay(t), sender = await device(), peer = await device()
+  await enable(peer)
+  const opened = []
+  const open = () => as(sender, author => app.startPrivateWith(author, {
+    peer: peer.author, peerName: 'Peer', ownerName: 'Me',
+    onReady: thread => opened.push([thread.id, thread.ready, state.claims.length]),
+  }))
+  const first = await open()
+  const second = await open()
+  assert.equal(second.id, first.id)
+  assert.deepEqual(opened, [[first.id, true, 0], [first.id, true, 1]])
+})
+
 test('each package is claimed once and every invitation can be accepted', async (t) => {
   const state = relay(t), bob = await device()
   await enable(bob)

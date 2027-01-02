@@ -139,11 +139,19 @@ try {
     // delivery attempt fails.
     const alice = await open(here, aliceKey)
     let blockDeposit = true
-    await alice.route('**/api/private-inbox/*/deposit', route => blockDeposit ? route.abort() : route.fallback())
+    const deposit = Promise.withResolvers()
+    await alice.route('**/api/private-inbox/*/deposit', async route => {
+      await deposit.promise
+      return blockDeposit ? route.abort() : route.fallback()
+    })
     await alice.goto(here + '/#' + bobKey.slice(0, 44))
     await alice.getByRole('button', { name: 'Message', exact: true }).click()
+    // The first click must expose a usable composer even with delivery stalled.
+    await alice.locator('textarea[aria-label="Message"]:enabled:focus').waitFor()
+    await alice.keyboard.type('hello across sites')
+    deposit.resolve()
     await alice.getByText("hasn't been delivered yet", { exact: false }).waitFor()
-    await alice.getByRole('textbox', { name: 'Message', exact: true }).fill('hello across sites')
+    assert.equal(await alice.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), 'hello across sites')
     await alice.getByRole('button', { name: 'Send message' }).click()
     await sent(alice, 'hello across sites').waitFor()
     blockDeposit = false

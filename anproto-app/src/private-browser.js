@@ -547,7 +547,7 @@ function isDirect(t, author, peer) {
   if (others.length) return others[0] === peer
   return t.peer === peer && !t.model.people[peer] // Not invited yet.
 }
-export async function startPrivateWith(author, { peer, peerName, ownerName, advertisement }) {
+export async function startPrivateWith(author, { peer, peerName, ownerName, advertisement, onReady }) {
   return withThread(author, async (api, db) => {
     const threads = []
     for (const id of await db.keys()) {
@@ -560,6 +560,7 @@ export async function startPrivateWith(author, { peer, peerName, ownerName, adve
       existing.peer ||= peer // Invited by hand, so it never had a name.
       existing.peerName ||= peerName
       await db.put('threads', existing, id)
+      onReady?.(existing)
       return resumeStart(api, db, id, () => advertisement?.inbox)
     }
     // Without an advertisement, watch this site's inbox until they turn messages on.
@@ -568,6 +569,8 @@ export async function startPrivateWith(author, { peer, peerName, ownerName, adve
       start: { inbox: advertisement?.inbox || location.origin },
       awaiting: { author: peer, name: peerName, inbox: advertisement?.inbox || location.origin },
     })
+    // Let the sender type while invitation delivery still holds the account lock.
+    onReady?.(thread)
     return resumeStart(api, db, thread.id)
   })
 }

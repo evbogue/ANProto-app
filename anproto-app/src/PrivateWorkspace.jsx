@@ -36,8 +36,8 @@ export default function PrivateWorkspace(props) {
   return route ? <GroupJoinRequest {...props} route={route} /> : <PrivateConversation {...props} />
 }
 
-function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
-  const [thread, setThread] = useState(null)
+function PrivateConversation({ id, author, profiles, choose, draftEntry, initialThread }) {
+  const [thread, setThread] = useState(initialThread)
   const members = thread ? devicesOf(thread.model) : []
   const unsent = new Set((thread?.out || []).map((row) => row.shows || row.id))
   const queued = thread ? queuedIn(thread.model) : []
@@ -125,10 +125,12 @@ function PrivateConversation({ id, author, profiles, choose, draftEntry }) {
     },
   }
   useEffect(() => {
-    if (!canCompose || !composer.current || focusedComposer.current || !matchMedia('(pointer: fine)').matches) return
+    if (!canCompose || !composer.current || focusedComposer.current || (!initialThread && !matchMedia('(pointer: fine)').matches)) return
     focusedComposer.current = true
-    if (document.activeElement === document.body) composer.current.focus({ preventScroll: true })
-  }, [canCompose])
+    if (initialThread) composer.current.scrollIntoView({ block: 'nearest' })
+    if (document.activeElement === document.body || document.activeElement?.closest('[hidden]'))
+      composer.current.focus({ preventScroll: true })
+  }, [canCompose, initialThread])
   const messageCount = (thread?.model.messages.length || 0) + queued.length
   const shown = useRef(0)
   const followingLatest = useRef(true)

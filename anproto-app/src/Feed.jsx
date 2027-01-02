@@ -122,7 +122,7 @@ function useVirtualPage({ target, threadRows, visiblePage, blocked, sentReplies,
   }, [target, threadRows, visiblePage, blocked, sentReplies, searching, byId])
 }
 
-export function Feed({ siteApp, readOnly, deferFeedSync, active, view, setView, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, onPeopleActivityChange, draft, setDraft, postDraftKey, closePostDraft, onShareDraft, composer, onChooseKey, reactionTarget, onReactionClosed, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange, deletedDraftKey, resumeComposition, onResumeComposition }) {
+export function Feed({ siteApp, readOnly, deferFeedSync, active, view, setView, hash, name, onNameChange, identity, onIdentityChange, onOwnProfileChange, onProfilesChange, onPeopleActivityChange, draft, setDraft, postDraftKey, closePostDraft, onShareDraft, composer, onChooseKey, onPrivateReady, reactionTarget, onReactionClosed, onChooseReaction, composerOpen, setComposerOpen, composeTrigger, onInlineComposingChange, deletedDraftKey, resumeComposition, onResumeComposition }) {
   const [draftAttachments, setDraftAttachments] = useState([])
   const draftMediaInput = useRef(null)
   const actionMediaInput = useRef(null)
@@ -1123,13 +1123,18 @@ export function Feed({ siteApp, readOnly, deferFeedSync, active, view, setView, 
             onPrivate={!readOnly && route.id !== identity ? async () => {
               if (!identity) { onChooseKey?.(); return }
               try {
+                const source = location.href
                 const { startPrivateWith } = await import('./private-browser')
-                const thread = await startPrivateWith(identity, {
+                await startPrivateWith(identity, {
                   peer: route.id, peerName: profileName, ownerName: ownName || name.trim(),
                   advertisement: profile?.private?.value,
+                  onReady: thread => {
+                    if (location.href !== source) return
+                    onPrivateReady(identity, thread)
+                    location.hash = 'private/' + thread.id
+                  },
                 })
                 window.dispatchEvent(new Event('private-threads-changed'))
-                location.hash = 'private/' + thread.id
               } catch (error) { toast.error(error.message) }
             } : undefined}
             saveStatus={profileSaveStatus?.id === route.id && ownProfilePage ? profileSaveStatus.message : ''}
